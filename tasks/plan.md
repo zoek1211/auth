@@ -21,27 +21,27 @@ Tasks tracked in GitHub Issues: https://github.com/zoek1211/auth/issues (#1 ~ #7
 ## Task List
 
 ### Phase 1: Foundation
-- [ ] #1 068 기반 코드 가져오기 (Spring Boot 4.2.0 유지) — L
-- [ ] #2 Member 엔티티 + 샘플 회원 5명 — M
+- [x] #1 068 기반 코드 가져오기 (Spring Boot 4.2.0 유지) — L
+- [x] #2 Member 엔티티 + 샘플 회원 5명 — M
 
 ### Checkpoint: Foundation
-- [ ] `./gradlew test` 통과, dev 기동 시 회원 5명 생성
+- [x] `./gradlew test` 통과, dev 기동 시 회원 5명 생성
 
 ### Phase 2: 작성자
-- [ ] #3 글·댓글 작성자 연관관계 + DTO — L (단일 개념이라 분할 안 함)
+- [x] #3 글·댓글 작성자 연관관계 + DTO — L (단일 개념이라 분할 안 함)
 
 ### Checkpoint: 작성자
-- [ ] 조회 응답에 authorId/authorName(/postId), 기존 테스트 전부 통과
+- [x] 조회 응답에 authorId/authorName(/postId), 기존 테스트 전부 통과
 
 ### Phase 3: 인증 진화
-- [ ] #4 username 파라미터 + ConstraintViolation 400 — S
-- [ ] #5 password 검증 — S
-- [ ] #6 ServiceException 통일 (401) — S
-- [ ] #7 apiKey 인증 전환 — M
+- [x] #4 username 파라미터 + ConstraintViolation 400 — S
+- [x] #5 password 검증 — S
+- [x] #6 ServiceException 통일 (401) — S
+- [x] #7 apiKey 인증 전환 — M
 
 ### Checkpoint: Complete
-- [ ] SPEC.md Success Criteria 1~8 충족
-- [ ] 강의 코드와 다르게 구현한 지점 목록 작성
+- [x] SPEC.md Success Criteria 1~8 충족
+- [x] 강의 코드와 다르게 구현한 지점 목록 작성
 - [ ] 사람 리뷰 후 push 여부 결정
 
 ## Risks and Mitigations

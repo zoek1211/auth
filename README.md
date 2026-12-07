@@ -18,6 +18,7 @@
 - [006 · password 로 사칭 방지](#006--password-로-사칭-방지)
 - [007 · ServiceException 으로 오류 응답 통일](#007--serviceexception-으로-오류-응답-통일)
 - [008 · apiKey 인증](#008--apikey-인증)
+- [009 · 정리: 강의 코드와 다른 점](#009--정리-강의-코드와-다른-점)
 
 ## 단계별 태그로 이동하기
 
@@ -52,6 +53,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`006`](https://github.com/zoek1211/auth/tree/006) | password 검증으로 사칭 방지 | 10강 | [`010`](https://github.com/jhs512/p-14181-2/tree/010) | [#5](https://github.com/zoek1211/auth/issues/5) |
 | [`007`](https://github.com/zoek1211/auth/tree/007) | ServiceException 으로 인증 실패 응답 통일 (401) | 11~12강 | [`011`](https://github.com/jhs512/p-14181-2/tree/011), [`011-2`](https://github.com/jhs512/p-14181-2/tree/011-2), [`011-3`](https://github.com/jhs512/p-14181-2/tree/011-3) | [#6](https://github.com/zoek1211/auth/issues/6) |
 | [`008`](https://github.com/zoek1211/auth/tree/008) | apiKey 인증으로 전환 | 14~15강 (13·16·17강) | [`014`](https://github.com/jhs512/p-14181-2/tree/014), [`015`](https://github.com/jhs512/p-14181-2/tree/015) | [#7](https://github.com/zoek1211/auth/issues/7) |
+| [`009`](https://github.com/zoek1211/auth/tree/009) | 정리: 강의 코드와 다른 점, 계획 체크 | - | - | - |
 
 ---
 
@@ -264,3 +266,25 @@ Content-Type: application/json
 **확인**
 - `./gradlew test` — 25개 통과
 - 실제 서버(`bootRun`) + curl 로 400·401 응답 확인
+
+## 009 · 정리: 강의 코드와 다른 점
+
+> 변경분: [`008...009`](https://github.com/zoek1211/auth/compare/008...009)
+
+강사 저장소 [`015`](https://github.com/jhs512/p-14181-2/tree/015) 와 이 저장소 [`008`](https://github.com/zoek1211/auth/tree/008) 을 주석을 빼고 비교했습니다.
+**운영 코드의 이름·패키지·API 계약·resultCode·DTO 필드는 같습니다.** 그래서 18강 이후 강의를 그대로 따라갈 수 있습니다.
+
+| 구분 | 강사 코드 (`015`) | 이 저장소 (`008`) |
+|---|---|---|
+| 커밋 단위 | 강의 번호마다 (`002`~`015`, 14개) | 의미 단위 (`002`~`008`, 7개) + 문서 커밋 |
+| `ConstraintViolationException` 처리 | `propertyPath` 를 `.` 으로 자르고 `messageTemplate` 을 파싱해 제약조건 이름을 얻음 | `propertyPath` 의 마지막 노드, `ConstraintDescriptor` 의 애너테이션 타입 이름 사용 ([코드](https://github.com/zoek1211/auth/blob/009/src/main/java/com/back/global/globalExceptionHandler/GlobalExceptionHandler.java)) — 결과 문자열은 같음 |
+| `ServiceException.getRsData()` | `new RsData<>(resultCode, msg, null)` | `new RsData<>(resultCode, msg)` (같은 동작) |
+| `BaseInitData` | 빈 `work3()` 미리 선언 | 선언하지 않음 (필요할 때 추가) |
+| 실패 케이스 테스트 | 글 작성 성공만 apiKey 로 검증 | 누락 400 · 형식 오류 400 · 없는 apiKey 401(글 미생성) · username/password 로는 인증 안 됨 ([코드](https://github.com/zoek1211/auth/blob/009/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java)) |
+| 회원 테스트 | 없음 | [`MemberServiceTest`](https://github.com/zoek1211/auth/blob/009/src/test/java/com/back/domain/member/member/service/MemberServiceTest.java) — 샘플 회원, UUID apiKey 발급, 회원별로 다른 apiKey, `findByApiKey` |
+| 진화 단계 테스트 | - | 각 단계의 "남은 문제"를 테스트로 재현 (005 사칭 가능, 006 처리되지 않는 예외) |
+| 주석 | 거의 없음 | 강의 번호와 이유를 담은 공부용 주석 |
+| Spring Boot / description | 4.2.0 / `p-14181-2` | 4.2.0 / `auth` |
+
+**범위 밖 (후속 강의)**: 회원가입·로그인(18강~), 댓글 작성 인증(지금도 user1 고정), 글/댓글 수정·삭제 인가, 비밀번호 암호화, 쿠키·JWT·Spring Security
+
