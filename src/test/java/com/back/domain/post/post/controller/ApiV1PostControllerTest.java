@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -36,7 +37,7 @@ public class ApiV1PostControllerTest {
     void t1() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts?username=user1")
+                        post("/api/v1/posts?username=user1&password=1234")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -60,7 +61,7 @@ public class ApiV1PostControllerTest {
                 .andExpect(jsonPath("$.data.modifyDate").value(Matchers.startsWith(post.getModifyDate().toString().substring(0, 20))))
                 .andExpect(jsonPath("$.data.authorId").value(post.getAuthor().getId()))
                 .andExpect(jsonPath("$.data.authorName").value(post.getAuthor().getName()))
-                // username=user1 로 요청했으므로 작성자는 "유저1"
+                // username=user1, password=1234 로 요청했으므로 작성자는 "유저1"
                 .andExpect(jsonPath("$.data.authorName").value("유저1"))
                 .andExpect(jsonPath("$.data.title").value("제목"))
                 .andExpect(jsonPath("$.data.content").value("내용"));
@@ -71,7 +72,7 @@ public class ApiV1PostControllerTest {
     void t7() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts?username=user1")
+                        post("/api/v1/posts?username=user1&password=1234")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -98,7 +99,7 @@ public class ApiV1PostControllerTest {
     void t8() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts?username=user1")
+                        post("/api/v1/posts?username=user1&password=1234")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -132,7 +133,7 @@ public class ApiV1PostControllerTest {
 
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts?username=user1")
+                        post("/api/v1/posts?username=user1&password=1234")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(wrongJsonBody)
                 )
@@ -146,14 +147,14 @@ public class ApiV1PostControllerTest {
                 .andExpect(jsonPath("$.msg").value("요청 본문이 올바르지 않습니다.".stripIndent().trim()));
     }
 
-    // ===== 글 작성 시 요청자 식별 (9강~) =====
+    // ===== 글 작성 시 요청자 확인 (9강~) =====
 
     @Test
     @DisplayName("글 작성, username 에 따라 작성자가 정해진다")
     void t10() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts?username=user2")
+                        post("/api/v1/posts?username=user2&password=1234")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -174,7 +175,7 @@ public class ApiV1PostControllerTest {
     void t11() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts")
+                        post("/api/v1/posts?password=1234")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -198,7 +199,7 @@ public class ApiV1PostControllerTest {
     void t12() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts?username=no-such-user")
+                        post("/api/v1/posts?username=no-such-user&password=1234")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -216,26 +217,27 @@ public class ApiV1PostControllerTest {
     }
 
     @Test
-    @DisplayName("글 작성, 남은 문제: 사칭이 가능하다 (user2 가 user1 인 척)")
+    @DisplayName("글 작성, 비밀번호가 틀리면 작성되지 않는다 (사칭 방지)")
     void t13() throws Exception {
-        // username 은 누구나 알 수 있는 값이라, 아무나 user1 이라고 주장하면 user1 이 쓴 글이 된다.
-        // → 다음 단계에서 password 까지 받아 막는다.
-        ResultActions resultActions = mvc
+        // user2 가 user1 인 척 하려 해도 user1 의 비밀번호를 모르면 실패한다.
+        //
+        // 남은 문제: 이 실패는 GlobalExceptionHandler 가 처리하지 않는 IllegalArgumentException 이라
+        // RsData 응답이 만들어지지 않고 예외가 그대로 밖으로 나간다.
+        // (MockMvc 에서는 ServletException 으로 감싸져 던져지고, 실제 서버에서는 500 오류 페이지)
+        // → "없는 회원(404, RsData)" 과 "비밀번호 틀림(500, 다른 양식)" 의 응답 양식이 다르다.
+        assertThatThrownBy(() -> mvc
                 .perform(
-                        post("/api/v1/posts?username=user1")
+                        post("/api/v1/posts?username=user1&password=wrong-password")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
-                                            "title": "user2 가 썼지만",
-                                            "content": "user1 의 글이 된다"
+                                            "title": "user2 가 user1 인 척",
+                                            "content": "실패해야 한다"
                                         }
                                         """)
-                )
-                .andDo(print());
-
-        resultActions
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.authorName").value("유저1"));
+                ))
+                .hasRootCauseInstanceOf(IllegalArgumentException.class)
+                .hasRootCauseMessage("비밀번호가 일치하지 않습니다.");
     }
 
 

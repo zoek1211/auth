@@ -15,6 +15,7 @@
 - [003 · Member 엔티티와 샘플 회원](#003--member-엔티티와-샘플-회원)
 - [004 · 글·댓글 작성자와 DTO](#004--글댓글-작성자와-dto)
 - [005 · username 으로 요청자 식별](#005--username-으로-요청자-식별)
+- [006 · password 로 사칭 방지](#006--password-로-사칭-방지)
 
 ## 단계별 태그로 이동하기
 
@@ -46,6 +47,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`003`](https://github.com/zoek1211/auth/tree/003) | Member 엔티티 + 샘플 회원 5명 | 4강 | [`004`](https://github.com/jhs512/p-14181-2/tree/004) | [#2](https://github.com/zoek1211/auth/issues/2) |
 | [`004`](https://github.com/zoek1211/auth/tree/004) | 글·댓글 작성자 연관관계 + DTO(authorId/authorName/postId) | 5~8강 | [`005`](https://github.com/jhs512/p-14181-2/tree/005), [`006`](https://github.com/jhs512/p-14181-2/tree/006), [`006-2`](https://github.com/jhs512/p-14181-2/tree/006-2), [`007`](https://github.com/jhs512/p-14181-2/tree/007) | [#3](https://github.com/zoek1211/auth/issues/3) |
 | [`005`](https://github.com/zoek1211/auth/tree/005) | 글 작성 시 username 파라미터로 작성자 식별 | 9강 | [`009`](https://github.com/jhs512/p-14181-2/tree/009), [`009-2`](https://github.com/jhs512/p-14181-2/tree/009-2) | [#4](https://github.com/zoek1211/auth/issues/4) |
+| [`006`](https://github.com/zoek1211/auth/tree/006) | password 검증으로 사칭 방지 | 10강 | [`010`](https://github.com/jhs512/p-14181-2/tree/010) | [#5](https://github.com/zoek1211/auth/issues/5) |
 
 ---
 
@@ -162,5 +164,30 @@ Content-Type: application/json
   - username 에 따라 작성자 결정 / 누락 → 400 / 없는 username → 404 / **사칭 가능** 재현
 
 > **남은 문제: 사칭이 가능하다.** user2 가 `?username=user1` 로 보내면 user1 의 글이 됩니다.
+
+**확인**: `./gradlew test` — 21개 통과
+
+## 006 · password 로 사칭 방지
+
+> 변경분: [`005...006`](https://github.com/zoek1211/auth/compare/005...006) · 강의 10강
+
+username 은 누구나 알 수 있지만 **password 는 본인만 압니다.** 둘 다 받아서 사칭을 막습니다.
+
+```http
+POST /api/v1/posts?username=user1&password=1234
+```
+
+**바꾼 점**
+- [`ApiV1PostController.write`](https://github.com/zoek1211/auth/blob/006/src/main/java/com/back/domain/post/post/controller/ApiV1PostController.java)
+  - `@NotBlank @Size(min = 2, max = 30) String password` 추가 (username 에도 같은 `@Size` — 강사 코드와 맞춤)
+  - 비밀번호 불일치 → `IllegalArgumentException("비밀번호가 일치하지 않습니다.")`
+- [테스트](https://github.com/zoek1211/auth/blob/006/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java)
+  - 모든 작성 요청에 `&password=1234`
+  - "사칭 가능" 테스트 → **"비밀번호가 틀리면 작성되지 않는다"** 로 교체
+
+> **남은 문제**
+> - 오류 양식이 통일되지 않는다: 없는 회원 → `404` + RsData, 비밀번호 틀림 → 처리되지 않은 예외(500)
+> - 매 요청마다 username/password 를 보내야 한다
+> - 클라이언트(앱/브라우저)에 username/password 를 저장해 둬야 한다
 
 **확인**: `./gradlew test` — 21개 통과

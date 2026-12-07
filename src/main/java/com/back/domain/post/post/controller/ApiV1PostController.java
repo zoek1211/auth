@@ -84,15 +84,23 @@ public class ApiV1PostController {
     public RsData<PostDto> write(
             @RequestBody @Valid PostWriteReqBody reqBody,
             // 요청자가 "나는 username 이 ○○인 사람입니다" 라고 밝히는 값 (9강)
-            // 예) POST /api/v1/posts?username=user1
             // - 애너테이션 없는 단순 타입 파라미터는 @RequestParam(required = false) 처럼 동작 → 없으면 null
             // - 그래서 @NotBlank 로 직접 검증한다. 이 검증은 클래스의 @Validated 덕분에 동작하고,
             //   실패하면 ConstraintViolationException → GlobalExceptionHandler 에서 400 으로 응답
-            @NotBlank String username
+            @NotBlank @Size(min = 2, max = 30) String username,
+            // username 은 누구나 알 수 있지만 password 는 본인만 안다 → 사칭 방지 (10강)
+            // 예) POST /api/v1/posts?username=user1&password=1234
+            @NotBlank @Size(min = 2, max = 30) String password
     ) {
         // 스프링부트(서버)는 기억력이 없다(13강). 이 요청이 누구 것인지는 요청 안의 정보로만 알 수 있다.
         // 없는 username 이면 Optional.get() 에서 NoSuchElementException → 404
         Member actor = memberService.findByUsername(username).get();
+
+        // 비밀번호 불일치 → 예외를 던져 글 작성을 막는다.
+        // 단, IllegalArgumentException 은 GlobalExceptionHandler 가 처리하지 않으므로
+        // 클라이언트는 404(없는 회원)와 전혀 다른 모양의 500 오류를 받게 된다. → 다음 단계에서 통일
+        if (!actor.getPassword().equals(password))
+            throw new IllegalArgumentException("비밀번호가 일치하지 않습니다.");
 
         Post post = postService.write(actor, reqBody.title, reqBody.content);
 
