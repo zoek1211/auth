@@ -1,0 +1,48 @@
+# auth — 스프링부트 인증/인가 학습 저장소
+
+[slog 14181 「스프링부트, 인증, 인가」](https://www.slog.gg/p/14181) 1부(API KEY) **1~17강**을 반영한 저장소입니다.
+기반 코드는 [jhs512/p-14172-2 `068`](https://github.com/jhs512/p-14172-2/tree/068),
+비교 기준은 강사 저장소 [jhs512/p-14181-2](https://github.com/jhs512/p-14181-2) 입니다.
+
+인증 수단이 **username → username+password → apiKey** 로 진화하는 과정을 커밋 하나하나로 남겼습니다.
+
+## 목차
+
+- [단계별 태그로 이동하기](#단계별-태그로-이동하기)
+- [단계 요약표](#단계-요약표)
+- [001 · 스펙과 구현 계획](#001--스펙과-구현-계획)
+
+## 단계별 태그로 이동하기
+
+모든 커밋에 같은 번호의 태그(`001`, `002`, ...)가 붙어 있습니다.
+
+```bash
+git tag                      # 단계 목록
+git checkout 004             # 4번째 단계 시점의 코드로 이동 (detached HEAD)
+git diff 003 004             # 한 단계에서 무엇이 바뀌었는지
+git checkout main            # 최신으로 복귀
+```
+
+GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시점 코드를,
+`https://github.com/zoek1211/auth/compare/<이전태그>...<태그>` 로 변경분을 볼 수 있습니다.
+
+실행/테스트:
+
+```bash
+./gradlew test       # 전체 테스트
+./gradlew bootRun    # dev 프로필로 실행 → http://localhost:8080/swagger-ui/index.html
+```
+
+## 단계 요약표
+
+| 태그 | 내용 | 강의 | 강사 태그 | 이슈 |
+|---|---|---|---|---|
+| [`001`](https://github.com/zoek1211/auth/tree/001) | 스펙과 구현 계획 문서 | - | - | - |
+
+---
+
+## 001 · 스펙과 구현 계획
+
+- [`SPEC.md`](https://github.com/zoek1211/auth/blob/001/SPEC.md) — 목표, 최종 API 계약, 성공 기준, 범위 밖 항목
+- [`tasks/plan.md`](https://github.com/zoek1211/auth/blob/001/tasks/plan.md) — 구현 순서, 설계 결정, 위험 요소
+- 작업 단위는 GitHub 이슈 [#1 ~ #7](https://github.com/zoek1211/auth/issues) 로 관리합니다.
