@@ -13,11 +13,16 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 @RestController
+// 메서드 파라미터에 직접 붙인 검증 애너테이션(@NotBlank 등)을 동작시키기 위해 필요하다.
+// (@RequestBody 객체 안의 필드 검증은 @Valid 만으로 동작 → MethodArgumentNotValidException
+//  파라미터 자체 검증은 @Validated + AOP 로 동작 → ConstraintViolationException)
+@Validated
 @RequestMapping("/api/v1/posts")
 @RequiredArgsConstructor
 @Tag(name = "ApiV1PostController", description = "API 글 컨트롤러")
@@ -77,11 +82,17 @@ public class ApiV1PostController {
     @Transactional
     @Operation(summary = "작성")
     public RsData<PostDto> write(
-            @RequestBody @Valid PostWriteReqBody reqBody
+            @RequestBody @Valid PostWriteReqBody reqBody,
+            // 요청자가 "나는 username 이 ○○인 사람입니다" 라고 밝히는 값 (9강)
+            // 예) POST /api/v1/posts?username=user1
+            // - 애너테이션 없는 단순 타입 파라미터는 @RequestParam(required = false) 처럼 동작 → 없으면 null
+            // - 그래서 @NotBlank 로 직접 검증한다. 이 검증은 클래스의 @Validated 덕분에 동작하고,
+            //   실패하면 ConstraintViolationException → GlobalExceptionHandler 에서 400 으로 응답
+            @NotBlank String username
     ) {
-        // 임시: 아직 "누가 요청했는지" 알 방법이 없어서 작성자를 user1 로 고정한다. (5강)
-        // 다음 단계부터 요청에 신분 정보(username → username+password → apiKey)를 실어 보내도록 바꾼다.
-        Member actor = memberService.findByUsername("user1").get();
+        // 스프링부트(서버)는 기억력이 없다(13강). 이 요청이 누구 것인지는 요청 안의 정보로만 알 수 있다.
+        // 없는 username 이면 Optional.get() 에서 NoSuchElementException → 404
+        Member actor = memberService.findByUsername(username).get();
 
         Post post = postService.write(actor, reqBody.title, reqBody.content);
 

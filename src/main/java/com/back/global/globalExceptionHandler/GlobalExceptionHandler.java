@@ -1,6 +1,8 @@
 package com.back.global.globalExceptionHandler;
 
 import com.back.global.rsData.RsData;
+import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.Path;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -46,6 +48,42 @@ public class GlobalExceptionHandler {
                 .filter(error -> error instanceof FieldError)
                 .map(error -> (FieldError) error)
                 .map(error -> error.getField() + "-" + error.getCode() + "-" + error.getDefaultMessage())
+                .sorted()
+                .collect(Collectors.joining("\n"));
+
+        return new ResponseEntity<>(
+                new RsData<>(
+                        "400-1",
+                        msg
+                ),
+                BAD_REQUEST
+        );
+    }
+
+    /**
+     * 컨트롤러 메서드 "파라미터" 검증 실패 → 400 (9강)
+     * 예) {@code write(..., @NotBlank String username)} 에 username 없이 요청
+     *
+     * <p>msg 형식은 위의 @RequestBody 검증 실패와 똑같이 "필드-제약조건-메시지" 로 맞춘다.
+     * 클라이언트 입장에서는 body 검증이든 파라미터 검증이든 같은 모양의 오류를 받는 게 편하다.
+     */
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<RsData<Void>> handle(ConstraintViolationException ex) {
+        String msg = ex.getConstraintViolations()
+                .stream()
+                .map(violation -> {
+                    // propertyPath 예: "write.username" → 마지막 노드 이름 "username" 만 사용
+                    String field = null;
+                    for (Path.Node node : violation.getPropertyPath()) field = node.getName();
+
+                    // 어떤 제약조건이 깨졌는지: @NotBlank → "NotBlank"
+                    String code = violation.getConstraintDescriptor()
+                            .getAnnotation()
+                            .annotationType()
+                            .getSimpleName();
+
+                    return field + "-" + code + "-" + violation.getMessage();
+                })
                 .sorted()
                 .collect(Collectors.joining("\n"));
 

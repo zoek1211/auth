@@ -14,6 +14,7 @@
 - [002 · 068 기반 코드 가져오기](#002--068-기반-코드-가져오기)
 - [003 · Member 엔티티와 샘플 회원](#003--member-엔티티와-샘플-회원)
 - [004 · 글·댓글 작성자와 DTO](#004--글댓글-작성자와-dto)
+- [005 · username 으로 요청자 식별](#005--username-으로-요청자-식별)
 
 ## 단계별 태그로 이동하기
 
@@ -44,6 +45,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`002`](https://github.com/zoek1211/auth/tree/002) | 068 기반 코드 가져오기 (Spring Boot 4.2.0 유지) | 1~2강 | [`002`](https://github.com/jhs512/p-14181-2/tree/002) | [#1](https://github.com/zoek1211/auth/issues/1) |
 | [`003`](https://github.com/zoek1211/auth/tree/003) | Member 엔티티 + 샘플 회원 5명 | 4강 | [`004`](https://github.com/jhs512/p-14181-2/tree/004) | [#2](https://github.com/zoek1211/auth/issues/2) |
 | [`004`](https://github.com/zoek1211/auth/tree/004) | 글·댓글 작성자 연관관계 + DTO(authorId/authorName/postId) | 5~8강 | [`005`](https://github.com/jhs512/p-14181-2/tree/005), [`006`](https://github.com/jhs512/p-14181-2/tree/006), [`006-2`](https://github.com/jhs512/p-14181-2/tree/006-2), [`007`](https://github.com/jhs512/p-14181-2/tree/007) | [#3](https://github.com/zoek1211/auth/issues/3) |
+| [`005`](https://github.com/zoek1211/auth/tree/005) | 글 작성 시 username 파라미터로 작성자 식별 | 9강 | [`009`](https://github.com/jhs512/p-14181-2/tree/009), [`009-2`](https://github.com/jhs512/p-14181-2/tree/009-2) | [#4](https://github.com/zoek1211/auth/issues/4) |
 
 ---
 
@@ -135,3 +137,30 @@ git checkout main && git merge --squash temp   # 068 의 히스토리 없이 한
 > **남은 문제**: 누가 요청하든 작성자가 user1 → 다음 단계에서 요청에 "신분 정보"를 실어 보냅니다.
 
 **확인**: `./gradlew test` — 17개 통과
+
+## 005 · username 으로 요청자 식별
+
+> 변경분: [`004...005`](https://github.com/zoek1211/auth/compare/004...005) · 강의 9강
+
+스프링부트(서버)는 **금붕어**입니다. 기억력이 없어서 요청만 보고는 누가 보냈는지 모릅니다.
+그래서 요청에 **"나는 누구다"(인증정보, 신분증)** 를 실어 보내야 합니다. 첫 시도는 `username` 입니다.
+
+```http
+POST /api/v1/posts?username=user1
+Content-Type: application/json
+
+{ "title": "제목", "content": "내용" }
+```
+
+**바꾼 점**
+- [`ApiV1PostController.write`](https://github.com/zoek1211/auth/blob/005/src/main/java/com/back/domain/post/post/controller/ApiV1PostController.java) — `@NotBlank String username` 파라미터, 해당 회원을 작성자로
+  - 클래스에 `@Validated` 추가 → 파라미터 검증 동작
+- [`GlobalExceptionHandler`](https://github.com/zoek1211/auth/blob/005/src/main/java/com/back/global/globalExceptionHandler/GlobalExceptionHandler.java) — `ConstraintViolationException` → `400-1`
+  - msg 를 body 검증과 같은 `필드-제약조건-메시지` 형식으로 (`username-NotBlank-must not be blank`)
+  - 강의는 messageTemplate 문자열을 잘라 제약조건 이름을 얻지만, 여기서는 `ConstraintDescriptor` 의 애너테이션 타입 이름을 사용
+- [테스트](https://github.com/zoek1211/auth/blob/005/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java) — 기존 작성 테스트에 `?username=user1`, 신규 4개
+  - username 에 따라 작성자 결정 / 누락 → 400 / 없는 username → 404 / **사칭 가능** 재현
+
+> **남은 문제: 사칭이 가능하다.** user2 가 `?username=user1` 로 보내면 user1 의 글이 됩니다.
+
+**확인**: `./gradlew test` — 21개 통과

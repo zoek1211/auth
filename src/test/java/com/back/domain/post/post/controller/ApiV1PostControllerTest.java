@@ -36,7 +36,7 @@ public class ApiV1PostControllerTest {
     void t1() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts")
+                        post("/api/v1/posts?username=user1")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -60,7 +60,7 @@ public class ApiV1PostControllerTest {
                 .andExpect(jsonPath("$.data.modifyDate").value(Matchers.startsWith(post.getModifyDate().toString().substring(0, 20))))
                 .andExpect(jsonPath("$.data.authorId").value(post.getAuthor().getId()))
                 .andExpect(jsonPath("$.data.authorName").value(post.getAuthor().getName()))
-                // 현재는 컨트롤러가 작성자를 user1 로 고정하므로 항상 "유저1"
+                // username=user1 로 요청했으므로 작성자는 "유저1"
                 .andExpect(jsonPath("$.data.authorName").value("유저1"))
                 .andExpect(jsonPath("$.data.title").value("제목"))
                 .andExpect(jsonPath("$.data.content").value("내용"));
@@ -71,7 +71,7 @@ public class ApiV1PostControllerTest {
     void t7() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts")
+                        post("/api/v1/posts?username=user1")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -98,7 +98,7 @@ public class ApiV1PostControllerTest {
     void t8() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts")
+                        post("/api/v1/posts?username=user1")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -132,7 +132,7 @@ public class ApiV1PostControllerTest {
 
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts")
+                        post("/api/v1/posts?username=user1")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(wrongJsonBody)
                 )
@@ -144,6 +144,98 @@ public class ApiV1PostControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.resultCode").value("400-1"))
                 .andExpect(jsonPath("$.msg").value("요청 본문이 올바르지 않습니다.".stripIndent().trim()));
+    }
+
+    // ===== 글 작성 시 요청자 식별 (9강~) =====
+
+    @Test
+    @DisplayName("글 작성, username 에 따라 작성자가 정해진다")
+    void t10() throws Exception {
+        ResultActions resultActions = mvc
+                .perform(
+                        post("/api/v1/posts?username=user2")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "title": "제목",
+                                            "content": "내용"
+                                        }
+                                        """)
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.authorName").value("유저2"));
+    }
+
+    @Test
+    @DisplayName("글 작성, without username → 400")
+    void t11() throws Exception {
+        ResultActions resultActions = mvc
+                .perform(
+                        post("/api/v1/posts")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "title": "제목",
+                                            "content": "내용"
+                                        }
+                                        """)
+                )
+                .andDo(print());
+
+        // 파라미터 검증 실패도 body 검증 실패와 같은 양식(필드-제약조건-메시지)으로 응답
+        resultActions
+                .andExpect(handler().methodName("write"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"))
+                .andExpect(jsonPath("$.msg").value("username-NotBlank-must not be blank"));
+    }
+
+    @Test
+    @DisplayName("글 작성, 존재하지 않는 username → 404")
+    void t12() throws Exception {
+        ResultActions resultActions = mvc
+                .perform(
+                        post("/api/v1/posts?username=no-such-user")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "title": "제목",
+                                            "content": "내용"
+                                        }
+                                        """)
+                )
+                .andDo(print());
+
+        // 지금은 findByUsername(...).get() 의 NoSuchElementException 이 그대로 404 로 나간다.
+        resultActions
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.resultCode").value("404-1"));
+    }
+
+    @Test
+    @DisplayName("글 작성, 남은 문제: 사칭이 가능하다 (user2 가 user1 인 척)")
+    void t13() throws Exception {
+        // username 은 누구나 알 수 있는 값이라, 아무나 user1 이라고 주장하면 user1 이 쓴 글이 된다.
+        // → 다음 단계에서 password 까지 받아 막는다.
+        ResultActions resultActions = mvc
+                .perform(
+                        post("/api/v1/posts?username=user1")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "title": "user2 가 썼지만",
+                                            "content": "user1 의 글이 된다"
+                                        }
+                                        """)
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.authorName").value("유저1"));
     }
 
 
