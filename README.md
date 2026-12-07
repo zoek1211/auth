@@ -11,6 +11,7 @@
 - [단계별 태그로 이동하기](#단계별-태그로-이동하기)
 - [단계 요약표](#단계-요약표)
 - [001 · 스펙과 구현 계획](#001--스펙과-구현-계획)
+- [002 · 068 기반 코드 가져오기](#002--068-기반-코드-가져오기)
 
 ## 단계별 태그로 이동하기
 
@@ -38,6 +39,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | 태그 | 내용 | 강의 | 강사 태그 | 이슈 |
 |---|---|---|---|---|
 | [`001`](https://github.com/zoek1211/auth/tree/001) | 스펙과 구현 계획 문서 | - | - | - |
+| [`002`](https://github.com/zoek1211/auth/tree/002) | 068 기반 코드 가져오기 (Spring Boot 4.2.0 유지) | 1~2강 | [`002`](https://github.com/jhs512/p-14181-2/tree/002) | [#1](https://github.com/zoek1211/auth/issues/1) |
 
 ---
 
@@ -46,3 +48,34 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 - [`SPEC.md`](https://github.com/zoek1211/auth/blob/001/SPEC.md) — 목표, 최종 API 계약, 성공 기준, 범위 밖 항목
 - [`tasks/plan.md`](https://github.com/zoek1211/auth/blob/001/tasks/plan.md) — 구현 순서, 설계 결정, 위험 요소
 - 작업 단위는 GitHub 이슈 [#1 ~ #7](https://github.com/zoek1211/auth/issues) 로 관리합니다.
+
+## 002 · 068 기반 코드 가져오기
+
+> 변경분: [`001...002`](https://github.com/zoek1211/auth/compare/001...002)
+
+[p-14172-2 `068`](https://github.com/jhs512/p-14172-2/tree/068) (글/댓글 REST API) 을 그대로 가져와 출발점으로 삼았습니다.
+
+```bash
+git remote add base https://github.com/jhs512/p-14172-2
+git checkout -b temp
+git fetch --no-tags base refs/tags/068
+git merge --no-edit --allow-unrelated-histories FETCH_HEAD
+# 충돌 해결: Gradle Wrapper 는 우리 것(HEAD), 나머지는 068(theirs)
+git checkout HEAD -- gradle/wrapper gradlew.bat
+git checkout --theirs -- .gitignore build.gradle.kts src/main/resources/application.yaml
+git rm src/main/java/com/back/AuthApplication.java src/test/java/com/back/AuthApplicationTests.java
+# build.gradle.kts: Spring Boot 4.1.2 → 4.2.0, description → "auth"
+git checkout main && git merge --squash temp   # 068 의 히스토리 없이 한 커밋으로
+```
+
+**바꾼 점**
+- Spring Boot `4.1.2` → **`4.2.0`** (기존 저장소 버전 유지), Gradle Wrapper 9.9.3 유지
+- `AuthApplication` 제거 → 068 의 [`BackApplication`](https://github.com/zoek1211/auth/blob/002/src/main/java/com/back/BackApplication.java) 사용
+- 기반 코드 이해를 돕는 공부용 주석 추가
+  - [`RsData`](https://github.com/zoek1211/auth/blob/002/src/main/java/com/back/global/rsData/RsData.java) — resultCode 앞자리 = HTTP 상태코드 규칙
+  - [`ResponseAspect`](https://github.com/zoek1211/auth/blob/002/src/main/java/com/back/global/aspect/ResponseAspect.java) — RsData 반환 시 상태코드 자동 설정 (예외 시엔 동작 안 함 → 이후 단계의 포인트)
+  - [`GlobalExceptionHandler`](https://github.com/zoek1211/auth/blob/002/src/main/java/com/back/global/globalExceptionHandler/GlobalExceptionHandler.java) — 예외 → RsData 오류 응답
+  - [`BaseInitData`](https://github.com/zoek1211/auth/blob/002/src/main/java/com/back/global/initData/BaseInitData.java) — `self` 프록시 트릭
+  - [`BaseEntity`](https://github.com/zoek1211/auth/blob/002/src/main/java/com/back/global/jpa/entity/BaseEntity.java) — 공통 id/생성일/수정일
+
+**확인**: `./gradlew test` — 068 의 기존 테스트 전부 통과
