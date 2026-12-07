@@ -5,6 +5,7 @@ import com.back.domain.member.member.service.MemberService;
 import com.back.domain.post.post.dto.PostDto;
 import com.back.domain.post.post.entity.Post;
 import com.back.domain.post.post.service.PostService;
+import com.back.global.exception.ServiceException;
 import com.back.global.rsData.RsData;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -93,14 +94,15 @@ public class ApiV1PostController {
             @NotBlank @Size(min = 2, max = 30) String password
     ) {
         // 스프링부트(서버)는 기억력이 없다(13강). 이 요청이 누구 것인지는 요청 안의 정보로만 알 수 있다.
-        // 없는 username 이면 Optional.get() 에서 NoSuchElementException → 404
-        Member actor = memberService.findByUsername(username).get();
+        //
+        // 인증 실패는 모두 ServiceException 으로 던진다. (11강)
+        // → GlobalExceptionHandler 가 같은 RsData 양식 + HTTP 401 로 응답 (오류 양식 통일)
+        // 401 Unauthorized = "당신이 누구인지 확인하지 못했다" (인증 실패)
+        Member actor = memberService.findByUsername(username)
+                .orElseThrow(() -> new ServiceException("401-1", "존재하지 않는 회원입니다."));
 
-        // 비밀번호 불일치 → 예외를 던져 글 작성을 막는다.
-        // 단, IllegalArgumentException 은 GlobalExceptionHandler 가 처리하지 않으므로
-        // 클라이언트는 404(없는 회원)와 전혀 다른 모양의 500 오류를 받게 된다. → 다음 단계에서 통일
         if (!actor.getPassword().equals(password))
-            throw new IllegalArgumentException("비밀번호가 일치하지 않습니다.");
+            throw new ServiceException("401-2", "비밀번호가 일치하지 않습니다.");
 
         Post post = postService.write(actor, reqBody.title, reqBody.content);
 

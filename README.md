@@ -16,6 +16,7 @@
 - [004 · 글·댓글 작성자와 DTO](#004--글댓글-작성자와-dto)
 - [005 · username 으로 요청자 식별](#005--username-으로-요청자-식별)
 - [006 · password 로 사칭 방지](#006--password-로-사칭-방지)
+- [007 · ServiceException 으로 오류 응답 통일](#007--serviceexception-으로-오류-응답-통일)
 
 ## 단계별 태그로 이동하기
 
@@ -48,6 +49,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`004`](https://github.com/zoek1211/auth/tree/004) | 글·댓글 작성자 연관관계 + DTO(authorId/authorName/postId) | 5~8강 | [`005`](https://github.com/jhs512/p-14181-2/tree/005), [`006`](https://github.com/jhs512/p-14181-2/tree/006), [`006-2`](https://github.com/jhs512/p-14181-2/tree/006-2), [`007`](https://github.com/jhs512/p-14181-2/tree/007) | [#3](https://github.com/zoek1211/auth/issues/3) |
 | [`005`](https://github.com/zoek1211/auth/tree/005) | 글 작성 시 username 파라미터로 작성자 식별 | 9강 | [`009`](https://github.com/jhs512/p-14181-2/tree/009), [`009-2`](https://github.com/jhs512/p-14181-2/tree/009-2) | [#4](https://github.com/zoek1211/auth/issues/4) |
 | [`006`](https://github.com/zoek1211/auth/tree/006) | password 검증으로 사칭 방지 | 10강 | [`010`](https://github.com/jhs512/p-14181-2/tree/010) | [#5](https://github.com/zoek1211/auth/issues/5) |
+| [`007`](https://github.com/zoek1211/auth/tree/007) | ServiceException 으로 인증 실패 응답 통일 (401) | 11~12강 | [`011`](https://github.com/jhs512/p-14181-2/tree/011), [`011-2`](https://github.com/jhs512/p-14181-2/tree/011-2), [`011-3`](https://github.com/jhs512/p-14181-2/tree/011-3) | [#6](https://github.com/zoek1211/auth/issues/6) |
 
 ---
 
@@ -189,5 +191,32 @@ POST /api/v1/posts?username=user1&password=1234
 > - 오류 양식이 통일되지 않는다: 없는 회원 → `404` + RsData, 비밀번호 틀림 → 처리되지 않은 예외(500)
 > - 매 요청마다 username/password 를 보내야 한다
 > - 클라이언트(앱/브라우저)에 username/password 를 저장해 둬야 한다
+
+**확인**: `./gradlew test` — 21개 통과
+
+## 007 · ServiceException 으로 오류 응답 통일
+
+> 변경분: [`006...007`](https://github.com/zoek1211/auth/compare/006...007) · 강의 11~12강
+
+인증 실패 응답을 **하나의 양식**으로 통일합니다. 기본 예외는 메시지 하나만 담을 수 있으니,
+**resultCode + msg** 를 함께 담는 `ServiceException` 을 만듭니다.
+
+| 상황 | 006 (이전) | 007 (이후) |
+|---|---|---|
+| 없는 회원 | `404` / `404-1` "해당 데이터가 존재하지 않습니다." | `401` / `401-1` "존재하지 않는 회원입니다." |
+| 비밀번호 틀림 | `500` (처리되지 않은 예외) | `401` / `401-2` "비밀번호가 일치하지 않습니다." |
+
+**바꾼 점**
+- [`ServiceException`](https://github.com/zoek1211/auth/blob/007/src/main/java/com/back/global/exception/ServiceException.java) — `resultCode`, `msg`, `getRsData()`
+- [`GlobalExceptionHandler`](https://github.com/zoek1211/auth/blob/007/src/main/java/com/back/global/globalExceptionHandler/GlobalExceptionHandler.java)
+  - `ServiceException` 처리기: `HttpServletResponse` 로 상태코드를 **직접** 설정
+    (예외 처리기는 컨트롤러가 아니라서 [`ResponseAspect`](https://github.com/zoek1211/auth/blob/007/src/main/java/com/back/global/aspect/ResponseAspect.java) 가 동작하지 않음)
+  - `@ControllerAdvice` → `@RestControllerAdvice` (RsData 를 그대로 반환해도 JSON 응답)
+- [`ApiV1PostController.write`](https://github.com/zoek1211/auth/blob/007/src/main/java/com/back/domain/post/post/controller/ApiV1PostController.java) — `.get()` / `IllegalArgumentException` → `ServiceException("401-1" / "401-2")`
+- [테스트](https://github.com/zoek1211/auth/blob/007/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java) — 두 실패 케이스 모두 HTTP 401 + RsData 검증
+
+> **남은 문제**
+> - 매 요청마다 username/password 를 보내야 한다 (개인정보가 매번 네트워크를 탄다)
+> - 클라이언트에 username/password 를 저장해 둬야 한다
 
 **확인**: `./gradlew test` — 21개 통과

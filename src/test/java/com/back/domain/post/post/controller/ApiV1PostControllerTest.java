@@ -16,7 +16,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -195,7 +194,7 @@ public class ApiV1PostControllerTest {
     }
 
     @Test
-    @DisplayName("글 작성, 존재하지 않는 username → 404")
+    @DisplayName("글 작성, 존재하지 않는 username → 401-1")
     void t12() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
@@ -210,22 +209,20 @@ public class ApiV1PostControllerTest {
                 )
                 .andDo(print());
 
-        // 지금은 findByUsername(...).get() 의 NoSuchElementException 이 그대로 404 로 나간다.
+        // ServiceException("401-1", ...) → GlobalExceptionHandler → HTTP 401 + RsData
         resultActions
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.resultCode").value("404-1"));
+                .andExpect(handler().methodName("write"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-1"))
+                .andExpect(jsonPath("$.msg").value("존재하지 않는 회원입니다."));
     }
 
     @Test
-    @DisplayName("글 작성, 비밀번호가 틀리면 작성되지 않는다 (사칭 방지)")
+    @DisplayName("글 작성, 비밀번호가 틀리면 401-2 (사칭 방지)")
     void t13() throws Exception {
         // user2 가 user1 인 척 하려 해도 user1 의 비밀번호를 모르면 실패한다.
-        //
-        // 남은 문제: 이 실패는 GlobalExceptionHandler 가 처리하지 않는 IllegalArgumentException 이라
-        // RsData 응답이 만들어지지 않고 예외가 그대로 밖으로 나간다.
-        // (MockMvc 에서는 ServletException 으로 감싸져 던져지고, 실제 서버에서는 500 오류 페이지)
-        // → "없는 회원(404, RsData)" 과 "비밀번호 틀림(500, 다른 양식)" 의 응답 양식이 다르다.
-        assertThatThrownBy(() -> mvc
+        // 이제 "없는 회원" 과 "비밀번호 틀림" 이 같은 양식(HTTP 401 + RsData)으로 응답된다.
+        ResultActions resultActions = mvc
                 .perform(
                         post("/api/v1/posts?username=user1&password=wrong-password")
                                 .contentType(MediaType.APPLICATION_JSON)
@@ -235,9 +232,14 @@ public class ApiV1PostControllerTest {
                                             "content": "실패해야 한다"
                                         }
                                         """)
-                ))
-                .hasRootCauseInstanceOf(IllegalArgumentException.class)
-                .hasRootCauseMessage("비밀번호가 일치하지 않습니다.");
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(handler().methodName("write"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-2"))
+                .andExpect(jsonPath("$.msg").value("비밀번호가 일치하지 않습니다."));
     }
 
 
