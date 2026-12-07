@@ -1,5 +1,6 @@
 package com.back.global.initData;
 
+import com.back.domain.member.member.service.MemberService;
 import com.back.domain.post.post.entity.Post;
 import com.back.domain.post.post.service.PostService;
 import lombok.RequiredArgsConstructor;
@@ -24,18 +25,40 @@ public class BaseInitData {
     @Autowired
     @Lazy
     private BaseInitData self;
+    private final MemberService memberService;
     private final PostService postService;
 
     // ApplicationRunner: 스프링 컨텍스트가 다 뜬 뒤 1번 실행되는 콜백
     @Bean
     ApplicationRunner baseInitDataApplicationRunner() {
         return args -> {
-            self.work1();
+            self.work1(); // 회원 먼저 (글/댓글의 작성자가 될 사람들)
+            self.work2(); // 그다음 글/댓글
         };
     }
 
+    /**
+     * 샘플 회원 5명.
+     * <ul>
+     *   <li>system: 시스템이 자동으로 하는 작업의 주체 (용도는 후속 강의에서)</li>
+     *   <li>admin: 관리자</li>
+     *   <li>user1~3: 일반 회원 — 테스트에서 주로 user1 을 사용</li>
+     * </ul>
+     * id 는 생성 순서대로 1~5 가 된다. (user1 = 3번)
+     */
     @Transactional
     public void work1() {
+        if (memberService.count() > 0) return;
+
+        memberService.join("system", "1234", "시스템");
+        memberService.join("admin", "1234", "관리자");
+        memberService.join("user1", "1234", "유저1");
+        memberService.join("user2", "1234", "유저2");
+        memberService.join("user3", "1234", "유저3");
+    }
+
+    @Transactional
+    public void work2() {
         // 이미 데이터가 있으면(파일 DB 로 재시작한 경우 등) 중복 생성하지 않는다.
         if (postService.count() > 0) return;
 

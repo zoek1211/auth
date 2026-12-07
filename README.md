@@ -12,6 +12,7 @@
 - [단계 요약표](#단계-요약표)
 - [001 · 스펙과 구현 계획](#001--스펙과-구현-계획)
 - [002 · 068 기반 코드 가져오기](#002--068-기반-코드-가져오기)
+- [003 · Member 엔티티와 샘플 회원](#003--member-엔티티와-샘플-회원)
 
 ## 단계별 태그로 이동하기
 
@@ -40,6 +41,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 |---|---|---|---|---|
 | [`001`](https://github.com/zoek1211/auth/tree/001) | 스펙과 구현 계획 문서 | - | - | - |
 | [`002`](https://github.com/zoek1211/auth/tree/002) | 068 기반 코드 가져오기 (Spring Boot 4.2.0 유지) | 1~2강 | [`002`](https://github.com/jhs512/p-14181-2/tree/002) | [#1](https://github.com/zoek1211/auth/issues/1) |
+| [`003`](https://github.com/zoek1211/auth/tree/003) | Member 엔티티 + 샘플 회원 5명 | 4강 | [`004`](https://github.com/jhs512/p-14181-2/tree/004) | [#2](https://github.com/zoek1211/auth/issues/2) |
 
 ---
 
@@ -79,3 +81,26 @@ git checkout main && git merge --squash temp   # 068 의 히스토리 없이 한
   - [`BaseEntity`](https://github.com/zoek1211/auth/blob/002/src/main/java/com/back/global/jpa/entity/BaseEntity.java) — 공통 id/생성일/수정일
 
 **확인**: `./gradlew test` — 068 의 기존 테스트 전부 통과
+
+## 003 · Member 엔티티와 샘플 회원
+
+> 변경분: [`002...003`](https://github.com/zoek1211/auth/compare/002...003) · 강의 4강
+
+인증/인가를 하려면 먼저 **"누구인지"를 저장할 회원**이 있어야 합니다.
+
+| 용어 | 의미 |
+|---|---|
+| 로그인 | 신분증을 발급받는 행위 |
+| 인증 | 요청에 신분증이 있는지, 유효한지 확인하고 요청자가 누구인지 알아내는 것 |
+| 인가 | 그 요청자가 이 일을 할 권한이 있는지 확인하는 것 |
+
+**바꾼 점**
+- [`Member`](https://github.com/zoek1211/auth/blob/003/src/main/java/com/back/domain/member/member/entity/Member.java) — `username`, `password`, `nickname`, `getName()`(= nickname)
+- [`MemberRepository`](https://github.com/zoek1211/auth/blob/003/src/main/java/com/back/domain/member/member/repository/MemberRepository.java) — `findByUsername`
+- [`MemberService`](https://github.com/zoek1211/auth/blob/003/src/main/java/com/back/domain/member/member/service/MemberService.java) — `count`, `join`, `findByUsername`
+- [`BaseInitData`](https://github.com/zoek1211/auth/blob/003/src/main/java/com/back/global/initData/BaseInitData.java) — `work1` 샘플 회원 5명(`system`, `admin`, `user1~3`, 비번 `1234`), `work2` 기존 글/댓글
+- (강의에 없음) [`MemberServiceTest`](https://github.com/zoek1211/auth/blob/003/src/test/java/com/back/domain/member/member/service/MemberServiceTest.java) — 샘플 회원 전제를 테스트로 고정
+
+> 아직 username 중복 체크(unique)는 없습니다. apiKey 단계(008)에서 함께 추가합니다.
+
+**확인**: `./gradlew test` — 17개 통과

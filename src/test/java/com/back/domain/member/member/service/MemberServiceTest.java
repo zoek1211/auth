@@ -1,0 +1,44 @@
+package com.back.domain.member.member.service;
+
+import com.back.domain.member.member.entity.Member;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * 강의에는 없는 테스트.
+ * 이후 모든 단계가 "샘플 회원(user1 등)이 있다"는 전제 위에 서 있으므로, 그 전제를 먼저 고정해 둔다.
+ */
+@ActiveProfiles("test")
+@SpringBootTest
+@Transactional // 테스트 끝나면 롤백 → 테스트끼리 데이터가 섞이지 않음
+public class MemberServiceTest {
+    @Autowired
+    private MemberService memberService;
+
+    @Test
+    @DisplayName("샘플 회원 5명이 생성되어 있다")
+    void t1() {
+        assertThat(memberService.count()).isEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("username 으로 회원을 찾을 수 있다")
+    void t2() {
+        Member member = memberService.findByUsername("user1").get();
+
+        assertThat(member.getNickname()).isEqualTo("유저1");
+        assertThat(member.getName()).isEqualTo("유저1"); // 화면 표시용 이름 = nickname
+    }
+
+    @Test
+    @DisplayName("존재하지 않는 username 이면 빈 Optional")
+    void t3() {
+        assertThat(memberService.findByUsername("no-such-user")).isEmpty();
+    }
+}
