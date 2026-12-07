@@ -17,6 +17,7 @@
 - [005 · username 으로 요청자 식별](#005--username-으로-요청자-식별)
 - [006 · password 로 사칭 방지](#006--password-로-사칭-방지)
 - [007 · ServiceException 으로 오류 응답 통일](#007--serviceexception-으로-오류-응답-통일)
+- [008 · apiKey 인증](#008--apikey-인증)
 
 ## 단계별 태그로 이동하기
 
@@ -50,6 +51,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`005`](https://github.com/zoek1211/auth/tree/005) | 글 작성 시 username 파라미터로 작성자 식별 | 9강 | [`009`](https://github.com/jhs512/p-14181-2/tree/009), [`009-2`](https://github.com/jhs512/p-14181-2/tree/009-2) | [#4](https://github.com/zoek1211/auth/issues/4) |
 | [`006`](https://github.com/zoek1211/auth/tree/006) | password 검증으로 사칭 방지 | 10강 | [`010`](https://github.com/jhs512/p-14181-2/tree/010) | [#5](https://github.com/zoek1211/auth/issues/5) |
 | [`007`](https://github.com/zoek1211/auth/tree/007) | ServiceException 으로 인증 실패 응답 통일 (401) | 11~12강 | [`011`](https://github.com/jhs512/p-14181-2/tree/011), [`011-2`](https://github.com/jhs512/p-14181-2/tree/011-2), [`011-3`](https://github.com/jhs512/p-14181-2/tree/011-3) | [#6](https://github.com/zoek1211/auth/issues/6) |
+| [`008`](https://github.com/zoek1211/auth/tree/008) | apiKey 인증으로 전환 | 14~15강 (13·16·17강) | [`014`](https://github.com/jhs512/p-14181-2/tree/014), [`015`](https://github.com/jhs512/p-14181-2/tree/015) | [#7](https://github.com/zoek1211/auth/issues/7) |
 
 ---
 
@@ -220,3 +222,45 @@ POST /api/v1/posts?username=user1&password=1234
 > - 클라이언트에 username/password 를 저장해 둬야 한다
 
 **확인**: `./gradlew test` — 21개 통과
+
+## 008 · apiKey 인증
+
+> 변경분: [`007...008`](https://github.com/zoek1211/auth/compare/007...008) · 강의 14~15강 (13·16·17강)
+
+username/password 대신 **apiKey** 를 신분증으로 씁니다. (13강 총정리)
+- 매 요청마다 개인정보(username/password)가 네트워크를 타는 것은 위험합니다.
+- 클라이언트가 username/password 를 저장하는 것도 위험합니다.
+- apiKey 가 유출되는 것도 문제지만, 비밀번호가 유출되는 것보다는 피해가 작습니다. 탈취가 더 어려워지는 것은 아닙니다. (16강)
+
+```http
+POST /api/v1/posts?apiKey=3f2b8c1e-...
+Content-Type: application/json
+
+{ "title": "제목", "content": "내용" }
+```
+
+| 상황 | HTTP | resultCode | msg |
+|---|---|---|---|
+| 성공 | 201 | `201-1` | `{id}번 글이 작성되었습니다.` |
+| apiKey 누락 | 400 | `400-1` | `apiKey-NotBlank-must not be blank` |
+| apiKey 형식 오류 (30~50자 아님) | 400 | `400-1` | `apiKey-Size-size must be between 30 and 50` |
+| 존재하지 않는 apiKey | 401 | `401-1` | `존재하지 않는 apiKey 입니다.` |
+
+**바꾼 점**
+- [`Member`](https://github.com/zoek1211/auth/blob/008/src/main/java/com/back/domain/member/member/entity/Member.java)
+  - `apiKey` 추가: `@Column(unique = true)`, 생성 시 `UUID.randomUUID()` 발급
+  - `username` 에 `@Column(unique = true)` 추가 (14강)
+- [`MemberRepository`](https://github.com/zoek1211/auth/blob/008/src/main/java/com/back/domain/member/member/repository/MemberRepository.java), [`MemberService`](https://github.com/zoek1211/auth/blob/008/src/main/java/com/back/domain/member/member/service/MemberService.java) — `findByApiKey` 추가
+- [`ApiV1PostController.write`](https://github.com/zoek1211/auth/blob/008/src/main/java/com/back/domain/post/post/controller/ApiV1PostController.java)
+  - `username`, `password` 파라미터 제거 → `@NotBlank @Size(min = 30, max = 50) String apiKey`
+  - 없는 apiKey → `ServiceException("401-1", "존재하지 않는 apiKey 입니다.")`
+- 테스트
+  - [글 작성 테스트](https://github.com/zoek1211/auth/blob/008/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java): 성공, apiKey 누락 400, 짧은 apiKey 400, 없는 apiKey 401(글이 생성되지 않음까지 확인), username/password 로는 인증되지 않음
+  - [`MemberServiceTest`](https://github.com/zoek1211/auth/blob/008/src/test/java/com/back/domain/member/member/service/MemberServiceTest.java): UUID 형식 apiKey 발급, 회원마다 다른 apiKey, `findByApiKey`
+
+> **남은 문제 (17강)**: apiKey 는 username/password 와 달리 사람이 외워서 쓰기 어렵습니다.
+> 후속 강의에서 username/password 로 **로그인**하면 apiKey 를 받는 구조로 개선합니다.
+
+**확인**
+- `./gradlew test` — 25개 통과
+- 실제 서버(`bootRun`) + curl 로 400·401 응답 확인

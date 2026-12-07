@@ -1,5 +1,6 @@
 package com.back.domain.post.post.controller;
 
+import com.back.domain.member.member.service.MemberService;
 import com.back.domain.post.post.entity.Post;
 import com.back.domain.post.post.service.PostService;
 import org.hamcrest.Matchers;
@@ -16,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -29,6 +31,13 @@ public class ApiV1PostControllerTest {
     private MockMvc mvc;
     @Autowired
     private PostService postService;
+    @Autowired
+    private MemberService memberService;
+
+    // 테스트용: 샘플 회원의 apiKey 조회 (apiKey 는 실행할 때마다 새로 발급되는 UUID 라 하드코딩할 수 없다)
+    private String apiKeyOf(String username) {
+        return memberService.findByUsername(username).get().getApiKey();
+    }
 
 
     @Test
@@ -36,7 +45,8 @@ public class ApiV1PostControllerTest {
     void t1() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts?username=user1&password=1234")
+                        post("/api/v1/posts")
+                                .param("apiKey", apiKeyOf("user1"))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -60,7 +70,7 @@ public class ApiV1PostControllerTest {
                 .andExpect(jsonPath("$.data.modifyDate").value(Matchers.startsWith(post.getModifyDate().toString().substring(0, 20))))
                 .andExpect(jsonPath("$.data.authorId").value(post.getAuthor().getId()))
                 .andExpect(jsonPath("$.data.authorName").value(post.getAuthor().getName()))
-                // username=user1, password=1234 로 요청했으므로 작성자는 "유저1"
+                // user1 의 apiKey 로 요청했으므로 작성자는 "유저1"
                 .andExpect(jsonPath("$.data.authorName").value("유저1"))
                 .andExpect(jsonPath("$.data.title").value("제목"))
                 .andExpect(jsonPath("$.data.content").value("내용"));
@@ -71,7 +81,8 @@ public class ApiV1PostControllerTest {
     void t7() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts?username=user1&password=1234")
+                        post("/api/v1/posts")
+                                .param("apiKey", apiKeyOf("user1"))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -98,7 +109,8 @@ public class ApiV1PostControllerTest {
     void t8() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts?username=user1&password=1234")
+                        post("/api/v1/posts")
+                                .param("apiKey", apiKeyOf("user1"))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -132,7 +144,8 @@ public class ApiV1PostControllerTest {
 
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts?username=user1&password=1234")
+                        post("/api/v1/posts")
+                                .param("apiKey", apiKeyOf("user1"))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(wrongJsonBody)
                 )
@@ -146,14 +159,15 @@ public class ApiV1PostControllerTest {
                 .andExpect(jsonPath("$.msg").value("요청 본문이 올바르지 않습니다.".stripIndent().trim()));
     }
 
-    // ===== 글 작성 시 요청자 확인 (9강~) =====
+    // ===== 글 작성 시 apiKey 인증 (15강) =====
 
     @Test
-    @DisplayName("글 작성, username 에 따라 작성자가 정해진다")
+    @DisplayName("글 작성, apiKey 의 주인이 작성자가 된다")
     void t10() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts?username=user2&password=1234")
+                        post("/api/v1/posts")
+                                .param("apiKey", apiKeyOf("user2"))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -170,11 +184,11 @@ public class ApiV1PostControllerTest {
     }
 
     @Test
-    @DisplayName("글 작성, without username → 400")
+    @DisplayName("글 작성, without apiKey → 400-1")
     void t11() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts?password=1234")
+                        post("/api/v1/posts")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -190,15 +204,45 @@ public class ApiV1PostControllerTest {
                 .andExpect(handler().methodName("write"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.resultCode").value("400-1"))
-                .andExpect(jsonPath("$.msg").value("username-NotBlank-must not be blank"));
+                .andExpect(jsonPath("$.msg").value("apiKey-NotBlank-must not be blank"));
     }
 
     @Test
-    @DisplayName("글 작성, 존재하지 않는 username → 401-1")
+    @DisplayName("글 작성, 형식이 맞지 않는 apiKey(너무 짧음) → 400-1")
     void t12() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts?username=no-such-user&password=1234")
+                        post("/api/v1/posts")
+                                .param("apiKey", "short-key")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "title": "제목",
+                                            "content": "내용"
+                                        }
+                                        """)
+                )
+                .andDo(print());
+
+        // DB 를 조회하기 전에 @Size(min = 30, max = 50) 에서 걸러진다.
+        resultActions
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"))
+                .andExpect(jsonPath("$.msg").value("apiKey-Size-size must be between 30 and 50"));
+    }
+
+    @Test
+    @DisplayName("글 작성, 존재하지 않는 apiKey → 401-1")
+    void t13() throws Exception {
+        // 형식(UUID, 36자)은 맞지만 어떤 회원에게도 발급되지 않은 키
+        String unknownApiKey = "00000000-0000-0000-0000-000000000000";
+
+        long postCountBefore = postService.count();
+
+        ResultActions resultActions = mvc
+                .perform(
+                        post("/api/v1/posts")
+                                .param("apiKey", unknownApiKey)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -214,34 +258,35 @@ public class ApiV1PostControllerTest {
                 .andExpect(handler().methodName("write"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-1"))
-                .andExpect(jsonPath("$.msg").value("존재하지 않는 회원입니다."));
+                .andExpect(jsonPath("$.msg").value("존재하지 않는 apiKey 입니다."));
+
+        // 인증에 실패했으므로 글은 만들어지지 않았다.
+        assertThat(postService.count()).isEqualTo(postCountBefore);
     }
 
     @Test
-    @DisplayName("글 작성, 비밀번호가 틀리면 401-2 (사칭 방지)")
-    void t13() throws Exception {
-        // user2 가 user1 인 척 하려 해도 user1 의 비밀번호를 모르면 실패한다.
-        // 이제 "없는 회원" 과 "비밀번호 틀림" 이 같은 양식(HTTP 401 + RsData)으로 응답된다.
+    @DisplayName("글 작성, 더 이상 username/password 로는 인증되지 않는다")
+    void t14() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
-                        post("/api/v1/posts?username=user1&password=wrong-password")
+                        post("/api/v1/posts")
+                                .param("username", "user1")
+                                .param("password", "1234")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
-                                            "title": "user2 가 user1 인 척",
-                                            "content": "실패해야 한다"
+                                            "title": "제목",
+                                            "content": "내용"
                                         }
                                         """)
                 )
                 .andDo(print());
 
+        // username/password 파라미터는 무시되고, apiKey 가 없으므로 400
         resultActions
-                .andExpect(handler().methodName("write"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.resultCode").value("401-2"))
-                .andExpect(jsonPath("$.msg").value("비밀번호가 일치하지 않습니다."));
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.msg").value("apiKey-NotBlank-must not be blank"));
     }
-
 
     @Test
     @DisplayName("글 수정")

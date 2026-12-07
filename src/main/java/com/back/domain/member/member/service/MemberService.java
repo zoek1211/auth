@@ -34,4 +34,9 @@ public class MemberService {
     public Optional<Member> findByUsername(String username) {
         return memberRepository.findByUsername(username);
     }
+
+    // 요청에 담긴 apiKey 로 "요청자가 누구인지" 알아낼 때 쓴다. (15강)
+    public Optional<Member> findByApiKey(String apiKey) {
+        return memberRepository.findByApiKey(apiKey);
+    }
 }

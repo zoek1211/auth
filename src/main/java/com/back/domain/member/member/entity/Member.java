@@ -1,9 +1,12 @@
 package com.back.domain.member.member.entity;
 
 import com.back.global.jpa.entity.BaseEntity;
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+
+import java.util.UUID;
 
 /**
  * 회원 엔티티.
@@ -15,21 +18,41 @@ import lombok.NoArgsConstructor;
  *   <li>인가(Authorization) = 그 사람이 이 일을 할 권한이 있는지 확인하는 것</li>
  * </ul>
  * 신분증을 발급하려면 먼저 "누구인지"를 저장할 회원 테이블이 있어야 한다.
- *
- * <p>아직 username 중복 체크(unique)는 하지 않는다. → apiKey 를 도입하는 단계에서 함께 추가
  */
 @Entity
 @Getter
 @NoArgsConstructor // JPA 는 리플렉션으로 엔티티를 만들기 때문에 기본 생성자가 필요하다.
 public class Member extends BaseEntity {
-    private String username; // 로그인 아이디
+    // 로그인 아이디. 같은 username 이 둘이면 "누구인지" 특정할 수 없으므로 DB 차원에서 중복을 막는다. (14강)
+    @Column(unique = true)
+    private String username;
     private String password; // 학습 단계라 평문 저장 (암호화는 후속 강의)
     private String nickname; // 화면에 보여줄 이름
+
+    /**
+     * API 호출용 인증 키. (14강)
+     *
+     * <p><b>왜 username/password 대신 apiKey 인가?</b> (13강 총정리)
+     * <ul>
+     *   <li>매 요청마다 개인정보(username/password)가 네트워크를 타는 것은 위험하다.</li>
+     *   <li>클라이언트(앱/브라우저)가 username/password 를 저장하고 있는 것도 위험하다.</li>
+     *   <li>apiKey 는 그 자체로 개인정보가 아니고, 유출돼도 비밀번호보다 피해가 작다.
+     *       (다른 사이트에서 같은 비밀번호를 쓰는 경우 등) — 단, 탈취가 더 어려워지는 건 아니다. (16강)</li>
+     * </ul>
+     *
+     * <p>apiKey 하나로 회원을 특정해야 하므로 unique.
+     */
+    @Column(unique = true)
+    private String apiKey;
 
     public Member(String username, String password, String nickname) {
         this.username = username;
         this.password = password;
         this.nickname = nickname;
+        // 회원이 만들어질 때 apiKey 를 발급한다.
+        // UUID: 36자 랜덤 문자열 (예: "3f2b8c1e-....") — 추측하기 사실상 불가능하다.
+        // 단점: 사람이 외워서 쓰기 어렵다 (17강) → 후속 강의에서 "로그인하면 apiKey 를 받는" 구조로 개선
+        this.apiKey = UUID.randomUUID().toString();
     }
 
     /**

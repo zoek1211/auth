@@ -41,4 +41,33 @@ public class MemberServiceTest {
     void t3() {
         assertThat(memberService.findByUsername("no-such-user")).isEmpty();
     }
+
+    @Test
+    @DisplayName("회원 생성 시 UUID 형식의 apiKey 가 발급된다")
+    void t4() {
+        Member member = memberService.join("newUser", "1234", "새유저");
+
+        assertThat(member.getApiKey())
+                .hasSize(36) // UUID 문자열 길이 → 컨트롤러의 @Size(min = 30, max = 50) 범위 안
+                .matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+    }
+
+    @Test
+    @DisplayName("회원마다 apiKey 가 다르다")
+    void t5() {
+        String user1ApiKey = memberService.findByUsername("user1").get().getApiKey();
+        String user2ApiKey = memberService.findByUsername("user2").get().getApiKey();
+
+        assertThat(user1ApiKey).isNotEqualTo(user2ApiKey);
+    }
+
+    @Test
+    @DisplayName("apiKey 로 회원을 찾을 수 있다")
+    void t6() {
+        Member user1 = memberService.findByUsername("user1").get();
+
+        Member found = memberService.findByApiKey(user1.getApiKey()).get();
+
+        assertThat(found).isEqualTo(user1); // BaseEntity.equals: id 가 같으면 같은 회원
+    }
 }

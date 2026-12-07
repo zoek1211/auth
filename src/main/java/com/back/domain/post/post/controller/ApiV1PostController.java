@@ -84,25 +84,28 @@ public class ApiV1PostController {
     @Operation(summary = "작성")
     public RsData<PostDto> write(
             @RequestBody @Valid PostWriteReqBody reqBody,
-            // 요청자가 "나는 username 이 ○○인 사람입니다" 라고 밝히는 값 (9강)
+            // 요청자의 신분증 역할을 하는 apiKey (15강)
+            // 예) POST /api/v1/posts?apiKey=3f2b8c1e-....
+            //
+            // 인증정보의 변화: username(9강, 사칭 가능) → username+password(10강, 개인정보가 매 요청 전송)
+            //                → apiKey(15강, 개인정보 대신 발급받은 키를 전송)
+            //
             // - 애너테이션 없는 단순 타입 파라미터는 @RequestParam(required = false) 처럼 동작 → 없으면 null
             // - 그래서 @NotBlank 로 직접 검증한다. 이 검증은 클래스의 @Validated 덕분에 동작하고,
             //   실패하면 ConstraintViolationException → GlobalExceptionHandler 에서 400 으로 응답
-            @NotBlank @Size(min = 2, max = 30) String username,
-            // username 은 누구나 알 수 있지만 password 는 본인만 안다 → 사칭 방지 (10강)
-            // 예) POST /api/v1/posts?username=user1&password=1234
-            @NotBlank @Size(min = 2, max = 30) String password
+            // - UUID 는 36자. 형식이 말도 안 되는 값은 DB 조회 전에 @Size 로 걸러낸다.
+            @NotBlank @Size(min = 30, max = 50) String apiKey
     ) {
         // 스프링부트(서버)는 기억력이 없다(13강). 이 요청이 누구 것인지는 요청 안의 정보로만 알 수 있다.
         //
-        // 인증 실패는 모두 ServiceException 으로 던진다. (11강)
-        // → GlobalExceptionHandler 가 같은 RsData 양식 + HTTP 401 로 응답 (오류 양식 통일)
+        // 인증 실패는 ServiceException 으로 던진다. (11강)
+        // → GlobalExceptionHandler 가 RsData 양식 + HTTP 401 로 응답
         // 401 Unauthorized = "당신이 누구인지 확인하지 못했다" (인증 실패)
-        Member actor = memberService.findByUsername(username)
-                .orElseThrow(() -> new ServiceException("401-1", "존재하지 않는 회원입니다."));
-
-        if (!actor.getPassword().equals(password))
-            throw new ServiceException("401-2", "비밀번호가 일치하지 않습니다.");
+        //
+        // apiKey 는 회원마다 다르고(unique) 추측할 수 없으므로, 이 키를 가진 사람 = 그 회원 으로 본다.
+        // password 비교 단계가 따로 필요 없다.
+        Member actor = memberService.findByApiKey(apiKey)
+                .orElseThrow(() -> new ServiceException("401-1", "존재하지 않는 apiKey 입니다."));
 
         Post post = postService.write(actor, reqBody.title, reqBody.content);
 
