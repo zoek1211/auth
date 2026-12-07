@@ -13,6 +13,7 @@
 - [001 · 스펙과 구현 계획](#001--스펙과-구현-계획)
 - [002 · 068 기반 코드 가져오기](#002--068-기반-코드-가져오기)
 - [003 · Member 엔티티와 샘플 회원](#003--member-엔티티와-샘플-회원)
+- [004 · 글·댓글 작성자와 DTO](#004--글댓글-작성자와-dto)
 
 ## 단계별 태그로 이동하기
 
@@ -42,6 +43,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`001`](https://github.com/zoek1211/auth/tree/001) | 스펙과 구현 계획 문서 | - | - | - |
 | [`002`](https://github.com/zoek1211/auth/tree/002) | 068 기반 코드 가져오기 (Spring Boot 4.2.0 유지) | 1~2강 | [`002`](https://github.com/jhs512/p-14181-2/tree/002) | [#1](https://github.com/zoek1211/auth/issues/1) |
 | [`003`](https://github.com/zoek1211/auth/tree/003) | Member 엔티티 + 샘플 회원 5명 | 4강 | [`004`](https://github.com/jhs512/p-14181-2/tree/004) | [#2](https://github.com/zoek1211/auth/issues/2) |
+| [`004`](https://github.com/zoek1211/auth/tree/004) | 글·댓글 작성자 연관관계 + DTO(authorId/authorName/postId) | 5~8강 | [`005`](https://github.com/jhs512/p-14181-2/tree/005), [`006`](https://github.com/jhs512/p-14181-2/tree/006), [`006-2`](https://github.com/jhs512/p-14181-2/tree/006-2), [`007`](https://github.com/jhs512/p-14181-2/tree/007) | [#3](https://github.com/zoek1211/auth/issues/3) |
 
 ---
 
@@ -102,5 +104,34 @@ git checkout main && git merge --squash temp   # 068 의 히스토리 없이 한
 - (강의에 없음) [`MemberServiceTest`](https://github.com/zoek1211/auth/blob/003/src/test/java/com/back/domain/member/member/service/MemberServiceTest.java) — 샘플 회원 전제를 테스트로 고정
 
 > 아직 username 중복 체크(unique)는 없습니다. apiKey 단계(008)에서 함께 추가합니다.
+
+**확인**: `./gradlew test` — 17개 통과
+
+## 004 · 글·댓글 작성자와 DTO
+
+> 변경분: [`003...004`](https://github.com/zoek1211/auth/compare/003...004) · 강의 5~8강
+
+글과 댓글에 **작성자(author)** 를 붙이고, 응답에는 작성자 정보를 **꼭 필요한 만큼만** 담습니다.
+
+**바꾼 점**
+- [`Post.author`](https://github.com/zoek1211/auth/blob/004/src/main/java/com/back/domain/post/post/entity/Post.java), [`PostComment.author`](https://github.com/zoek1211/auth/blob/004/src/main/java/com/back/domain/post/postComment/entity/PostComment.java) — `@ManyToOne(fetch = LAZY)` (처음부터 LAZY)
+- [`PostService`](https://github.com/zoek1211/auth/blob/004/src/main/java/com/back/domain/post/post/service/PostService.java) — `write(author, ...)`, `writeComment(author, ...)`
+- [`PostDto`](https://github.com/zoek1211/auth/blob/004/src/main/java/com/back/domain/post/post/dto/PostDto.java) — `authorId`, `authorName` 추가
+- [`PostCommentDto`](https://github.com/zoek1211/auth/blob/004/src/main/java/com/back/domain/post/postComment/dto/PostCommentDto.java) — `authorId`, `authorName`, `postId` 추가
+- [`ApiV1PostController.write`](https://github.com/zoek1211/auth/blob/004/src/main/java/com/back/domain/post/post/controller/ApiV1PostController.java), [`ApiV1PostCommentController.write`](https://github.com/zoek1211/auth/blob/004/src/main/java/com/back/domain/post/postComment/controller/ApiV1PostCommentController.java) — 작성자를 **임시로 user1 고정**
+- [`BaseInitData.work2`](https://github.com/zoek1211/auth/blob/004/src/main/java/com/back/global/initData/BaseInitData.java) — 글1·2=user1, 글3=user2 / 댓글 1-1·1-2=user1, 1-3=user2, 2-1·2-2=user3
+- 테스트: 조회/작성 응답에 새 필드 검증 추가 ([글](https://github.com/zoek1211/auth/blob/004/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java), [댓글](https://github.com/zoek1211/auth/blob/004/src/test/java/com/back/domain/post/postComment/controller/ApiV1PostCommentControllerTest.java))
+
+**최소공개원칙** — 4번 댓글 응답
+
+```json
+{ "id": 4, "createDate": "...", "modifyDate": "...",
+  "authorId": 5, "authorName": "유저3", "postId": 2, "content": "댓글 2-1" }
+```
+
+엔티티를 통째로 넣으면 `author`(→ password 등) · `post`(→ 글 작성자 → ...)까지 줄줄이 노출되고,
+엔티티가 바뀔 때마다 API 스펙도 바뀝니다.
+
+> **남은 문제**: 누가 요청하든 작성자가 user1 → 다음 단계에서 요청에 "신분 정보"를 실어 보냅니다.
 
 **확인**: `./gradlew test` — 17개 통과
