@@ -30,6 +30,7 @@
 - [007 · ServiceException 으로 오류 응답 통일](#007--serviceexception-으로-오류-응답-통일)
 - [008 · apiKey 인증](#008--apikey-인증)
 - [009 · 정리: 강의 코드와 다른 점](#009--정리-강의-코드와-다른-점)
+- [012 · 회원가입 API](#012--회원가입-api)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -290,6 +291,9 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`007`](https://github.com/zoek1211/auth/tree/007) | ServiceException 으로 인증 실패 응답 통일 (401) | 11~12강 | [`011`](https://github.com/jhs512/p-14181-2/tree/011), [`011-2`](https://github.com/jhs512/p-14181-2/tree/011-2), [`011-3`](https://github.com/jhs512/p-14181-2/tree/011-3) | [#6](https://github.com/zoek1211/auth/issues/6) |
 | [`008`](https://github.com/zoek1211/auth/tree/008) | apiKey 인증으로 전환 | 14~15강 (13·16·17강) | [`014`](https://github.com/jhs512/p-14181-2/tree/014), [`015`](https://github.com/jhs512/p-14181-2/tree/015) | [#7](https://github.com/zoek1211/auth/issues/7) |
 | [`009`](https://github.com/zoek1211/auth/tree/009) | 정리: 강의 코드와 다른 점, 계획 체크 | - | - | - |
+| [`010`](https://github.com/zoek1211/auth/tree/010) | README 코드 설명 · 스니펫 · 스크린샷 | - | - | - |
+| [`011`](https://github.com/zoek1211/auth/tree/011) | 작업지침(CLAUDE.md), V2 스펙(18~24강), 구현 계획 | - | - | - |
+| [`012`](https://github.com/zoek1211/auth/tree/012) | 회원가입 API + MemberDto | 18강 | [`018`](https://github.com/jhs512/p-14181-2/tree/018), [`018-2`](https://github.com/jhs512/p-14181-2/tree/018-2) | [#8](https://github.com/zoek1211/auth/issues/8) |
 
 ---
 
@@ -796,6 +800,74 @@ void t13() throws Exception {
 | Spring Boot / description | 4.2.0 / `p-14181-2` | 4.2.0 / `auth` |
 
 **범위 밖 (후속 강의)**: 회원가입·로그인(18강~), 댓글 작성 인증(지금도 user1 고정), 글/댓글 수정·삭제 인가, 비밀번호 암호화, 쿠키·JWT·Spring Security
+
+## 012 · 회원가입 API
+
+> 변경분: [`011...012`](https://github.com/zoek1211/auth/compare/011...012) · 강의 18강
+
+17강의 남은 문제는 **"apiKey 는 사람이 외울 수 없다"** 였습니다.
+해결책은 "사람이 기억하는 username/password 로 **로그인**하면 apiKey 를 돌려받는 것"이고,
+로그인하려면 먼저 스스로 **가입**할 수 있어야 합니다.
+
+```http
+POST /api/v1/members
+Content-Type: application/json
+
+{ "username": "usernew", "password": "1234", "nickname": "무명" }
+```
+
+| 상황 | HTTP | resultCode | msg |
+|---|---|---|---|
+| 성공 | 201 | `201-1` | `무명님 환영합니다. 회원가입이 완료되었습니다.` |
+| 이미 있는 username | 409 | `409-1` | `이미 존재하는 아이디입니다.` |
+| 필수값 누락/길이 오류 | 400 | `400-1` | `password-NotBlank-...` |
+
+**바꾼 점**
+- [`ApiV1MemberController`](https://github.com/zoek1211/auth/blob/012/src/main/java/com/back/domain/member/member/controller/ApiV1MemberController.java) (신규) — `POST /api/v1/members`, `MemberJoinReqBody`
+- [`MemberDto`](https://github.com/zoek1211/auth/blob/012/src/main/java/com/back/domain/member/member/dto/MemberDto.java) (신규) — `id`, `createDate`, `modifyDate`, `name`
+- [`ApiV1MemberControllerTest`](https://github.com/zoek1211/auth/blob/012/src/test/java/com/back/domain/member/member/controller/ApiV1MemberControllerTest.java) (신규) — 성공 / 409 / 400
+
+**핵심 코드**
+
+```java
+// ApiV1MemberController.join (012 시점)
+public RsData<MemberDto> join(@RequestBody @Valid MemberJoinReqBody reqBody) {
+    // 같은 username 이 있으면 409. (DB unique 제약도 있지만 그때는 500 이 나므로 미리 확인)
+    memberService.findByUsername(reqBody.username())
+            .ifPresent(_ -> { // `_` : 값은 안 쓰고 "있다"는 사실만 필요 (Java 22+)
+                throw new ServiceException("409-1", "이미 존재하는 아이디입니다.");
+            });
+
+    Member member = memberService.join(reqBody.username(), reqBody.password(), reqBody.nickname());
+
+    return new RsData<>(
+            "201-1",
+            "%s님 환영합니다. 회원가입이 완료되었습니다.".formatted(member.getName()),
+            new MemberDto(member) // 가입 응답에도 apiKey 는 없다. 받으려면 로그인 (20강)
+    );
+}
+```
+
+```java
+// MemberDto — 응답에 내보낼 회원 정보
+public record MemberDto(int id, LocalDateTime createDate, LocalDateTime modifyDate, String name) {
+    public MemberDto(Member member) {
+        this(member.getId(), member.getCreateDate(), member.getModifyDate(), member.getName());
+    }
+}
+```
+
+**코드 읽기**
+- **409 Conflict**: 요청 형식은 맞지만(400 아님) **서버에 이미 있는 데이터와 충돌**합니다.
+- **DB unique 가 있는데 왜 또 확인하나?** 제약 위반은 `DataIntegrityViolationException` → 처리기가 없어 500 이 됩니다.
+  미리 조회해서 의미 있는 resultCode 로 답합니다. (동시에 같은 아이디로 가입하는 극단적인 경우는 DB 제약이 최후의 방어선)
+- **MemberDto 에 없는 것**: `username`(로그인 아이디), `password`, `apiKey`(신분증 그 자체). 테스트에서 `doesNotExist()` 로 고정했습니다.
+- **`ifPresent(_ -> { throw ... })`**: 람다 안에서 던진 `ServiceException` 은 unchecked 라 그대로 밖으로 전파됩니다.
+
+> **남은 문제 (19강)**: "아이디 중복 금지"는 **가입이라는 비즈니스 규칙**인데 컨트롤러에 있습니다.
+> 다른 경로(초기 데이터, 관리자 기능 등)로 가입하면 이 규칙을 건너뜁니다.
+
+**확인**: `./gradlew test` — 28개 통과
 
 ---
 
