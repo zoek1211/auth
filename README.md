@@ -45,6 +45,7 @@
 - [016 · Authorization: Bearer 헤더](#016--authorization-bearer-헤더)
 - [017 · 정리: V2 강의 코드와 다른 점](#017--정리-v2-강의-코드와-다른-점)
 - [019 · 헤더 누락도 RsData 로 (MissingRequestHeaderException)](#019--헤더-누락도-rsdata-로-missingrequestheaderexception)
+- [020 · Postman: 인증정보 상속 (콜렉션 → 폴더 → 요청)](#020--postman-인증정보-상속-콜렉션--폴더--요청)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -319,6 +320,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`017`](https://github.com/zoek1211/auth/tree/017) | 정리: V2 강의 코드와 다른 점, 계획 체크, README 개요 · 스크린샷 | - | - | - |
 | [`018`](https://github.com/zoek1211/auth/tree/018) | V2 확장: 25~34강(Part B) 스펙·계획 | - | - | - |
 | [`019`](https://github.com/zoek1211/auth/tree/019) | 헤더 누락(MissingRequestHeaderException) → RsData 400-1 | 25강 | [`025`](https://github.com/jhs512/p-14181-2/tree/025) | [#13](https://github.com/zoek1211/auth/issues/13) |
+| [`020`](https://github.com/zoek1211/auth/tree/020) | Postman: 콜렉션 수준 Bearer, 폴더·요청은 상속 | 26강 | - | [#14](https://github.com/zoek1211/auth/issues/14) |
 
 ---
 
@@ -1291,6 +1293,59 @@ public ResponseEntity<RsData<Void>> handle(MissingRequestHeaderException ex) {
 **확인**
 - `./gradlew test` — 34개 통과
 - 실제 서버 + curl
+
+## 020 · Postman: 인증정보 상속 (콜렉션 → 폴더 → 요청)
+
+> 변경분: [`019...020`](https://github.com/zoek1211/auth/compare/019...020) · 강의 26강 (Postman 설정 강의, 서버 코드 변경 없음)
+
+24강까지는 인증이 필요한 요청마다 Authorization 탭에서 Bearer 토큰을 설정했습니다.
+앞으로 수정·삭제·댓글까지 인증이 붙으면 매번 반복해야 하므로, **콜렉션 수준에 한 번만** 설정하고 나머지는 상속받게 합니다.
+
+| 수준 | 설정 | 이유 |
+|---|---|---|
+| 콜렉션 `auth` | **Bearer Token `{{apiKey}}`** | 기본값: 모든 요청에 적용 |
+| 폴더 `회원` | No Auth | 가입·로그인은 apiKey 가 **없을 때** 하는 요청 |
+| 폴더 `글` | (Inherit) | 콜렉션 설정 그대로 |
+| 요청 `글/작성` | (Inherit auth from parent) | 24강에서 직접 넣었던 Bearer 설정 제거 |
+| 요청 `작성 - 없는 apiKey` | Bearer `0000…` | 요청 수준에서 덮어쓰기 |
+| 요청 `작성 - 쿼리스트링 apiKey` | No Auth | 상속을 끊지 않으면 콜렉션 Bearer 헤더가 붙어서 **성공해 버린다** |
+
+**상속 우선순위**: 요청 > 폴더 > 콜렉션 — 가장 가까운 설정이 이깁니다.
+
+**바꾼 점**
+- [`postman/auth.postman_collection.json`](https://github.com/zoek1211/auth/blob/020/postman/auth.postman_collection.json)
+  - 최상위 `"auth"`(콜렉션 수준) 추가, `회원` 폴더 `noauth`, `글/작성` 의 요청 수준 `auth` 제거
+  - 쿼리스트링 요청 테스트: 400 + `resultCode` `400-1` (019 부터 RsData)
+
+**핵심 코드** (컬렉션 JSON)
+
+```jsonc
+{
+  "info": { "name": "auth", ... },
+  // 26강: 콜렉션 수준 인증 — 하위 폴더·요청의 기본값
+  "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{apiKey}}" }] },
+  "item": [
+    { "name": "회원", "auth": { "type": "noauth" }, "item": [ /* 회원가입, 로그인 */ ] },
+    { "name": "글", "item": [
+        { "name": "작성", "request": { /* auth 없음 → 상속 */ } },
+        { "name": "작성 - 없는 apiKey", "request": { "auth": { "type": "bearer", ... "0000..." } } }
+    ] }
+  ]
+}
+```
+
+**실행 확인** — 컬렉션 JSON 의 인증 설정을 트리로 요약한 것 + Postman CLI 실행 (실패 0)
+
+![Postman 인증 상속 구조와 CLI 실행 결과](docs/images/postman-auth-inherit.png)
+
+**코드 읽기**
+- JSON 에서 **`auth` 키가 없으면 = Inherit** 입니다. Postman GUI 의 "Inherit auth from parent" 가 이것입니다.
+- **No Auth 와 Inherit 은 다릅니다.** No Auth 는 "인증 없음"을 명시해 상속을 **끊고**, Inherit 은 부모를 따릅니다.
+- 로그인 요청의 Post-response 스크립트가 `apiKey` 콜렉션 변수를 바꾸면(22강), 상속받는 모든 요청의 토큰이 같이 바뀝니다.
+
+**확인**
+- `./gradlew test` — 34개 통과 (서버 코드 변경 없음)
+- 실제 서버 + Postman CLI (requests 6 · assertions 7 · failed 0)
 
 ---
 

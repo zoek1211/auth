@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "auth",
-    "description": "slog 14181 학습 저장소 API 컬렉션.\n\n- 콜렉션 변수 `apiKey` 를 모든 인증 요청이 함께 쓴다. (21강)\n- `회원/로그인` 이 성공하면 Post-response 스크립트가 `apiKey` 를 자동으로 갱신한다. (22강)\n- 인증이 필요한 요청은 Authorization 탭 → Bearer Token → `{{apiKey}}` (24강)\n\n실행: `./gradlew bootRun` 후 Postman 에서 Import, 또는 `postman collection run postman/auth.postman_collection.json`",
+    "description": "slog 14181 학습 저장소 API 컬렉션.\n\n- 콜렉션 변수 `apiKey` 를 모든 인증 요청이 함께 쓴다. (21강)\n- `회원/로그인` 이 성공하면 Post-response 스크립트가 `apiKey` 를 자동으로 갱신한다. (22강)\n- 인증이 필요한 요청은 Authorization 탭 → Bearer Token → `{{apiKey}}` (24강)\n- 26강: Bearer Token 을 **콜렉션 수준**에 한 번만 설정한다. 폴더·요청은 `Inherit auth from parent` 로 상속받는다.\n  - 우선순위: 요청 > 폴더 > 콜렉션 (가까운 쪽이 이긴다)\n  - `회원` 폴더: No Auth (가입·로그인은 apiKey 가 필요 없다)\n  - `작성 - 없는 apiKey`: 요청 수준에서 다른 토큰으로 덮어쓴다\n\n실행: `./gradlew bootRun` 후 Postman 에서 Import, 또는 `postman collection run postman/auth.postman_collection.json`",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -141,7 +141,11 @@
             "description": "20강. 성공 200-1 + data.apiKey, 실패 401-1 / 401-2"
           }
         }
-      ]
+      ],
+      "auth": {
+        "type": "noauth"
+      },
+      "description": "가입·로그인은 아직 apiKey 가 없을 때 하는 요청 → 폴더 수준에서 No Auth 로 덮어쓴다. (26강)"
     },
     {
       "name": "글",
@@ -218,17 +222,7 @@
                 "posts"
               ]
             },
-            "description": "23~24강: Authorization 탭 → Bearer Token → {{apiKey}}. Postman 이 `Authorization: Bearer <apiKey>` 헤더를 만들어 보낸다. (Headers 탭에 직접 쓰지 않는다)",
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{apiKey}}",
-                  "type": "string"
-                }
-              ]
-            }
+            "description": "Authorization 탭: Inherit auth from parent → 콜렉션의 Bearer `{{apiKey}}` 를 그대로 쓴다. (26강)"
           }
         },
         {
@@ -279,7 +273,8 @@
                   "type": "string"
                 }
               ]
-            }
+            },
+            "description": "요청 수준에서 Bearer 토큰을 직접 지정 → 콜렉션 설정보다 우선한다. (26강)"
           }
         },
         {
@@ -290,8 +285,12 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// 23강 이후: apiKey 는 Authorization 헤더로만 받는다. 쿼리스트링은 무시 → 헤더 누락 400",
-                  "pm.test(\"400 Bad Request\", () => pm.response.to.have.status(400));"
+                  "// 23강 이후: apiKey 는 Authorization 헤더로만 받는다. 쿼리스트링은 무시 → 헤더 누락",
+                  "// 25강: 헤더 누락도 RsData 400-1 로 응답",
+                  "pm.test(\"400 Bad Request, resultCode 400-1\", () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"400-1\");",
+                  "});"
                 ]
               }
             }
@@ -328,10 +327,20 @@
                 }
               ]
             },
-            "description": "15강 방식. 23강부터는 400 (MissingRequestHeaderException, 25강에서 RsData 로 처리 예정)"
+            "description": "No Auth 로 상속을 끊는다. 그렇지 않으면 콜렉션의 Bearer 헤더가 붙어서 성공해 버린다. (26강)"
           }
         }
       ]
     }
-  ]
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{apiKey}}",
+        "type": "string"
+      }
+    ]
+  }
 }
