@@ -572,6 +572,182 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "수정 - 본인 댓글",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK, resultCode 200-1\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"200-1\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/posts/1/comments/{{lastCommentId}}",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "posts",
+                "1",
+                "comments",
+                "{{lastCommentId}}"
+              ]
+            },
+            "description": "30강: 댓글/작성 이 방금 만든 내 댓글 수정",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"content\": \"댓글 내용 수정\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "수정 - 남의 댓글 (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"403 Forbidden, resultCode 403-1\", () => {",
+                  "  pm.response.to.have.status(403);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"403-1\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/posts/1/comments/3",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "posts",
+                "1",
+                "comments",
+                "3"
+              ]
+            },
+            "description": "30강: 1번 글의 3번 댓글 작성자는 user2. user1 은 글 작성자지만 댓글 작성자가 아니다.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"content\": \"hacked\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "삭제 - 남의 댓글 (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"403 Forbidden, resultCode 403-1\", () => {",
+                  "  pm.response.to.have.status(403);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"403-1\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/posts/1/comments/3",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "posts",
+                "1",
+                "comments",
+                "3"
+              ]
+            },
+            "description": "30강: 글 작성자라도 남의 댓글은 지울 수 없다."
+          },
+          "response": []
+        },
+        {
+          "name": "삭제 - 본인 댓글",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK, resultCode 200-1\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"200-1\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/posts/1/comments/{{lastCommentId}}",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "posts",
+                "1",
+                "comments",
+                "{{lastCommentId}}"
+              ]
+            },
+            "description": "30강: 방금 만든 내 댓글 삭제 → 샘플 댓글은 그대로 (반복 실행 가능)"
+          },
+          "response": []
         }
       ]
     }

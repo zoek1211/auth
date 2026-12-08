@@ -49,6 +49,7 @@
 - [021 · 글 수정: 인증 + 인가(작성자 본인만)](#021--글-수정-인증--인가작성자-본인만)
 - [022 · 글 삭제: 인증 + 인가](#022--글-삭제-인증--인가)
 - [023 · 댓글 작성: 작성자 = 요청자](#023--댓글-작성-작성자--요청자)
+- [024 · 댓글 수정·삭제: 인증 + 인가](#024--댓글-수정삭제-인증--인가)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -327,6 +328,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`021`](https://github.com/zoek1211/auth/tree/021) | 글 수정: 인증 + 인가(작성자 본인만, 403-1) | 27강 | [`027`](https://github.com/jhs512/p-14181-2/tree/027) | [#15](https://github.com/zoek1211/auth/issues/15) |
 | [`022`](https://github.com/zoek1211/auth/tree/022) | 글 삭제: 인증 + 인가(403-1) | 28강 | [`028`](https://github.com/jhs512/p-14181-2/tree/028) | [#16](https://github.com/zoek1211/auth/issues/16) |
 | [`023`](https://github.com/zoek1211/auth/tree/023) | 댓글 작성: 인증, 작성자 = 요청자 (user1 고정 제거) | 29강 | [`029`](https://github.com/jhs512/p-14181-2/tree/029) | [#17](https://github.com/zoek1211/auth/issues/17) |
+| [`024`](https://github.com/zoek1211/auth/tree/024) | 댓글 수정·삭제: 인증 + 인가(댓글 작성자 본인만, 403-1) | 30강 | [`030`](https://github.com/jhs512/p-14181-2/tree/030) | [#18](https://github.com/zoek1211/auth/issues/18) |
 
 ---
 
@@ -1539,6 +1541,73 @@ public RsData<PostCommentDto> write(
 **확인**
 - `./gradlew test` — 40개 통과
 - 실제 서버 + curl, Postman CLI (requests 11 · assertions 12 · failed 0)
+
+## 024 · 댓글 수정·삭제: 인증 + 인가
+
+> 변경분: [`023...024`](https://github.com/zoek1211/auth/compare/023...024) · 강의 30강
+
+글 수정·삭제(021·022)와 같은 패턴을 댓글에도 붙입니다. 이제 인증이 필요한 6개 요청이 모두 보호됩니다.
+
+| 요청 | 인증(401) | 인가(403) |
+|---|---|---|
+| 글 작성 | 016 | - |
+| 글 수정 · 삭제 | 021 · 022 | 글 작성자 본인 |
+| 댓글 작성 | 023 | - |
+| **댓글 수정 · 삭제** | **024** | **댓글** 작성자 본인 (`댓글 수정 권한이 없습니다.` / `댓글 삭제 권한이 없습니다.`) |
+
+**바꾼 점**
+- [`ApiV1PostCommentController`](https://github.com/zoek1211/auth/blob/024/src/main/java/com/back/domain/post/postComment/controller/ApiV1PostCommentController.java) — `modify`, `delete` 에 헤더 + 인증 + 댓글 작성자 체크
+- [`ApiV1PostCommentControllerTest`](https://github.com/zoek1211/auth/blob/024/src/test/java/com/back/domain/post/postComment/controller/ApiV1PostCommentControllerTest.java)
+  - t3 삭제 · t4 수정: 댓글 작성자의 apiKey 로
+  - (강의에 없음) t9 남의 댓글 수정 → 403-1 + 내용 그대로, t10 **글 작성자(user1)가** 남의 댓글 삭제 → 403-1 + 댓글 그대로
+- Postman `댓글` 폴더: 수정·삭제 - 본인 댓글(`{{lastCommentId}}`), 수정·삭제 - 남의 댓글 (403)
+
+**핵심 코드**
+
+```java
+// ApiV1PostCommentController.delete (024) — modify 도 같은 모양
+public RsData<Void> delete(
+        @PathVariable int postId,
+        @PathVariable int id,
+        @NotBlank @Size(min = 30, max = 50) @RequestHeader("Authorization") String authorization
+) {
+    // ① 인증 → 401 (다섯 번째 복붙)
+    String apiKey = authorization.replace("Bearer ", "");
+    Member actor = memberService.findByApiKey(apiKey)
+            .orElseThrow(() -> new ServiceException("401-1", "존재하지 않는 apiKey 입니다."));
+
+    Post post = postService.findById(postId).get();
+    PostComment postComment = post.findCommentById(id).get();
+
+    // ② 인가 → 403. 비교 대상은 "글" 작성자가 아니라 "댓글" 작성자
+    if (actor.getId() != postComment.getAuthor().getId())
+        throw new ServiceException("403-1", "댓글 삭제 권한이 없습니다.");
+
+    postService.deleteComment(post, postComment);
+    // ...
+}
+```
+
+**실행 확인 — curl** (1번 글 작성자 user1 이 그 글에 달린 user2 의 댓글을 수정·삭제 → 둘 다 403, 댓글은 그대로)
+
+![curl: 남의 댓글 수정 403-1, 삭제 403-1, 댓글 그대로](docs/images/curl-comment-403.png)
+
+**코드 읽기**
+- **"내 글에 달린 댓글은 내가 지울 수 있어야 하지 않나?"** — 서비스마다 정책이 다릅니다. 이 강의의 규칙은 "댓글 작성자 본인만".
+  t10 이 "글 작성자도 안 된다"를 고정해서, 나중에 정책을 바꾸면 테스트가 알려줍니다.
+- **복붙이 6곳이 됐습니다.** 글(작성·수정·삭제) + 댓글(작성·수정·삭제) 모두 아래 세 줄이 똑같습니다.
+  ```java
+  @NotBlank @Size(min = 30, max = 50) @RequestHeader("Authorization") String authorization
+  String apiKey = authorization.replace("Bearer ", "");
+  Member actor = memberService.findByApiKey(apiKey).orElseThrow(...);
+  ```
+  인증 방식이 바뀌면(예: 쿠키, JWT) 6곳을 모두 고쳐야 합니다.
+
+> **남은 문제**: 인증 코드 중복 6곳 → 31~33강에서 `Rq` 로 모은다
+
+**확인**
+- `./gradlew test` — 42개 통과
+- 실제 서버 + curl, Postman CLI 두 번 연속 실행 (requests 15 · assertions 16 · failed 0)
 
 ---
 

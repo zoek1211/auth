@@ -108,10 +108,16 @@ public class ApiV1PostCommentControllerTest {
     void t3() throws Exception {
         int postId = 1;
         int id = 1;
+        // 30강: 삭제는 댓글 작성자 본인만 → 그 댓글 작성자의 apiKey 로 요청
+        Post post = postService.findById(postId).get();
+        PostComment postComment = post.findCommentById(id).get();
+        Member actor = postComment.getAuthor();
+        String actorApiKey = actor.getApiKey();
 
         ResultActions resultActions = mvc
                 .perform(
                         delete("/api/v1/posts/%d/comments/%d".formatted(postId, id))
+                                .header("Authorization", "Bearer " + actorApiKey)
                 )
                 .andDo(print());
 
@@ -128,10 +134,16 @@ public class ApiV1PostCommentControllerTest {
     void t4() throws Exception {
         int postId = 1;
         int id = 1;
+        // 30강: 수정도 댓글 작성자 본인만
+        Post post = postService.findById(postId).get();
+        PostComment postComment = post.findCommentById(id).get();
+        Member actor = postComment.getAuthor();
+        String actorApiKey = actor.getApiKey();
 
         ResultActions resultActions = mvc
                 .perform(
                         put("/api/v1/posts/%d/comments/%d".formatted(postId, id))
+                                .header("Authorization", "Bearer " + actorApiKey)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -262,5 +274,59 @@ public class ApiV1PostCommentControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.resultCode").value("400-1"))
                 .andExpect(jsonPath("$.msg").value("authorization-Size-size must be between 30 and 50"));
+    }
+
+    // ===== 댓글 수정·삭제 인가 (30강) =====
+
+    @Test
+    @DisplayName("댓글 수정, 댓글 작성자가 아니면 403-1 이고 내용은 그대로")
+    void t9() throws Exception {
+        int postId = 1;
+        int id = 3; // 댓글 1-3 의 작성자 = user2 (BaseInitData)
+
+        ResultActions resultActions = mvc
+                .perform(
+                        put("/api/v1/posts/%d/comments/%d".formatted(postId, id))
+                                // user1 은 1번 "글"의 작성자지만, 3번 "댓글"의 작성자는 아니다.
+                                .header("Authorization", "Bearer " + apiKeyOf("user1"))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "content": "내용 hacked"
+                                        }
+                                        """)
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(handler().methodName("modify"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.resultCode").value("403-1"))
+                .andExpect(jsonPath("$.msg").value("댓글 수정 권한이 없습니다."));
+
+        PostComment postComment = postService.findById(postId).get().findCommentById(id).get();
+        assertThat(postComment.getContent()).isEqualTo("댓글 1-3");
+    }
+
+    @Test
+    @DisplayName("댓글 삭제, 댓글 작성자가 아니면 403-1 이고 댓글은 남아 있다 (글 작성자여도)")
+    void t10() throws Exception {
+        int postId = 1;
+        int id = 3; // 작성자 user2
+
+        ResultActions resultActions = mvc
+                .perform(
+                        delete("/api/v1/posts/%d/comments/%d".formatted(postId, id))
+                                .header("Authorization", "Bearer " + apiKeyOf("user1")) // 글 작성자
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(handler().methodName("delete"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.resultCode").value("403-1"))
+                .andExpect(jsonPath("$.msg").value("댓글 삭제 권한이 없습니다."));
+
+        assertThat(postService.findById(postId).get().findCommentById(id)).isPresent();
     }
 }
