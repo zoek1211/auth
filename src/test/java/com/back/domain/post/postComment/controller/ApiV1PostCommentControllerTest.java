@@ -227,7 +227,7 @@ public class ApiV1PostCommentControllerTest {
     }
 
     @Test
-    @DisplayName("댓글 작성, 존재하지 않는 apiKey → 401-1, 댓글은 생기지 않는다")
+    @DisplayName("댓글 작성, 존재하지 않는 apiKey → 401-3, 댓글은 생기지 않는다")
     void t7() throws Exception {
         int postId = 1;
         int commentCountBefore = postService.findById(postId).get().getComments().size();
@@ -248,18 +248,19 @@ public class ApiV1PostCommentControllerTest {
         resultActions
                 .andExpect(handler().methodName("write"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.resultCode").value("401-1"));
+                // 29~30강: 401-1 "존재하지 않는 apiKey 입니다." → 33강: Rq 의 401-3
+                .andExpect(jsonPath("$.resultCode").value("401-3"));
 
         assertThat(postService.findById(postId).get().getComments()).hasSize(commentCountBefore);
     }
 
     @Test
-    @DisplayName("댓글 작성, 형식이 맞지 않는 Authorization → 400-1 (@Validated 가 있어야 동작)")
+    @DisplayName("댓글 작성, \"Bearer \" 가 아닌 Authorization → 401-2 (33강, 29~30강에는 @Size 로 400-1)")
     void t8() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
                         post("/api/v1/posts/1/comments")
-                                .header("Authorization", "Bearer short-key")
+                                .header("Authorization", "Basic dXNlcjE6MTIzNA==") // Bearer 가 아닌 다른 인증 방식
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -269,11 +270,11 @@ public class ApiV1PostCommentControllerTest {
                 )
                 .andDo(print());
 
-        // 컨트롤러에 @Validated 가 없으면 @Size 가 무시되고 DB 조회까지 가서 401-1 이 된다. (강사 029 의 동작)
+        // 29~30강(023~024): @Validated + @Size 로 형식 오류 400-1 이었다.
+        // 33강: 헤더 파라미터가 사라지고 Rq 가 "Bearer " 접두어를 확인 → 401-2
         resultActions
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.resultCode").value("400-1"))
-                .andExpect(jsonPath("$.msg").value("authorization-Size-size must be between 30 and 50"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-2"));
     }
 
     // ===== 댓글 수정·삭제 인가 (30강) =====

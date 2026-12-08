@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "auth",
-    "description": "slog 14181 학습 저장소 API 컬렉션.\n\n- 콜렉션 변수 `apiKey` 를 모든 인증 요청이 함께 쓴다. (21강)\n- `회원/로그인` 이 성공하면 Post-response 스크립트가 `apiKey` 를 자동으로 갱신한다. (22강)\n- 인증이 필요한 요청은 Authorization 탭 → Bearer Token → `{{apiKey}}` (24강)\n- 26강: Bearer Token 을 **콜렉션 수준**에 한 번만 설정한다. 폴더·요청은 `Inherit auth from parent` 로 상속받는다.\n  - 우선순위: 요청 > 폴더 > 콜렉션 (가까운 쪽이 이긴다)\n  - `회원` 폴더: No Auth (가입·로그인은 apiKey 가 필요 없다)\n  - `작성 - 없는 apiKey`: 요청 수준에서 다른 토큰으로 덮어쓴다\n\n실행: `./gradlew bootRun` 후 Postman 에서 Import, 또는 `postman collection run postman/auth.postman_collection.json`",
+    "description": "slog 14181 학습 저장소 API 컬렉션.\n\n- 콜렉션 변수 `apiKey` 를 모든 인증 요청이 함께 쓴다. (21강)\n- `회원/로그인` 이 성공하면 Post-response 스크립트가 `apiKey` 를 자동으로 갱신한다. (22강)\n- 인증이 필요한 요청은 Authorization 탭 → Bearer Token → `{{apiKey}}` (24강)\n- 26강: Bearer Token 을 **콜렉션 수준**에 한 번만 설정한다. 폴더·요청은 `Inherit auth from parent` 로 상속받는다.\n  - 우선순위: 요청 > 폴더 > 콜렉션 (가까운 쪽이 이긴다)\n  - `회원` 폴더: No Auth (가입·로그인은 apiKey 가 필요 없다)\n  - `작성 - 없는 apiKey`: 요청 수준에서 다른 토큰으로 덮어쓴다\n\n실행: `./gradlew bootRun` 후 Postman 에서 Import, 또는 `postman collection run postman/auth.postman_collection.json`\n- 33강: 인증은 Rq.getActor() — 401-1 헤더 없음 / 401-2 Bearer 아님 / 401-3 없는 apiKey",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -239,16 +239,17 @@
           }
         },
         {
-          "name": "작성 - 없는 apiKey",
+          "name": "작성 - 없는 apiKey (401-3)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"401, resultCode 401-1\", () => {",
+                  "// 33강: Rq.getActor() — 형식은 맞지만 주인이 없는 키 → 401-3 (30강까지는 401-1)",
+                  "pm.test(\"401, resultCode 401-3\", () => {",
                   "  pm.response.to.have.status(401);",
-                  "  pm.expect(pm.response.json().resultCode).to.eql(\"401-1\");",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"401-3\");",
                   "});"
                 ]
               }
@@ -291,18 +292,18 @@
           }
         },
         {
-          "name": "작성 - 쿼리스트링 apiKey (더 이상 안 됨)",
+          "name": "작성 - 쿼리스트링 apiKey (401-1)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// 23강 이후: apiKey 는 Authorization 헤더로만 받는다. 쿼리스트링은 무시 → 헤더 누락",
-                  "// 25강: 헤더 누락도 RsData 400-1 로 응답",
-                  "pm.test(\"400 Bad Request, resultCode 400-1\", () => {",
-                  "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().resultCode).to.eql(\"400-1\");",
+                  "// 쿼리스트링은 무시 → Authorization 헤더 없음",
+                  "// 25~30강: 400-1 (MissingRequestHeaderException) → 33강: Rq 가 직접 읽어서 401-1",
+                  "pm.test(\"401, resultCode 401-1\", () => {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"401-1\");",
                   "});"
                 ]
               }
@@ -342,6 +343,63 @@
             },
             "description": "No Auth 로 상속을 끊는다. 그렇지 않으면 콜렉션의 Bearer 헤더가 붙어서 성공해 버린다. (26강)"
           }
+        },
+        {
+          "name": "작성 - Bearer 아님 (401-2)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 33강: \"Bearer \" 없이 apiKey 만 보내면 401-2 (23~30강의 replace 방식에서는 통과했다)",
+                  "pm.test(\"401, resultCode 401-2\", () => {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"401-2\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "{{apiKey}}",
+                "description": "Bearer 접두어 없이 키만"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"title\": \"제목\",\n    \"content\": \"내용\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseURL}}/api/v1/posts",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "posts"
+              ]
+            },
+            "description": "No Auth 로 상속을 끊고 Headers 탭에 Authorization 을 직접 넣는다 (Bearer 접두어 없음)."
+          },
+          "response": []
         },
         {
           "name": "수정",

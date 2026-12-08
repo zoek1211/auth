@@ -14,7 +14,6 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -186,7 +185,7 @@ public class ApiV1PostControllerTest {
     }
 
     @Test
-    @DisplayName("글 작성, Authorization 헤더 없음 → 400-1 (25강)")
+    @DisplayName("글 작성, Authorization 헤더 없음 → 401-1 (33강, 25~30강에는 400-1)")
     void t11() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
@@ -201,21 +200,20 @@ public class ApiV1PostControllerTest {
                 )
                 .andDo(print());
 
-        // @RequestHeader 는 기본 required = true → 헤더가 없으면 MissingRequestHeaderException.
-        // 24강까지는 처리기가 없어 스프링 기본 오류(RsData 아님)였다.
-        // 25강: GlobalExceptionHandler 가 받아서 다른 검증 실패와 같은 400-1 RsData 로 바꾼다.
+        // 계약의 변화
+        // - 23~24강: @RequestHeader 필수 헤더 누락 → MissingRequestHeaderException → 스프링 기본 400 (RsData 아님)
+        // - 25~30강: GlobalExceptionHandler 가 400-1 "Authorization-NotBlank-..." 로 변환
+        // - 33강~ : @RequestHeader 를 쓰지 않고 Rq 가 직접 헤더를 읽는다 → 없으면 401-1
+        //           (헤더가 없다 = 누군지 모른다 → 400 보다 401 이 의미에 맞다)
         resultActions
                 .andExpect(handler().methodName("write"))
-                .andExpect(status().isBadRequest())
-                .andExpect(result -> assertThat(result.getResolvedException())
-                        .isInstanceOf(MissingRequestHeaderException.class))
-                .andExpect(jsonPath("$.resultCode").value("400-1"))
-                // "헤더이름-NotBlank-예외메시지" (헤더 이름은 @RequestHeader 에 적은 그대로 → 대문자 A)
-                .andExpect(jsonPath("$.msg").value(Matchers.startsWith("Authorization-NotBlank-")));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-1"))
+                .andExpect(jsonPath("$.msg").value("Authorization 헤더가 존재하지 않습니다."));
     }
 
     @Test
-    @DisplayName("글 작성, 형식이 맞지 않는 Authorization(너무 짧음) → 400-1")
+    @DisplayName("글 작성, 짧은 apiKey → 401-3 (33강, 30강까지는 @Size 로 400-1)")
     void t12() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
@@ -231,16 +229,15 @@ public class ApiV1PostControllerTest {
                 )
                 .andDo(print());
 
-        // DB 를 조회하기 전에 @Size(min = 30, max = 50) 에서 걸러진다.
-        // 필드 이름은 컨트롤러 파라미터 이름(authorization)
+        // 33강: 헤더 파라미터와 함께 @Size 검증도 사라졌다. "short-key" 는 그냥 "없는 apiKey" 로 취급된다.
         resultActions
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.resultCode").value("400-1"))
-                .andExpect(jsonPath("$.msg").value("authorization-Size-size must be between 30 and 50"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-3"))
+                .andExpect(jsonPath("$.msg").value("API 키가 유효하지 않습니다."));
     }
 
     @Test
-    @DisplayName("글 작성, 존재하지 않는 apiKey → 401-1")
+    @DisplayName("글 작성, 존재하지 않는 apiKey → 401-3 (33강)")
     void t13() throws Exception {
         // 형식(UUID, 36자)은 맞지만 어떤 회원에게도 발급되지 않은 키
         String unknownApiKey = "00000000-0000-0000-0000-000000000000";
@@ -261,12 +258,13 @@ public class ApiV1PostControllerTest {
                 )
                 .andDo(print());
 
-        // ServiceException("401-1", ...) → GlobalExceptionHandler → HTTP 401 + RsData
+        // Rq.getActor() 의 ServiceException("401-3", ...) → GlobalExceptionHandler → HTTP 401 + RsData
+        // (30강까지는 401-1 "존재하지 않는 apiKey 입니다.")
         resultActions
                 .andExpect(handler().methodName("write"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.resultCode").value("401-1"))
-                .andExpect(jsonPath("$.msg").value("존재하지 않는 apiKey 입니다."));
+                .andExpect(jsonPath("$.resultCode").value("401-3"))
+                .andExpect(jsonPath("$.msg").value("API 키가 유효하지 않습니다."));
 
         // 인증에 실패했으므로 글은 만들어지지 않았다.
         assertThat(postService.count()).isEqualTo(postCountBefore);
@@ -291,18 +289,16 @@ public class ApiV1PostControllerTest {
                 )
                 .andDo(print());
 
-        // apiKey 파라미터는 무시되고, Authorization 헤더가 없으므로 400-1 (25강부터 RsData)
+        // apiKey 파라미터는 무시되고, Authorization 헤더가 없으므로 401-1 (33강, 25~30강에는 400-1)
         resultActions
-                .andExpect(status().isBadRequest())
-                .andExpect(result -> assertThat(result.getResolvedException())
-                        .isInstanceOf(MissingRequestHeaderException.class))
-                .andExpect(jsonPath("$.resultCode").value("400-1"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-1"));
 
         assertThat(postService.count()).isEqualTo(postCountBefore);
     }
 
     @Test
-    @DisplayName("글 작성, \"Bearer \" 접두어 없이 apiKey 만 보내도 통과한다 (replace 방식의 한계를 고정)")
+    @DisplayName("글 작성, \"Bearer \" 접두어 없이 apiKey 만 보내면 401-2 (33강에서 replace 의 한계 해결)")
     void t15() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
@@ -318,11 +314,12 @@ public class ApiV1PostControllerTest {
                 )
                 .andDo(print());
 
-        // authorization.replace("Bearer ", "") 는 접두어가 없으면 아무것도 바꾸지 않고 그대로 apiKey 로 쓴다.
-        // 강의 계약을 따른 현재 동작. 엄격하게 하려면 startsWith("Bearer ") 확인 후 401 을 주면 된다.
+        // 23~30강: authorization.replace("Bearer ", "") 는 접두어가 없으면 그대로 apiKey 로 써서 201 이었다.
+        // 33강: Rq 가 startsWith("Bearer ") 로 형식을 확인한다 → 401-2
         resultActions
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.authorName").value("유저1"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-2"))
+                .andExpect(jsonPath("$.msg").value("Authorization 헤더가 Bearer 형식이 아닙니다."));
     }
 
     @Test
@@ -390,7 +387,7 @@ public class ApiV1PostControllerTest {
     }
 
     @Test
-    @DisplayName("글 수정, Authorization 헤더 없음 → 400-1")
+    @DisplayName("글 수정, Authorization 헤더 없음 → 401-1 (33강)")
     void t17() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
@@ -405,11 +402,11 @@ public class ApiV1PostControllerTest {
                 )
                 .andDo(print());
 
-        // 수정에도 @RequestHeader 가 붙었으므로 25강 처리기가 똑같이 동작한다.
+        // 27~30강: @RequestHeader 누락 → 400-1 / 33강: 수정도 rq.getActor() → 401-1 (6곳이 같은 규칙)
         resultActions
                 .andExpect(handler().methodName("modify"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.resultCode").value("400-1"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-1"));
     }
 
     @Test

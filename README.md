@@ -51,6 +51,7 @@
 - [023 · 댓글 작성: 작성자 = 요청자](#023--댓글-작성-작성자--요청자)
 - [024 · 댓글 수정·삭제: 인증 + 인가](#024--댓글-수정삭제-인증--인가)
 - [025 · Rq: @RequestScope 빈과 프록시](#025--rq-requestscope-빈과-프록시)
+- [026 · 인증 로직을 Rq.getActor() 로 모으기](#026--인증-로직을-rqgetactor-로-모으기)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -331,6 +332,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`023`](https://github.com/zoek1211/auth/tree/023) | 댓글 작성: 인증, 작성자 = 요청자 (user1 고정 제거) | 29강 | [`029`](https://github.com/jhs512/p-14181-2/tree/029) | [#17](https://github.com/zoek1211/auth/issues/17) |
 | [`024`](https://github.com/zoek1211/auth/tree/024) | 댓글 수정·삭제: 인증 + 인가(댓글 작성자 본인만, 403-1) | 30강 | [`030`](https://github.com/jhs512/p-14181-2/tree/030) | [#18](https://github.com/zoek1211/auth/issues/18) |
 | [`025`](https://github.com/zoek1211/auth/tree/025) | Rq @RequestScope 빈 + 프록시 동작 테스트(RqTest) | 31~32강 | [`031`](https://github.com/jhs512/p-14181-2/tree/031), [`032`](https://github.com/jhs512/p-14181-2/tree/032) | [#19](https://github.com/zoek1211/auth/issues/19) |
+| [`026`](https://github.com/zoek1211/auth/tree/026) | 인증 로직을 Rq.getActor() 로 모으기 (401-1/2/3) | 33~34강 | [`033`](https://github.com/jhs512/p-14181-2/tree/033) | [#20](https://github.com/zoek1211/auth/issues/20) |
 
 ---
 
@@ -1702,6 +1704,122 @@ sequenceDiagram
 
 **확인**
 - `./gradlew test` — 46개 통과 (RqTest 4개 추가)
+
+## 026 · 인증 로직을 Rq.getActor() 로 모으기
+
+> 변경분: [`025...026`](https://github.com/zoek1211/auth/compare/025...026) · 강의 33~34강
+
+021~024 에서 6곳에 복붙된 인증 코드를 `Rq.getActor()` 하나로 옮깁니다. 컨트롤러는 **한 줄**만 남습니다.
+
+**Before (024) → After (026)**
+
+```java
+// Before: 6곳(글 작성·수정·삭제, 댓글 작성·수정·삭제) 모두 이 모양
+public RsData<Void> modify(
+        @PathVariable int id,
+        @RequestBody @Valid PostModifyReqBody reqBody,
+        @NotBlank @Size(min = 30, max = 50) @RequestHeader("Authorization") String authorization
+) {
+    String apiKey = authorization.replace("Bearer ", "");
+    Member actor = memberService.findByApiKey(apiKey)
+            .orElseThrow(() -> new ServiceException("401-1", "존재하지 않는 apiKey 입니다."));
+    ...
+
+// After
+public RsData<Void> modify(
+        @PathVariable int id,
+        @RequestBody @Valid PostModifyReqBody reqBody
+) {
+    Member actor = rq.getActor();
+    ...
+```
+
+인증 실패 응답도 세분화됐습니다.
+
+| 상황 | 016~024 | 026 |
+|---|---|---|
+| 헤더 없음 | 400 · `400-1` `Authorization-NotBlank-...` (019) | **401 · `401-1`** `Authorization 헤더가 존재하지 않습니다.` |
+| `Bearer ` 없이 키만 | **201 통과** (replace 의 한계) | **401 · `401-2`** `Authorization 헤더가 Bearer 형식이 아닙니다.` |
+| 형식 오류(짧음) | 400 · `400-1` `authorization-Size-...` | 401 · `401-3` (그냥 없는 키) |
+| 없는 apiKey | 401 · `401-1` `존재하지 않는 apiKey 입니다.` | 401 · **`401-3`** `API 키가 유효하지 않습니다.` |
+
+**바꾼 점**
+- [`Rq`](https://github.com/zoek1211/auth/blob/026/src/main/java/com/back/global/rq/Rq.java) — `MemberService`, `HttpServletRequest` 주입, `getActor()` 추가
+- [`ApiV1PostController`](https://github.com/zoek1211/auth/blob/026/src/main/java/com/back/domain/post/post/controller/ApiV1PostController.java),
+  [`ApiV1PostCommentController`](https://github.com/zoek1211/auth/blob/026/src/main/java/com/back/domain/post/postComment/controller/ApiV1PostCommentController.java)
+  - `@RequestHeader` 파라미터 6개 제거, `MemberService` 의존 → `Rq` 의존
+- 테스트 (그 시점 계약으로 수정, 삭제 없음)
+  - 글: t11 헤더 없음 401-1, t12 짧은 키 401-3, t13 없는 키 401-3, t14 쿼리스트링 401-1, **t15 `Bearer` 없이 401-2**, t17 수정 헤더 없음 401-1
+  - 댓글: t7 없는 키 401-3, t8 `Basic ...` 헤더 401-2
+  - (신규) [`GlobalExceptionHandlerTest`](https://github.com/zoek1211/auth/blob/026/src/test/java/com/back/global/globalExceptionHandler/GlobalExceptionHandlerTest.java) — 이제 MockMvc 로는 `MissingRequestHeaderException` 을 일으킬 곳이 없어서 처리기를 직접 호출해 고정
+- Postman: 기대값 401-3 / 401-1 로 수정, `작성 - Bearer 아님 (401-2)` 추가 (No Auth + Headers 탭에 키만)
+
+**핵심 코드**
+
+```java
+// Rq (026)
+@Component
+@RequestScope
+@RequiredArgsConstructor
+public class Rq {
+    private final MemberService memberService;
+    private final HttpServletRequest req;   // 현재 요청
+
+    public Member getActor() {
+        // @RequestHeader 대신 직접 꺼낸다 → 없으면 예외가 아니라 null → 우리가 정한 401-1
+        String headerAuthorization = req.getHeader("Authorization");
+
+        if (headerAuthorization == null || headerAuthorization.isBlank())
+            throw new ServiceException("401-1", "Authorization 헤더가 존재하지 않습니다.");
+
+        // replace 와 달리 형식을 확인한다
+        if (!headerAuthorization.startsWith("Bearer "))
+            throw new ServiceException("401-2", "Authorization 헤더가 Bearer 형식이 아닙니다.");
+
+        String apiKey = headerAuthorization.substring("Bearer ".length()).trim();
+
+        return memberService
+                .findByApiKey(apiKey)
+                .orElseThrow(() -> new ServiceException("401-3", "API 키가 유효하지 않습니다."));
+    }
+}
+```
+
+```java
+// 컨트롤러 (026)
+private final Rq rq;   // 실제로는 프록시 (025)
+
+public RsData<Void> delete(@PathVariable int id) {
+    Member actor = rq.getActor();                       // 인증 → 401
+    Post post = postService.findById(id).get();
+    if (actor.getId() != post.getAuthor().getId())      // 인가 → 403
+        throw new ServiceException("403-1", "글 삭제 권한이 없습니다.");
+    ...
+}
+```
+
+**실행 확인 — curl** (헤더 없음 401-1, `Bearer` 없음 401-2, 없는 키 401-3, 정상 201)
+
+![curl: Rq.getActor() 의 401-1, 401-2, 401-3, 정상 201](docs/images/curl-rq-401.png)
+
+**실행 확인 — Postman CLI** (전체 컬렉션: 가입 → 로그인 → 글 작성·수정·삭제 → 댓글 작성·수정·삭제, 실패 0)
+
+![Postman CLI 전체 컬렉션 실행: requests 16, assertions 17, failed 0](docs/images/postman-cli-run-rq.png)
+
+**코드 읽기**
+- **34강: Rq 는 무엇을 모으나?** 비즈니스 규칙이 아니라 **컨트롤러 수준의 중복** — "요청에서 무언가를 꺼내는 일"(헤더, 쿠키, 현재 회원 ...).
+  그래서 서비스가 아니라 `global/rq` 에 두고, 컨트롤러에서만 씁니다. 인가(작성자 비교)는 각 컨트롤러에 그대로 남았습니다.
+- **왜 헤더 누락이 400 → 401 이 됐나?** `@RequestHeader` 를 쓰면 스프링이 파라미터를 만들 때 예외(400)를 던집니다.
+  `req.getHeader()` 로 직접 읽으면 `null` 이 오므로 의미에 맞는 401("누군지 모르겠다")로 응답할 수 있습니다.
+- **`replace` vs `startsWith` + `substring`**: `replace` 는 접두어가 없어도 실패하지 않고 문자열 **중간**의 `"Bearer "` 까지 지웁니다.
+  `startsWith` 로 형식을 확인하고 앞부분만 잘라내야 "형식 오류"를 구분할 수 있습니다 (V2 Part A 의 남은 한계 해결).
+- **인증 방식이 바뀌면?** 쿠키·JWT 로 바꿔도 `Rq.getActor()` 한 곳만 고치면 됩니다. 컨트롤러 6곳은 그대로.
+- **25강 처리기는 이제 쓸모없나?** 지금 컨트롤러에는 `@RequestHeader` 가 없어서 동작할 일이 없지만,
+  나중에 다른 필수 헤더를 받는 API 가 생기면 그대로 RsData 400-1 이 됩니다. 단위 테스트로 남겨 둡니다.
+
+**확인**
+- `./gradlew test` — 47개 통과
+- 실제 서버 + curl, Postman CLI 두 번 연속 실행 (requests 16 · assertions 17 · failed 0)
 
 ---
 

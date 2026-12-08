@@ -1,13 +1,21 @@
 package com.back.global.rq;
 
+import com.back.domain.member.member.entity.Member;
+import com.back.domain.member.member.service.MemberService;
+import com.back.global.exception.ServiceException;
+import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.annotation.RequestScope;
 
 /**
- * Rq = Request 의 줄임말. 컨트롤러들이 공통으로 쓰는 "현재 요청" 관련 기능을 모아둘 곳. (31강)
+ * Rq = Request 의 줄임말. 컨트롤러들이 공통으로 쓰는 "현재 요청" 관련 기능을 모아둔 곳. (31강)
  *
- * <p>24강까지(021~024) 글·댓글 컨트롤러 6곳에 "헤더 → apiKey → 회원" 코드가 복붙됐다.
- * 33강에서 그 코드를 이 클래스의 {@code getActor()} 로 옮긴다. 이 커밋(31~32강)에서는 빈과 스코프만 먼저 준비한다.
+ * <p>27~30강(이 저장소 021~024)에서 글·댓글 컨트롤러 6곳에 "헤더 → apiKey → 회원" 코드가 복붙됐다.
+ * 33강에서 그 코드를 {@link #getActor()} 하나로 모았다. 컨트롤러는 이제 {@code rq.getActor()} 한 줄이면 된다.
+ *
+ * <p>34강: Rq 는 비즈니스 로직(서비스)이 아니라 <b>컨트롤러 수준의 중복</b>(요청에서 무언가 꺼내기)을 모으는 역할이다.
+ * 그래서 서비스가 아니라 global/rq 에 두고, 컨트롤러에서만 쓴다.
  *
  * <h3>왜 @RequestScope 인가?</h3>
  * <ul>
@@ -30,5 +38,45 @@ import org.springframework.web.context.annotation.RequestScope;
 // = @Scope(value = "request", proxyMode = ScopedProxyMode.TARGET_CLASS)
 // TARGET_CLASS: 인터페이스가 없으므로 Rq 를 상속한 CGLIB 프록시를 만든다.
 @RequestScope
+@RequiredArgsConstructor
 public class Rq {
+    private final MemberService memberService;
+    // 현재 요청. 이것도 실제로는 프록시가 주입되어 "지금 처리 중인 요청"으로 연결된다.
+    // (Rq 자체가 요청마다 만들어지므로 여기서는 생성될 때의 그 요청이라고 생각해도 된다)
+    private final HttpServletRequest req;
+
+    /**
+     * 현재 요청을 보낸 회원(actor)을 돌려준다. (33강)
+     *
+     * <p>{@code Authorization: Bearer <apiKey>} 헤더를 읽어 apiKey 의 주인을 찾는다.
+     * 실패하면 {@link ServiceException} → GlobalExceptionHandler 가 RsData + 401 로 응답.
+     *
+     * <ul>
+     *   <li>401-1 헤더 없음/빈 값</li>
+     *   <li>401-2 "Bearer " 로 시작하지 않음</li>
+     *   <li>401-3 그런 apiKey 를 가진 회원이 없음</li>
+     * </ul>
+     *
+     * @return 인증된 회원 (절대 null 아님)
+     */
+    public Member getActor() {
+        // @RequestHeader 대신 요청 객체에서 직접 꺼낸다.
+        // → 헤더가 없으면 MissingRequestHeaderException(400) 이 아니라 null → 우리가 정한 401-1 로 응답할 수 있다.
+        //   (헤더가 없다 = "누군지 모른다" 이므로 400 보다 401 이 의미상 맞다)
+        String headerAuthorization = req.getHeader("Authorization");
+
+        if (headerAuthorization == null || headerAuthorization.isBlank())
+            throw new ServiceException("401-1", "Authorization 헤더가 존재하지 않습니다.");
+
+        // 016~024 의 replace("Bearer ", "") 는 접두어가 없어도 통과시켰다. 이제 형식을 확인한다.
+        if (!headerAuthorization.startsWith("Bearer "))
+            throw new ServiceException("401-2", "Authorization 헤더가 Bearer 형식이 아닙니다.");
+
+        // "Bearer " 뒤만 잘라낸다. (replace 는 문자열 중간의 "Bearer " 까지 지워버릴 수 있다)
+        String apiKey = headerAuthorization.substring("Bearer ".length()).trim();
+
+        return memberService
+                .findByApiKey(apiKey)
+                .orElseThrow(() -> new ServiceException("401-3", "API 키가 유효하지 않습니다."));
+    }
 }
