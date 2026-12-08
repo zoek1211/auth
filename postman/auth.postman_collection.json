@@ -329,6 +329,105 @@
             },
             "description": "No Auth 로 상속을 끊는다. 그렇지 않으면 콜렉션의 Bearer 헤더가 붙어서 성공해 버린다. (26강)"
           }
+        },
+        {
+          "name": "수정",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK, resultCode 200-1\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"200-1\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/posts/1",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "posts",
+                "1"
+              ]
+            },
+            "description": "27강: 1번 글 작성자(user1)로 로그인한 상태 → 본인 글 수정. 여러 번 실행해도 같도록 원래 값으로 수정한다.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"title\": \"제목 1\",\n    \"content\": \"내용 1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "수정 - 남의 글 (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 인증 성공(401 아님) → 인가 실패 = 403",
+                  "pm.test(\"403 Forbidden, resultCode 403-1\", () => {",
+                  "  pm.response.to.have.status(403);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"403-1\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/posts/3",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "posts",
+                "3"
+              ]
+            },
+            "description": "27강: 3번 글 작성자는 user2. user1 의 apiKey 로는 인증은 되지만 권한(인가)이 없다.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"title\": \"제목 hacked\",\n    \"content\": \"내용 hacked\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
         }
       ]
     }

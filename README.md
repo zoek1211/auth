@@ -46,6 +46,7 @@
 - [017 · 정리: V2 강의 코드와 다른 점](#017--정리-v2-강의-코드와-다른-점)
 - [019 · 헤더 누락도 RsData 로 (MissingRequestHeaderException)](#019--헤더-누락도-rsdata-로-missingrequestheaderexception)
 - [020 · Postman: 인증정보 상속 (콜렉션 → 폴더 → 요청)](#020--postman-인증정보-상속-콜렉션--폴더--요청)
+- [021 · 글 수정: 인증 + 인가(작성자 본인만)](#021--글-수정-인증--인가작성자-본인만)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -321,6 +322,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`018`](https://github.com/zoek1211/auth/tree/018) | V2 확장: 25~34강(Part B) 스펙·계획 | - | - | - |
 | [`019`](https://github.com/zoek1211/auth/tree/019) | 헤더 누락(MissingRequestHeaderException) → RsData 400-1 | 25강 | [`025`](https://github.com/jhs512/p-14181-2/tree/025) | [#13](https://github.com/zoek1211/auth/issues/13) |
 | [`020`](https://github.com/zoek1211/auth/tree/020) | Postman: 콜렉션 수준 Bearer, 폴더·요청은 상속 | 26강 | - | [#14](https://github.com/zoek1211/auth/issues/14) |
+| [`021`](https://github.com/zoek1211/auth/tree/021) | 글 수정: 인증 + 인가(작성자 본인만, 403-1) | 27강 | [`027`](https://github.com/jhs512/p-14181-2/tree/027) | [#15](https://github.com/zoek1211/auth/issues/15) |
 
 ---
 
@@ -1346,6 +1348,78 @@ public ResponseEntity<RsData<Void>> handle(MissingRequestHeaderException ex) {
 **확인**
 - `./gradlew test` — 34개 통과 (서버 코드 변경 없음)
 - 실제 서버 + Postman CLI (requests 6 · assertions 7 · failed 0)
+
+## 021 · 글 수정: 인증 + 인가(작성자 본인만)
+
+> 변경분: [`020...021`](https://github.com/zoek1211/auth/compare/020...021) · 강의 27강
+
+지금까지 글 수정은 **누구나**(헤더 없이도) 할 수 있었습니다. 두 단계를 붙입니다.
+
+| 단계 | 질문 | 실패 시 | 이 저장소 |
+|---|---|---|---|
+| **인증** (Authentication) | 너 **누구**야? | 401 Unauthorized | 헤더 apiKey → 회원 (작성과 같은 코드) |
+| **인가** (Authorization) | 너 이거 **해도 돼**? | 403 Forbidden | 요청자 id == 글 작성자 id ? |
+
+> 헷갈리는 이름: HTTP 헤더 이름은 `Authorization`(인가)인데 실제로 담는 건 **인증** 정보입니다. 역사적인 이름일 뿐이에요.
+
+**바꾼 점**
+- [`ApiV1PostController.modify`](https://github.com/zoek1211/auth/blob/021/src/main/java/com/back/domain/post/post/controller/ApiV1PostController.java) — `@RequestHeader("Authorization")` + 작성자 체크
+- [`ApiV1PostControllerTest`](https://github.com/zoek1211/auth/blob/021/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java)
+  - t2 글 수정: 글 작성자의 apiKey 로 요청
+  - (강의에 없음) t16 남의 글 수정 → 403-1 + 제목 그대로, t17 헤더 없음 → 400-1
+- Postman: `글/수정`(1번 글, 원래 값으로 수정 → 여러 번 실행해도 같음), `수정 - 남의 글 (403)`(3번 글)
+
+**핵심 코드**
+
+```java
+// ApiV1PostController.modify (021)
+public RsData<Void> modify(
+        @PathVariable int id,
+        @RequestBody @Valid PostModifyReqBody reqBody,
+        @NotBlank @Size(min = 30, max = 50) @RequestHeader("Authorization") String authorization
+) {
+    // ① 인증: 너 누구야? → 401  (작성 메서드와 똑같은 두 줄 — 33강에서 Rq 로 모은다)
+    String apiKey = authorization.replace("Bearer ", "");
+    Member actor = memberService.findByApiKey(apiKey)
+            .orElseThrow(() -> new ServiceException("401-1", "존재하지 않는 apiKey 입니다."));
+
+    Post post = postService.findById(id).get();
+
+    // ② 인가: 너 이거 해도 돼? → 403
+    // 객체(==)가 아니라 id 로 비교: post.getAuthor() 는 LAZY 프록시일 수 있다.
+    if (actor.getId() != post.getAuthor().getId())
+        throw new ServiceException("403-1", "글 수정 권한이 없습니다.");
+
+    postService.modify(post, reqBody.title, reqBody.content);
+    // ...
+}
+```
+
+```java
+// 테스트: user2 가 user1 의 1번 글을 고치려 한다
+.header("Authorization", "Bearer " + apiKeyOf("user2"))
+...
+.andExpect(status().isForbidden())
+.andExpect(jsonPath("$.resultCode").value("403-1"));
+assertThat(postService.findById(id).get().getTitle()).isEqualTo("제목 1"); // 안 바뀜
+```
+
+**실행 확인 — curl** (user1 로 로그인 → 본인 글 200, 남의 글 403)
+
+![curl: 본인 글 수정 200, 남의 글 수정 403-1](docs/images/curl-post-modify-403.png)
+
+**코드 읽기**
+- **왜 id 비교인가?** `Post.author` 는 `@ManyToOne(fetch = LAZY)` 라서 `post.getAuthor()` 가 진짜 `Member` 가 아니라
+  **Hibernate 프록시**(Member 를 상속한 가짜 객체)일 수 있습니다. 같은 회원이어도 `==` 가 false 가 될 수 있죠.
+  프록시도 `getId()` 는 DB 조회 없이 알고 있으므로 id 비교가 안전하고 쌉니다. (`int` 라서 `!=`, `Integer` 였다면 `equals`)
+- **순서**: 인증 → 조회 → 인가 → 수정. 인가가 실패하면 예외로 끝나므로 `modify` 는 호출되지 않습니다.
+- **401 과 403 의 차이**: 401 = "누군지 모르겠다(다시 로그인)", 403 = "누군지는 아는데 안 된다(로그인해도 소용없음)".
+
+> **남은 문제**: 작성 메서드의 인증 두 줄이 수정에 그대로 복붙됐습니다. 삭제·댓글까지 붙으면 6번 반복됩니다 → 33강
+
+**확인**
+- `./gradlew test` — 36개 통과
+- 실제 서버 + curl, Postman CLI (requests 8 · assertions 9 · failed 0)
 
 ---
 

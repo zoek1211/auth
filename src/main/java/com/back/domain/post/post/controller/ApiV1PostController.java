@@ -139,9 +139,28 @@ public class ApiV1PostController {
     @Operation(summary = "수정")
     public RsData<Void> modify(
             @PathVariable int id,
-            @RequestBody @Valid PostModifyReqBody reqBody
+            @RequestBody @Valid PostModifyReqBody reqBody,
+            // 글 작성(23강)과 같은 방식으로 요청자를 확인한다. (27강)
+            @NotBlank @Size(min = 30, max = 50) @RequestHeader("Authorization") String authorization
     ) {
+        // ① 인증(Authentication): 너 누구야? → 실패하면 401
+        // (작성 메서드와 똑같은 두 줄이 복붙되고 있다 → 33강에서 Rq 로 모은다)
+        String apiKey = authorization.replace("Bearer ", "");
+        Member actor = memberService.findByApiKey(apiKey)
+                .orElseThrow(() -> new ServiceException("401-1", "존재하지 않는 apiKey 입니다."));
+
         Post post = postService.findById(id).get();
+
+        // ② 인가(Authorization): 너 이거 해도 돼? → 실패하면 403
+        // 인증된 회원이라도 "남의 글"은 고칠 수 없다. 작성자 본인만.
+        //
+        // 왜 객체(actor != post.getAuthor())가 아니라 id 로 비교하나?
+        // - author 는 @ManyToOne(fetch = LAZY) → post.getAuthor() 는 실제 Member 가 아니라
+        //   Hibernate 프록시(Member 를 상속한 가짜 객체)일 수 있다. == 는 다른 객체라 false 가 될 수 있다.
+        // - 프록시도 getId() 는 DB 조회 없이 바로 돌려준다. → id 비교가 안전하고 싸다.
+        // - int 끼리라 != 로 비교 (Integer 였다면 equals 를 써야 한다)
+        if (actor.getId() != post.getAuthor().getId())
+            throw new ServiceException("403-1", "글 수정 권한이 없습니다.");
 
         postService.modify(post, reqBody.title, reqBody.content);
 

@@ -1,5 +1,6 @@
 package com.back.domain.post.post.controller;
 
+import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
 import com.back.domain.post.post.entity.Post;
 import com.back.domain.post.post.service.PostService;
@@ -328,10 +329,15 @@ public class ApiV1PostControllerTest {
     @DisplayName("글 수정")
     void t2() throws Exception {
         int id = 1;
+        // 27강: 수정은 작성자 본인만 가능 → 그 글 작성자의 apiKey 로 요청한다.
+        Post post = postService.findById(id).get();
+        Member actor = post.getAuthor();
+        String actorApiKey = actor.getApiKey();
 
         ResultActions resultActions = mvc
                 .perform(
                         put("/api/v1/posts/" + id)
+                                .header("Authorization", "Bearer " + actorApiKey)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -348,6 +354,62 @@ public class ApiV1PostControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.resultCode").value("200-1"))
                 .andExpect(jsonPath("$.msg").value("%d번 글이 수정되었습니다.".formatted(id)));
+    }
+
+    // ===== 글 수정 인가 (27강) =====
+
+    @Test
+    @DisplayName("글 수정, 작성자가 아니면 403-1 이고 글은 바뀌지 않는다")
+    void t16() throws Exception {
+        int id = 1; // 1번 글 작성자 = user1 (BaseInitData)
+
+        ResultActions resultActions = mvc
+                .perform(
+                        put("/api/v1/posts/" + id)
+                                // user2 는 로그인(인증)은 된 회원이지만 1번 글의 작성자가 아니다.
+                                .header("Authorization", "Bearer " + apiKeyOf("user2"))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "title": "제목 hacked",
+                                            "content": "내용 hacked"
+                                        }
+                                        """)
+                )
+                .andDo(print());
+
+        // 인증 성공(401 아님) → 인가 실패 = 403 Forbidden
+        resultActions
+                .andExpect(handler().methodName("modify"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.resultCode").value("403-1"))
+                .andExpect(jsonPath("$.msg").value("글 수정 권한이 없습니다."));
+
+        // 권한 체크가 수정보다 먼저 → 제목이 그대로다.
+        assertThat(postService.findById(id).get().getTitle()).isEqualTo("제목 1");
+    }
+
+    @Test
+    @DisplayName("글 수정, Authorization 헤더 없음 → 400-1")
+    void t17() throws Exception {
+        ResultActions resultActions = mvc
+                .perform(
+                        put("/api/v1/posts/1")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "title": "제목 new",
+                                            "content": "내용 new"
+                                        }
+                                        """)
+                )
+                .andDo(print());
+
+        // 수정에도 @RequestHeader 가 붙었으므로 25강 처리기가 똑같이 동작한다.
+        resultActions
+                .andExpect(handler().methodName("modify"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
     }
 
     @Test
