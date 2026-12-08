@@ -44,6 +44,7 @@
 - [015 · Postman 콜렉션 변수 apiKey 자동 갱신](#015--postman-콜렉션-변수-apikey-자동-갱신)
 - [016 · Authorization: Bearer 헤더](#016--authorization-bearer-헤더)
 - [017 · 정리: V2 강의 코드와 다른 점](#017--정리-v2-강의-코드와-다른-점)
+- [019 · 헤더 누락도 RsData 로 (MissingRequestHeaderException)](#019--헤더-누락도-rsdata-로-missingrequestheaderexception)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -316,6 +317,8 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`015`](https://github.com/zoek1211/auth/tree/015) | Postman 컬렉션: 콜렉션 변수 apiKey, 로그인 시 자동 갱신 | 21~22강 | - | [#11](https://github.com/zoek1211/auth/issues/11) |
 | [`016`](https://github.com/zoek1211/auth/tree/016) | apiKey 를 Authorization: Bearer 헤더로 + Postman Bearer Token | 23~24강 | [`023`](https://github.com/jhs512/p-14181-2/tree/023) | [#12](https://github.com/zoek1211/auth/issues/12) |
 | [`017`](https://github.com/zoek1211/auth/tree/017) | 정리: V2 강의 코드와 다른 점, 계획 체크, README 개요 · 스크린샷 | - | - | - |
+| [`018`](https://github.com/zoek1211/auth/tree/018) | V2 확장: 25~34강(Part B) 스펙·계획 | - | - | - |
+| [`019`](https://github.com/zoek1211/auth/tree/019) | 헤더 누락(MissingRequestHeaderException) → RsData 400-1 | 25강 | [`025`](https://github.com/jhs512/p-14181-2/tree/025) | [#13](https://github.com/zoek1211/auth/issues/13) |
 
 ---
 
@@ -1226,6 +1229,68 @@ Postman 이 `Authorization: Bearer <값>` 헤더를 알아서 만들어 줍니�
 
 **범위 밖 (후속 강의)**: 헤더 누락 `MissingRequestHeaderException` RsData 처리(25강), 인증 로직 공통화(Rq 등),
 댓글 작성 인증, 수정·삭제 인가, 비밀번호 암호화, 쿠키·JWT·Spring Security
+
+## 019 · 헤더 누락도 RsData 로 (MissingRequestHeaderException)
+
+> 변경분: [`018...019`](https://github.com/zoek1211/auth/compare/018...019) · 강의 25강
+
+016 의 남은 문제: `Authorization` 헤더가 **아예 없으면** 스프링 기본 오류 JSON 이 나간다(RsData 아님, dev 에서는 스택트레이스까지).
+`GlobalExceptionHandler` 에 처리기를 추가해 다른 검증 실패와 같은 `400-1` 로 맞춥니다.
+
+| 상황 | 016 | 019 |
+|---|---|---|
+| 헤더 없음 | 400 · 스프링 기본 오류 | 400 · `400-1` · `Authorization-NotBlank-Required request header ...` |
+| 헤더 형식 오류 | 400 · `400-1` · `authorization-Size-...` | (그대로) |
+
+**바꾼 점**
+- [`GlobalExceptionHandler`](https://github.com/zoek1211/auth/blob/019/src/main/java/com/back/global/globalExceptionHandler/GlobalExceptionHandler.java) — `@ExceptionHandler(MissingRequestHeaderException.class)` 추가
+- [`ApiV1PostControllerTest`](https://github.com/zoek1211/auth/blob/019/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java) — t11(헤더 없음), t14(쿼리스트링 apiKey) 의 기대값을 RsData `400-1` 로 수정
+
+**핵심 코드**
+
+```java
+// GlobalExceptionHandler (019)
+// 헤더가 "아예 없으면" @NotBlank 검증까지 가지도 못한다.
+// 스프링이 파라미터 값을 만드는 단계(컨트롤러 호출 전)에서 이 예외를 던지기 때문.
+@ExceptionHandler(MissingRequestHeaderException.class)
+public ResponseEntity<RsData<Void>> handle(MissingRequestHeaderException ex) {
+    return new ResponseEntity<>(
+            new RsData<>(
+                    "400-1",
+                    "%s-%s-%s".formatted(
+                            ex.getHeaderName(),     // "Authorization"
+                            "NotBlank",             // 없다 = 비어 있다 → 다른 400-1 과 같은 모양
+                            ex.getLocalizedMessage()
+                    )
+            ),
+            BAD_REQUEST
+    );
+}
+```
+
+```java
+// 테스트: 이제 RsData 로 온다
+.andExpect(status().isBadRequest())
+.andExpect(jsonPath("$.resultCode").value("400-1"))
+.andExpect(jsonPath("$.msg").value(Matchers.startsWith("Authorization-NotBlank-")));
+```
+
+**실행 확인 — curl**
+
+![curl: Authorization 헤더 없이 글 작성 → RsData 400-1](docs/images/curl-missing-header.png)
+
+**코드 읽기**
+- **헤더 "형식 오류"와 "누락"은 다른 단계에서 터진다**
+  - 있는데 짧다 → 값은 만들어졌고 `@Validated` AOP 가 검증 → `ConstraintViolationException`
+  - 아예 없다 → 값을 만들 수 없어서 **검증 전에** `MissingRequestHeaderException`
+- **왜 `ResponseEntity` 로 반환하나?** 예외 처리기는 컨트롤러가 아니라서 `ResponseAspect`(RsData → 상태코드)가 동작하지 않습니다.
+  상태코드를 직접 정해야 하므로 다른 400 처리기들처럼 `ResponseEntity` 로 감쌉니다.
+- 메시지의 헤더 이름이 `Authorization`(대문자)인 이유: 016 의 형식 오류 메시지는 **파라미터 이름**(`authorization`)을,
+  이번 처리기는 **`@RequestHeader` 에 적은 헤더 이름**을 쓰기 때문입니다.
+
+**확인**
+- `./gradlew test` — 34개 통과
+- 실제 서버 + curl
 
 ---
 

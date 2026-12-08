@@ -96,7 +96,7 @@ public class ApiV1PostController {
             //
             // @RequestHeader("Authorization") : 헤더 이름을 직접 지정 (헤더 이름은 대소문자 구분 없음)
             // - required 기본값 true → 헤더가 없으면 MissingRequestHeaderException
-            //   → 아직 GlobalExceptionHandler 가 처리하지 않아 스프링 기본 400 응답(RsData 아님). 25강에서 처리한다.
+            //   → GlobalExceptionHandler 가 400-1 "Authorization-NotBlank-..." RsData 로 바꾼다. (25강)
             // - @NotBlank/@Size 는 15강과 같은 역할. "Bearer " 7자 + UUID 36자 = 43자 → 30~50 범위 안
             //   검증 실패 시 필드 이름은 파라미터 이름(authorization) → "authorization-Size-..."
             @NotBlank @Size(min = 30, max = 50) @RequestHeader("Authorization") String authorization

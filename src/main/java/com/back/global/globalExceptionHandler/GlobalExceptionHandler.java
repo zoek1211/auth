@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -95,6 +96,35 @@ public class GlobalExceptionHandler {
                 new RsData<>(
                         "400-1",
                         msg
+                ),
+                BAD_REQUEST
+        );
+    }
+
+    /**
+     * 필수 요청 헤더가 아예 없을 때 → 400 (25강)
+     * 예) {@code @RequestHeader("Authorization") String authorization} 인데 요청에 Authorization 헤더가 없음
+     *
+     * <p><b>왜 따로 처리해야 하나?</b>
+     * 헤더가 "있는데 형식이 틀린" 경우는 @NotBlank/@Size 검증 → ConstraintViolationException 으로 위에서 처리된다.
+     * 하지만 헤더가 "아예 없으면" 검증까지 가지도 못한다. 스프링이 파라미터 값을 만드는 단계(컨트롤러 호출 전)에서
+     * MissingRequestHeaderException 을 던지기 때문이다. 처리기가 없으면 스프링 기본 오류 JSON(RsData 아님,
+     * dev 에서는 스택트레이스까지)이 나갔다. (24강까지의 남은 문제)
+     *
+     * <p>msg 는 다른 400-1 과 같은 "필드-제약조건-메시지" 모양으로 맞춘다.
+     * 헤더가 없다는 건 사실상 "비어 있다"는 뜻이므로 제약조건 자리에 NotBlank 를 쓴다.
+     * 예) "Authorization-NotBlank-Required request header 'Authorization' for method parameter type String is not present"
+     */
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ResponseEntity<RsData<Void>> handle(MissingRequestHeaderException ex) {
+        return new ResponseEntity<>(
+                new RsData<>(
+                        "400-1",
+                        "%s-%s-%s".formatted(
+                                ex.getHeaderName(),     // 어노테이션에 적은 헤더 이름 그대로 ("Authorization")
+                                "NotBlank",
+                                ex.getLocalizedMessage()
+                        )
                 ),
                 BAD_REQUEST
         );

@@ -185,7 +185,7 @@ public class ApiV1PostControllerTest {
     }
 
     @Test
-    @DisplayName("글 작성, Authorization 헤더 없음 → 400 (아직 RsData 아님, 25강에서 처리)")
+    @DisplayName("글 작성, Authorization 헤더 없음 → 400-1 (25강)")
     void t11() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
@@ -201,13 +201,16 @@ public class ApiV1PostControllerTest {
                 .andDo(print());
 
         // @RequestHeader 는 기본 required = true → 헤더가 없으면 MissingRequestHeaderException.
-        // GlobalExceptionHandler 에 처리기가 없어서 스프링 기본 처리(400, 본문 없음)로 끝난다.
-        // → 남은 문제: 다른 오류와 응답 양식(RsData)이 다르다. (25강에서 처리기 추가)
+        // 24강까지는 처리기가 없어 스프링 기본 오류(RsData 아님)였다.
+        // 25강: GlobalExceptionHandler 가 받아서 다른 검증 실패와 같은 400-1 RsData 로 바꾼다.
         resultActions
                 .andExpect(handler().methodName("write"))
                 .andExpect(status().isBadRequest())
                 .andExpect(result -> assertThat(result.getResolvedException())
-                        .isInstanceOf(MissingRequestHeaderException.class));
+                        .isInstanceOf(MissingRequestHeaderException.class))
+                .andExpect(jsonPath("$.resultCode").value("400-1"))
+                // "헤더이름-NotBlank-예외메시지" (헤더 이름은 @RequestHeader 에 적은 그대로 → 대문자 A)
+                .andExpect(jsonPath("$.msg").value(Matchers.startsWith("Authorization-NotBlank-")));
     }
 
     @Test
@@ -287,11 +290,12 @@ public class ApiV1PostControllerTest {
                 )
                 .andDo(print());
 
-        // apiKey 파라미터는 무시되고, Authorization 헤더가 없으므로 400
+        // apiKey 파라미터는 무시되고, Authorization 헤더가 없으므로 400-1 (25강부터 RsData)
         resultActions
                 .andExpect(status().isBadRequest())
                 .andExpect(result -> assertThat(result.getResolvedException())
-                        .isInstanceOf(MissingRequestHeaderException.class));
+                        .isInstanceOf(MissingRequestHeaderException.class))
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
 
         assertThat(postService.count()).isEqualTo(postCountBefore);
     }
