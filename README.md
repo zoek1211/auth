@@ -1,17 +1,17 @@
 # auth — 스프링부트 인증/인가 학습 저장소
 
-[slog 14181 「스프링부트, 인증, 인가」](https://www.slog.gg/p/14181) 1부(API KEY) **1~24강**을 반영한 저장소입니다.
+[slog 14181 「스프링부트, 인증, 인가」](https://www.slog.gg/p/14181) 1부(API KEY) **1~34강**을 반영한 저장소입니다.
 기반 코드는 [jhs512/p-14172-2 `068`](https://github.com/jhs512/p-14172-2/tree/068),
 비교 기준은 강사 저장소 [jhs512/p-14181-2](https://github.com/jhs512/p-14181-2) 입니다.
 
 인증 수단이 **username → username+password → apiKey → 로그인으로 apiKey 발급 → Authorization 헤더** 로
-진화하는 과정을 커밋 하나하나로 남겼습니다.
+진화하고, 그 위에 **인가(작성자 본인만 수정·삭제)** 를 붙인 뒤 인증 코드를 **`Rq`** 로 모으는 과정을 커밋 하나하나로 남겼습니다.
 각 단계마다 **핵심 코드 · 코드 읽기 · 남은 문제**를 정리해서, README 만 따라 읽어도 흐름이 잡히도록 했습니다.
 
 | 구간 | 강의 | 스펙 | 계획 | 태그 |
 |---|---|---|---|---|
 | V1 · API KEY | 1~17강 | [`SPEC.md`](SPEC.md) | [`tasks/plan.md`](tasks/plan.md) | `001`~`010` |
-| V2 · 회원가입 · 로그인 · 헤더 | 18~24강 | [`SPEC-V2.md`](SPEC-V2.md) | [`tasks/plan-v2.md`](tasks/plan-v2.md) | `011`~`017` |
+| V2 · 회원가입 · 로그인 · 헤더 · 인가 · Rq | 18~34강 | [`SPEC-V2.md`](SPEC-V2.md) | [`tasks/plan-v2.md`](tasks/plan-v2.md) | `011`~`017` (Part A, 18~24강), `018`~`027` (Part B, 25~34강) |
 
 작업 흐름(스펙 → 이슈 → 빌드, 커밋·주석·README 규칙)은 [`CLAUDE.md`](CLAUDE.md) 에 정리했습니다.
 
@@ -19,12 +19,12 @@
 
 - [한눈에 보기](#한눈에-보기)
   - [인증 수단의 진화](#인증-수단의-진화)
-  - [로그인부터 글 작성까지의 흐름](#로그인부터-글-작성까지의-흐름)
+  - [로그인부터 글 수정까지의 흐름](#로그인부터-글-수정까지의-흐름)
   - [응답 양식: RsData 와 resultCode](#응답-양식-rsdata-와-resultcode)
 - [직접 실행해 보기](#직접-실행해-보기)
   - [1. 실행](#1-실행)
   - [2. 회원가입 · 로그인으로 apiKey 받기 (Swagger UI)](#2-회원가입--로그인으로-apikey-받기-swagger-ui)
-  - [3. Postman 으로 글 작성](#3-postman-으로-글-작성)
+  - [3. Postman 으로 글·댓글 요청](#3-postman-으로-글댓글-요청)
   - [4. curl 로 확인](#4-curl-로-확인)
   - [5. (참고) H2 콘솔에서 apiKey 직접 보기](#5-참고-h2-콘솔에서-apikey-직접-보기)
 - [단계별 태그로 이동하기](#단계별-태그로-이동하기)
@@ -52,6 +52,7 @@
 - [024 · 댓글 수정·삭제: 인증 + 인가](#024--댓글-수정삭제-인증--인가)
 - [025 · Rq: @RequestScope 빈과 프록시](#025--rq-requestscope-빈과-프록시)
 - [026 · 인증 로직을 Rq.getActor() 로 모으기](#026--인증-로직을-rqgetactor-로-모으기)
+- [027 · 정리: V2 Part B 강의 코드와 다른 점](#027--정리-v2-part-b-강의-코드와-다른-점)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -72,19 +73,22 @@
 | [008](#008--apikey-인증) | `?apiKey=3f2b8c1e-...` | apiKey 로 회원 조회 | apiKey 를 사람이 외우기 어려움 |
 | [012](#012--회원가입-api)~[014](#014--로그인-api--apikey-발급) | `POST /members` → `POST /members/login` | 가입, **로그인하면 apiKey 발급** | 클라이언트가 apiKey 를 들고 다녀야 함 |
 | [015](#015--postman-콜렉션-변수-apikey-자동-갱신) | (Postman) | 로그인 응답의 apiKey 를 콜렉션 변수에 자동 저장 | apiKey 가 URL 에 남음 |
-| [016](#016--authorization-bearer-헤더) | `Authorization: Bearer 3f2b...` | **헤더**에서 apiKey 추출 | 헤더 누락 응답이 RsData 가 아님 → 25강 |
+| [016](#016--authorization-bearer-헤더) | `Authorization: Bearer 3f2b...` | **헤더**에서 apiKey 추출 | 헤더 누락 응답이 RsData 가 아님 |
+| [019](#019--헤더-누락도-rsdata-로-missingrequestheaderexception) | (같음) | 헤더 누락도 RsData `400-1` | 글 작성만 인증, 수정·삭제는 아무나 |
+| [021](#021--글-수정-인증--인가작성자-본인만)~[024](#024--댓글-수정삭제-인증--인가) | 글·댓글 작성·수정·삭제에 헤더 | **인증**(401) + **인가**(작성자 본인만, 403) | 같은 인증 코드가 6곳에 복붙 |
+| [025](#025--rq-requestscope-빈과-프록시)~[026](#026--인증-로직을-rqgetactor-로-모으기) | (같음) | `Rq.getActor()` 한 곳에서 해석 (401-1/2/3) | (35강~) |
 
-### 로그인부터 글 작성까지의 흐름
+### 로그인부터 글 수정까지의 흐름
 
-최종 단계(016)에서 로그인으로 apiKey 를 받고, 그 키로 글을 쓰는 과정입니다.
+최종 단계(026)에서 로그인으로 apiKey 를 받고, 그 키로 글을 수정하는 과정입니다. **인증(401)** 과 **인가(403)** 가 순서대로 일어납니다.
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant C as 클라이언트<br/>(Postman/curl)
     participant MC as ApiV1MemberController
-    participant V as 검증<br/>(@Valid / @Validated)
-    participant PC as ApiV1PostController.write
+    participant PC as ApiV1PostController.modify
+    participant RQ as Rq (요청 스코프)
     participant MS as MemberService
     participant H as GlobalExceptionHandler
 
@@ -94,30 +98,33 @@ sequenceDiagram
         H-->>C: 401
     end
     MC-->>C: 200 · 200-1 · data = { item, apiKey }
-    Note over C: apiKey 저장<br/>(Postman: 콜렉션 변수 자동 갱신)
+    Note over C: apiKey 저장<br/>(Postman: 콜렉션 변수 자동 갱신,<br/>콜렉션 수준 Bearer 상속)
 
-    C->>V: POST /api/v1/posts<br/>Authorization: Bearer {apiKey}
-    alt 헤더 없음
-        V-->>C: 400 (MissingRequestHeaderException, RsData 아님 → 25강)
-    else 헤더 길이 오류
-        V-->>H: ConstraintViolationException
-        H-->>C: 400 · 400-1 "authorization-Size-..."
+    C->>PC: PUT /api/v1/posts/1<br/>Authorization: Bearer {apiKey}
+    PC->>RQ: rq.getActor()  ① 인증
+    alt 헤더 없음 / Bearer 아님
+        RQ-->>H: throw ServiceException("401-1" / "401-2")
+        H-->>C: 401
     end
-    V->>PC: 검증 통과
-    PC->>PC: "Bearer " 제거 → apiKey
-    PC->>MS: findByApiKey(apiKey)
+    RQ->>MS: findByApiKey(apiKey)
     alt 없는 apiKey
-        PC-->>H: throw ServiceException("401-1")
-        H-->>C: 401 · 401-1 "존재하지 않는 apiKey 입니다."
+        RQ-->>H: throw ServiceException("401-3")
+        H-->>C: 401 · 401-3 "API 키가 유효하지 않습니다."
     end
-    PC-->>C: 201 · 201-1 (ResponseAspect 가 상태코드 설정)
+    RQ-->>PC: actor (요청자)
+    PC->>PC: ② 인가: actor.id == post.author.id ?
+    alt 작성자가 아님
+        PC-->>H: throw ServiceException("403-1")
+        H-->>C: 403 · 403-1 "글 수정 권한이 없습니다."
+    end
+    PC-->>C: 200 · 200-1 (ResponseAspect 가 상태코드 설정)
 ```
 
 포인트는 **성공과 실패가 서로 다른 길로 상태코드를 정한다**는 것입니다.
 
 - **성공**: 컨트롤러가 `RsData` 를 *반환* → [`ResponseAspect`](src/main/java/com/back/global/aspect/ResponseAspect.java) 가 resultCode 앞자리로 상태코드를 설정
-- **실패**: 컨트롤러가 예외를 *던짐* → 반환값이 없으니 Aspect 는 동작하지 않음 → [`GlobalExceptionHandler`](src/main/java/com/back/global/globalExceptionHandler/GlobalExceptionHandler.java) 가 직접 설정
-- **헤더 누락**: 컨트롤러에 들어가기도 전에 실패하고 처리기도 없음 → 스프링 기본 응답 (25강에서 처리)
+- **실패**: 컨트롤러(또는 `Rq`)가 예외를 *던짐* → 반환값이 없으니 Aspect 는 동작하지 않음 → [`GlobalExceptionHandler`](src/main/java/com/back/global/globalExceptionHandler/GlobalExceptionHandler.java) 가 직접 설정
+- **인증 코드의 위치**: 016~024 는 컨트롤러 메서드마다(6곳), 026 부터는 [`Rq.getActor()`](src/main/java/com/back/global/rq/Rq.java) 한 곳
 
 ### 응답 양식: RsData 와 resultCode
 
@@ -158,13 +165,17 @@ public Object handleResponse(ProceedingJoinPoint joinPoint) throws Throwable {
 
 | resultCode | HTTP | 의미 |
 |---|---|---|
-| `200-1` | 200 | 로그인 성공 (data 에 apiKey) |
-| `201-1` | 201 | 글 작성 / 회원가입 성공 |
-| `400-1` | 400 | 요청 형식/검증 오류 (body, 파라미터, 헤더 길이) |
-| `401-1` | 401 | 인증 실패 — 존재하지 않는 apiKey / 존재하지 않는 아이디(로그인) |
-| `401-2` | 401 | 로그인 비밀번호 불일치 |
+| `200-1` | 200 | 로그인 성공 (data 에 apiKey) / 수정·삭제 성공 |
+| `201-1` | 201 | 글·댓글 작성 / 회원가입 성공 |
+| `400-1` | 400 | 요청 형식/검증 오류 (body, 파라미터, 필수 헤더 누락) |
+| `401-1` | 401 | 인증 실패 — `Authorization` 헤더 없음 (`Rq`) / 존재하지 않는 아이디 (로그인) |
+| `401-2` | 401 | 인증 실패 — `Bearer ` 형식 아님 (`Rq`) / 비밀번호 불일치 (로그인) |
+| `401-3` | 401 | 인증 실패 — 유효하지 않은 apiKey (`Rq`) |
+| `403-1` | 403 | 인가 실패 — 글/댓글 작성자가 아님 (수정·삭제) |
 | `404-1` | 404 | 데이터 없음 (없는 글 번호 등) |
 | `409-1` | 409 | 회원가입 — 이미 존재하는 아이디 |
+
+> 같은 `401-1` 이라도 로그인 API 와 `Rq` 에서 뜻이 다릅니다. 숫자 뒷자리는 **API 안에서의 구분**이고, 구체적인 이유는 `msg` 로 확인합니다.
 
 ---
 
@@ -205,58 +216,69 @@ public Object handleResponse(ProceedingJoinPoint joinPoint) throws Throwable {
 
 > **Swagger UI 로는 글 작성(Authorization 헤더)을 테스트할 수 없습니다.**
 > OpenAPI 규칙상 Swagger UI 는 이름이 `Authorization` 인 헤더 파라미터를 보내지 않습니다
-> (인증은 `securityScheme` 으로 따로 설정해야 함 — 강의 범위 밖). 글 작성은 Postman/curl 로 확인하세요.
+> (인증은 `securityScheme` 으로 따로 설정해야 함 — 강의 범위 밖). 글·댓글 작성·수정·삭제는 Postman/curl 로 확인하세요.
 
-### 3. Postman 으로 글 작성
+### 3. Postman 으로 글·댓글 요청
 
 저장소에 컬렉션이 들어 있습니다: [`postman/auth.postman_collection.json`](postman/auth.postman_collection.json)
 
 1. Postman → **Import** → 위 파일
 2. `회원/로그인` **Send** → Post-response 스크립트가 응답의 apiKey 를 콜렉션 변수 `apiKey` 에 저장 (22강)
-3. `글/작성` **Send** → **Authorization 탭**이 `Bearer Token` · `{{apiKey}}` 로 설정되어 있어
-   `Authorization: Bearer <apiKey>` 헤더가 자동으로 붙습니다 (24강) → `201`, `authorName: "유저1"`
-4. 로그인 body 를 `user2` 로 바꿔 다시 로그인 → 이후 `글/작성` 은 `유저2` 가 작성
+3. `글/작성` **Send** → 요청의 Authorization 탭은 **Inherit auth from parent**.
+   **콜렉션**의 Authorization 탭에 `Bearer Token` · `{{apiKey}}` 가 한 번만 설정되어 있어 (26강)
+   `Authorization: Bearer <apiKey>` 헤더가 자동으로 붙습니다 → `201`, `authorName: "유저1"`
+4. `글/수정 - 남의 글 (403)`, `댓글/삭제 - 남의 댓글 (403)` 등으로 인가 실패를 확인 (27~30강)
+5. 로그인 body 를 `user2` 로 바꿔 다시 로그인 → 이후 요청은 모두 `유저2` 의 신분으로
 
-직접 만든다면: 글 작성 요청의 **Headers 탭이 아니라 Authorization 탭** → Type `Bearer Token` → Token `{{apiKey}}`.
+| 수준 | Authorization 설정 |
+|---|---|
+| 콜렉션 | Bearer Token `{{apiKey}}` |
+| `회원` 폴더 | No Auth (가입·로그인은 apiKey 가 없을 때 하는 요청) |
+| 그 밖의 요청 | Inherit (예외: `작성 - 없는 apiKey` 는 요청 수준에서 덮어쓰기, `Bearer 아님`·`쿼리스트링` 은 No Auth) |
 
-**Postman CLI 로 컬렉션 전체 실행** (`./gradlew bootRun` 상태에서)
+**Postman CLI 로 컬렉션 전체 실행** (`./gradlew bootRun` 상태에서, 몇 번을 실행해도 같은 결과)
 
 ```bash
 postman collection run postman/auth.postman_collection.json
 ```
 
-![Postman CLI: 가입 → 로그인(apiKey 교체) → Bearer 로 글 작성 → 쿼리스트링 apiKey 는 400](docs/images/postman-cli-run-bearer.png)
+![Postman CLI: 가입 → 로그인 → 글 작성·수정·삭제 → 댓글 작성·수정·삭제, 401·403 확인](docs/images/postman-cli-run-rq.png)
 
 ### 4. curl 로 확인
 
 ```bash
-# 1) 로그인 → apiKey
-curl -s -X POST localhost:8080/api/v1/members/login \
-  -H 'Content-Type: application/json' -d '{"username":"user1","password":"1234"}'
+# 1) 로그인 → apiKey 를 K 에 저장 (jq 가 없으면 응답에서 data.apiKey 를 복사)
+K=$(curl -s -X POST localhost:8080/api/v1/members/login \
+  -H 'Content-Type: application/json' -d '{"username":"user1","password":"1234"}' | jq -r .data.apiKey)
 
 # 2) Authorization: Bearer <apiKey> 로 글 작성 → 201
 curl -s -X POST localhost:8080/api/v1/posts \
-  -H 'Content-Type: application/json' -H 'Authorization: Bearer <위에서 받은 apiKey>' \
+  -H 'Content-Type: application/json' -H "Authorization: Bearer $K" \
   -d '{"title":"제목","content":"내용"}'
 
-# 3) 형식 오류 → 400-1
-curl -s -X POST localhost:8080/api/v1/posts \
-  -H 'Content-Type: application/json' -H 'Authorization: Bearer abc' -d '{"title":"제목","content":"내용"}'
-
-# 4) 헤더 누락 → 400 (스프링 기본 오류 JSON, 25강에서 RsData 로 처리)
-curl -s -X POST localhost:8080/api/v1/posts \
+# 3) 인증 실패 → 401-1 (헤더 없음) / 401-2 (Bearer 아님) / 401-3 (없는 키)
+curl -s -X POST localhost:8080/api/v1/posts -H 'Content-Type: application/json' -d '{"title":"제목","content":"내용"}'
+curl -s -X POST localhost:8080/api/v1/posts -H "Authorization: $K" -H 'Content-Type: application/json' -d '{"title":"제목","content":"내용"}'
+curl -s -X POST localhost:8080/api/v1/posts -H 'Authorization: Bearer 00000000-0000-0000-0000-000000000000' \
   -H 'Content-Type: application/json' -d '{"title":"제목","content":"내용"}'
+
+# 4) 인가 실패 → 403-1 (3번 글의 작성자는 user2)
+curl -s -X PUT localhost:8080/api/v1/posts/3 -H "Authorization: Bearer $K" \
+  -H 'Content-Type: application/json' -d '{"title":"hacked","content":"hacked"}'
 ```
 
-![curl 실행 결과](docs/images/curl-bearer.png)
+![curl: Rq.getActor() 의 401-1, 401-2, 401-3, 정상 201](docs/images/curl-rq-401.png)
 
 | 상황 | HTTP | resultCode | 어디서 걸리나 |
 |---|---|---|---|
-| 성공 | 201 | `201-1` | 컨트롤러 반환 → `ResponseAspect` |
-| 헤더 길이 오류 | 400 | `400-1` | `@Size` → `ConstraintViolationException` |
-| 없는 apiKey | 401 | `401-1` | `ServiceException` → `GlobalExceptionHandler` |
+| 성공 | 201 / 200 | `201-1` / `200-1` | 컨트롤러 반환 → `ResponseAspect` |
+| 헤더 없음 | 401 | `401-1` | `Rq.getActor()` → `ServiceException` → `GlobalExceptionHandler` |
+| `Bearer ` 아님 | 401 | `401-2` | 〃 |
+| 없는 apiKey | 401 | `401-3` | 〃 |
+| 작성자가 아님 (수정·삭제) | 403 | `403-1` | 컨트롤러의 id 비교 → `ServiceException` |
 | title 누락 | 400 | `400-1` | `@Valid` body → `MethodArgumentNotValidException` |
-| 헤더 누락 | 400 | — | `MissingRequestHeaderException` → 처리기 없음 (25강) |
+
+> 016 시점의 화면(헤더 길이 오류 400-1, 헤더 누락 스프링 기본 오류)은 [016 섹션](#016--authorization-bearer-헤더)에 있습니다.
 
 ### 5. (참고) H2 콘솔에서 apiKey 직접 보기
 
@@ -333,6 +355,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`024`](https://github.com/zoek1211/auth/tree/024) | 댓글 수정·삭제: 인증 + 인가(댓글 작성자 본인만, 403-1) | 30강 | [`030`](https://github.com/jhs512/p-14181-2/tree/030) | [#18](https://github.com/zoek1211/auth/issues/18) |
 | [`025`](https://github.com/zoek1211/auth/tree/025) | Rq @RequestScope 빈 + 프록시 동작 테스트(RqTest) | 31~32강 | [`031`](https://github.com/jhs512/p-14181-2/tree/031), [`032`](https://github.com/jhs512/p-14181-2/tree/032) | [#19](https://github.com/zoek1211/auth/issues/19) |
 | [`026`](https://github.com/zoek1211/auth/tree/026) | 인증 로직을 Rq.getActor() 로 모으기 (401-1/2/3) | 33~34강 | [`033`](https://github.com/jhs512/p-14181-2/tree/033) | [#20](https://github.com/zoek1211/auth/issues/20) |
+| [`027`](https://github.com/zoek1211/auth/tree/027) | 정리: V2 Part B 강의 코드와 다른 점, 계획 체크, README 개요·흐름도·Q&A | - | - | - |
 
 ---
 
@@ -1821,6 +1844,34 @@ public RsData<Void> delete(@PathVariable int id) {
 - `./gradlew test` — 47개 통과
 - 실제 서버 + curl, Postman CLI 두 번 연속 실행 (requests 16 · assertions 17 · failed 0)
 
+## 027 · 정리: V2 Part B 강의 코드와 다른 점
+
+> 변경분: [`026...027`](https://github.com/zoek1211/auth/compare/026...027)
+
+강사 저장소 [`033`](https://github.com/jhs512/p-14181-2/tree/033) 과 이 저장소 [`026`](https://github.com/zoek1211/auth/tree/026) 을 주석을 빼고 비교했습니다.
+**`Rq`, 글·댓글 컨트롤러, 25강 처리기는 거의 같습니다.** URL, 헤더 처리, resultCode, msg 가 일치하고, 다른 곳은 아래 표가 전부입니다.
+
+> 태그 번호 주의: 이 저장소의 태그(`019`~`027`)는 **커밋 일련번호**, 강사 태그(`025`~`033`)는 **강의 번호**입니다. 이름이 겹쳐도 서로 다른 시점이에요.
+
+| 구분 | 강사 코드 (`025`~`033`) | 이 저장소 (`019`~`026`) |
+|---|---|---|
+| 글 삭제 403 msg | `"글 수정 권한이 없습니다."` (복붙 실수, 강사도 36강에서 수정) | **`"글 삭제 권한이 없습니다."`** (resultCode `403-1` 은 같음) |
+| 댓글 컨트롤러 `@Validated` | 없음 → 29~30강의 헤더 `@NotBlank @Size` 가 동작 안 함 | 있음 → 023~024 에서 헤더 형식 오류 400-1 (33강 이후 영향 없음) |
+| 31~32강 | `System.out.println(rq)` 추가 후 제거 (커밋 2개) | 한 커밋(`025`) + **`RqTest`** 로 프록시·스코프 동작을 테스트로 고정 |
+| `Rq.getActor` 마지막 | `Member member = ...; return member;` | 바로 `return` (동작 같음) |
+| 인가 테스트 | 성공 케이스에 헤더 추가 | + 남의 글·댓글 수정·삭제 403-1 **+ DB 불변 확인**, 글 작성자가 남의 댓글 삭제 403(정책 고정) |
+| 인증 테스트 | 없음 | 401-1 / 401-2(`Bearer` 없음, `Basic`) / 401-3, 쿼리스트링 401-1, 댓글 작성자 = user3 |
+| 25강 처리기 테스트 | 없음 | 019 에서 MockMvc, 026 이후 `GlobalExceptionHandlerTest` 단위 테스트 (컨트롤러에 `@RequestHeader` 가 없어진 뒤에도 고정) |
+| Postman (26강) | GUI 에서 콜렉션 수준 인증 설정 | 컬렉션 JSON 에 콜렉션 `auth` + `회원` 폴더 No Auth, 수정·삭제·댓글 요청과 403 케이스 추가, **반복 실행해도 같은 결과**(`lastPostId`, `lastCommentId`) |
+| 주석 | 거의 없음 | 강의 번호와 이유(인증/인가, id 비교, 프록시)를 담은 공부용 주석 |
+
+**계획 체크**: [`tasks/plan-v2.md`](tasks/plan-v2.md) Part B 모두 완료 (push 는 요청 시)
+
+**테스트 수 변화**: 34 (016) → 34 (019) → 36 (021) → 37 (022) → 40 (023) → 42 (024) → 46 (025) → **47 (026)**
+
+**범위 밖 (후속 강의)**: `Rq` 의 `@RequestScope` 제거(35강), 권한 체크를 엔티티 메서드로 이동·삭제 403-2(36강~),
+없는 글/댓글 id 의 응답 개선, 비밀번호 암호화, 쿠키·JWT·Spring Security
+
 ---
 
 ## 자주 헷갈리는 점
@@ -1841,16 +1892,38 @@ Aspect 는 `joinPoint.proceed()` 가 **값을 반환한 다음**에 상태코드
 아니요. URL 은 서버 접근 로그·브라우저 기록·프록시 로그에 남습니다. 그래서 [016](#016--authorization-bearer-헤더)에서
 표준 위치인 **`Authorization` 헤더**로 옮겼습니다. 단, 헤더도 **HTTPS 가 아니면** 네트워크에서 그대로 보입니다.
 
-**Q. `@RequestHeader` 가 없으면 왜 RsData 가 아닌 오류가 나오나요?**
-헤더 누락은 컨트롤러 메서드가 실행되기 **전**, 파라미터를 채우는 단계에서 `MissingRequestHeaderException` 으로 실패합니다.
-`GlobalExceptionHandler` 에 이 예외 처리기가 아직 없어서 스프링 기본 오류 응답이 나갑니다 (dev 에서는 스택트레이스까지). 25강에서 처리합니다.
+**Q. 헤더 누락 응답이 단계마다 다른데요? (400 기본 오류 → 400-1 → 401-1)**
+- 016: `@RequestHeader` 필수 헤더가 없으면 컨트롤러 실행 **전**, 파라미터를 채우는 단계에서 `MissingRequestHeaderException`.
+  처리기가 없어서 스프링 기본 오류 응답(dev 에서는 스택트레이스까지)
+- 019 (25강): `GlobalExceptionHandler` 가 받아서 `400-1` RsData
+- 026 (33강): `@RequestHeader` 대신 `Rq` 가 `req.getHeader()` 로 직접 읽어 `null` 이면 `401-1` — "누군지 모른다"는 뜻이라 401 이 더 맞습니다.
 
 **Q. `Authorization` 헤더를 `authorization` 으로 보내도 되나요?**
 됩니다. HTTP 헤더 이름은 **대소문자를 구분하지 않습니다.** `@RequestHeader("Authorization")` 도 대소문자 무관하게 찾습니다.
 
 **Q. `Bearer ` 를 안 붙이고 apiKey 만 보내도 되던데요?**
-`authorization.replace("Bearer ", "")` 는 접두어가 없으면 아무것도 바꾸지 않기 때문입니다 (`ApiV1PostControllerTest.t15` 로 고정).
-엄격하게 하려면 `startsWith("Bearer ")` 를 확인하고 아니면 401 을 주면 됩니다. 강의 계약을 따르기 위해 지금은 그대로 둡니다.
+016~024 에서는 됐습니다. `authorization.replace("Bearer ", "")` 는 접두어가 없으면 아무것도 바꾸지 않기 때문입니다.
+026(33강)부터는 `Rq` 가 `startsWith("Bearer ")` 로 형식을 확인해 `401-2` 를 줍니다 (`ApiV1PostControllerTest.t15`).
+
+**Q. 401 과 403 은 어떻게 구분하나요?**
+- **401 Unauthorized = 인증 실패**: "너 누구야?" 에 답하지 못함 (헤더 없음, 형식 오류, 없는 키). 다시 로그인하면 해결될 수 있습니다.
+- **403 Forbidden = 인가 실패**: 누군지는 알지만 **그 일을 할 권한이 없음** (남의 글 수정). 다시 로그인해도 소용없습니다.
+- 헤더 이름이 `Authorization`(인가)인데 담는 건 인증 정보입니다 — HTTP 의 오래된 이름일 뿐이라 헷갈려도 정상입니다.
+
+**Q. 작성자 비교를 왜 `actor.getId() != post.getAuthor().getId()` 처럼 id 로 하나요?**
+`post.getAuthor()` 는 `fetch = LAZY` 라서 진짜 `Member` 대신 **Hibernate 프록시**일 수 있습니다. 같은 회원이어도 `==` 가 false 가 될 수 있어요.
+프록시도 `getId()` 는 DB 조회 없이 알고 있으므로 id 비교가 안전합니다. (`id` 가 `int` 라 `!=` 로 충분, `Integer` 였다면 `equals`)
+
+**Q. `Rq` 는 요청마다 새로 생긴다는데, 컨트롤러는 하나뿐인데 어떻게 주입되나요?**
+컨트롤러(싱글톤)에는 **프록시**가 주입됩니다. 프록시는 메서드가 호출될 때마다 "지금 요청"에 붙은 실제 `Rq` 를 찾아 넘깁니다.
+같은 요청에서 여러 번 써도 실제 `Rq` 는 하나, 요청이 다르면 다른 `Rq` 입니다. 요청 밖(초기 데이터 등)에서 쓰면 예외. → [`RqTest`](src/test/java/com/back/global/rq/RqTest.java), [025](#025--rq-requestscope-빈과-프록시)
+
+**Q. 테스트에서 `RequestContextHolder` 를 비웠는데도 처음엔 "요청 중"이었어요.**
+`@SpringBootTest`(웹 환경 MOCK)는 테스트 메서드마다 가짜 요청을 미리 넣어 둡니다(`ServletTestExecutionListener`).
+"요청 밖" 동작을 확인하려면 `RequestContextHolder.resetRequestAttributes()` 로 직접 지워야 합니다 (`RqTest.t4`).
+
+**Q. Postman 에서 쿼리스트링 요청이 401 이 아니라 201 로 성공해 버려요.**
+콜렉션 수준 Bearer 를 **상속**받아 헤더가 같이 붙었기 때문입니다(26강). 그 요청의 Authorization 탭을 **No Auth** 로 바꿔 상속을 끊으세요.
 
 **Q. Swagger UI 에서 글 작성이 안 돼요.**
 Swagger UI 는 OpenAPI 규칙상 이름이 `Authorization` 인 헤더 파라미터를 보내지 않습니다. 인증 헤더는 `securityScheme`(Authorize 버튼)으로

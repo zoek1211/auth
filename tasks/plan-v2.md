@@ -50,25 +50,25 @@ Part B
 - [x] push
 
 ### Part B — Phase 4: 오류 응답 · Postman
-- [ ] #13 MissingRequestHeaderException → RsData 400-1 (25강) — S
-- [ ] #14 Postman: 콜렉션 수준 Bearer 인증 상속 (26강) — S
+- [x] #13 MissingRequestHeaderException → RsData 400-1 (25강) — S
+- [x] #14 Postman: 콜렉션 수준 Bearer 인증 상속 (26강) — S
 
 ### Part B — Phase 5: 인가 (복붙 단계)
-- [ ] #15 글 수정 인증 + 인가 (27강) — S
-- [ ] #16 글 삭제 인증 + 인가 (28강) — S
-- [ ] #17 댓글 작성 인증 (29강) — S
-- [ ] #18 댓글 수정·삭제 인증 + 인가 (30강) — M
+- [x] #15 글 수정 인증 + 인가 (27강) — S
+- [x] #16 글 삭제 인증 + 인가 (28강) — S
+- [x] #17 댓글 작성 인증 (29강) — S
+- [x] #18 댓글 수정·삭제 인증 + 인가 (30강) — M
 
 ### Checkpoint
-- [ ] `./gradlew test` 통과, 남의 글/댓글 수정·삭제 403-1
+- [x] `./gradlew test` 통과, 남의 글/댓글 수정·삭제 403-1
 
 ### Part B — Phase 6: Rq
-- [ ] #19 Rq @RequestScope 빈 + 프록시 동작 테스트 (31~32강) — S
-- [ ] #20 인증 로직을 Rq.getActor() 로 모으기 (33~34강) — M
+- [x] #19 Rq @RequestScope 빈 + 프록시 동작 테스트 (31~32강) — S
+- [x] #20 인증 로직을 Rq.getActor() 로 모으기 (33~34강) — M
 
 ### Checkpoint: Part B Complete
-- [ ] SPEC-V2 Success Criteria 7~12
-- [ ] README 단계별 섹션 + 스크린샷, 강사 코드와 다른 점 표
+- [x] SPEC-V2 Success Criteria 7~12
+- [x] README 단계별 섹션 + 스크린샷, 강사 코드와 다른 점 표
 - [ ] push 는 요청 시
 
 ## Risks and Mitigations
