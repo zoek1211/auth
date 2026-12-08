@@ -34,6 +34,7 @@
 - [013 · 중복 체크를 서비스로 (리팩토링)](#013--중복-체크를-서비스로-리팩토링)
 - [014 · 로그인 API — apiKey 발급](#014--로그인-api--apikey-발급)
 - [015 · Postman 콜렉션 변수 apiKey 자동 갱신](#015--postman-콜렉션-변수-apikey-자동-갱신)
+- [016 · Authorization: Bearer 헤더](#016--authorization-bearer-헤더)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -300,6 +301,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`013`](https://github.com/zoek1211/auth/tree/013) | username 중복 체크를 서비스로 이동 (리팩토링) | 19강 | [`019`](https://github.com/jhs512/p-14181-2/tree/019) | [#9](https://github.com/zoek1211/auth/issues/9) |
 | [`014`](https://github.com/zoek1211/auth/tree/014) | 로그인 API, 성공 시 apiKey 반환 | 20강 | [`020`](https://github.com/jhs512/p-14181-2/tree/020), [`020-2`](https://github.com/jhs512/p-14181-2/tree/020-2) | [#10](https://github.com/zoek1211/auth/issues/10) |
 | [`015`](https://github.com/zoek1211/auth/tree/015) | Postman 컬렉션: 콜렉션 변수 apiKey, 로그인 시 자동 갱신 | 21~22강 | - | [#11](https://github.com/zoek1211/auth/issues/11) |
+| [`016`](https://github.com/zoek1211/auth/tree/016) | apiKey 를 Authorization: Bearer 헤더로 + Postman Bearer Token | 23~24강 | [`023`](https://github.com/jhs512/p-14181-2/tree/023) | [#12](https://github.com/zoek1211/auth/issues/12) |
 
 ---
 
@@ -1068,6 +1070,105 @@ postman collection run postman/auth.postman_collection.json
 > **남은 문제 (23강)**: 인증정보가 **쿼리스트링**(URL)에 있습니다. URL 은 서버 접근 로그·브라우저 기록·프록시 로그에 그대로 남습니다.
 
 **확인**: Postman CLI — requests 5 · assertions 6 · failed 0
+
+## 016 · Authorization: Bearer 헤더
+
+> 변경분: [`015...016`](https://github.com/zoek1211/auth/compare/015...016) · 강의 23~24강
+
+apiKey 를 **쿼리스트링**에서 **HTTP 헤더 `Authorization`** 로 옮깁니다.
+
+```http
+POST /api/v1/posts
+Content-Type: application/json
+Authorization: Bearer c3819370-c0ec-4381-ab85-23a71670cb82
+
+{ "title": "제목", "content": "내용" }
+```
+
+| 상황 | HTTP | resultCode | msg |
+|---|---|---|---|
+| 성공 | 201 | `201-1` | `{id}번 글이 작성되었습니다.` |
+| 형식 오류 (30~50자 아님) | 400 | `400-1` | `authorization-Size-size must be between 30 and 50` |
+| 존재하지 않는 apiKey | 401 | `401-1` | `존재하지 않는 apiKey 입니다.` |
+| 헤더 누락 | 400 | — | 스프링 기본 오류 JSON (RsData 아님) → **25강에서 처리** |
+| 쿼리스트링 `?apiKey=` (15강 방식) | 400 | — | 무시됨 → 헤더 누락과 같음 |
+
+**HTTP 헤더는 일종의 해시맵입니다** (23강)
+- 키-값 쌍. 키(헤더 이름)는 **대소문자를 구분하지 않습니다** (`authorization` = `Authorization`).
+- 인증(`Authorization`, `Cookie`), 콘텐츠(`Content-Type`), 캐시(`Cache-Control`) 등 요청의 **부가 정보**를 담습니다.
+- **Bearer** = "소지자". 이 토큰을 **가진 사람이 누구든** 그 권한을 쓸 수 있다는 뜻입니다. (현금처럼)
+
+**바꾼 점**
+- [`ApiV1PostController.write`](https://github.com/zoek1211/auth/blob/016/src/main/java/com/back/domain/post/post/controller/ApiV1PostController.java) — `@RequestHeader("Authorization") String authorization` → `"Bearer "` 제거 후 조회
+- [`ApiV1PostControllerTest`](https://github.com/zoek1211/auth/blob/016/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java)
+  - 모든 작성 요청: `.param("apiKey", ...)` → `.header("Authorization", "Bearer " + ...)`
+  - 헤더 누락 → 400 + `MissingRequestHeaderException` (현재 동작 고정)
+  - 형식 오류 메시지 `authorization-Size-...`, 쿼리스트링 apiKey 는 더 이상 인증 안 됨
+  - (강의에 없음) `"Bearer "` 없이 apiKey 만 보내도 통과 — `replace` 방식의 한계를 테스트로 고정
+- [`ApiV1MemberControllerTest`](https://github.com/zoek1211/auth/blob/016/src/test/java/com/back/domain/member/member/controller/ApiV1MemberControllerTest.java) — 가입 → 로그인 → 글 작성 흐름도 헤더로
+- [`postman/auth.postman_collection.json`](https://github.com/zoek1211/auth/blob/016/postman/auth.postman_collection.json) (24강)
+  - `글/작성`: **Authorization 탭 → Bearer Token → `{{apiKey}}`** (Headers 탭에 직접 쓰지 않음)
+  - `작성 - 쿼리스트링 apiKey (더 이상 안 됨)` 요청 추가 (400 확인)
+
+**핵심 코드**
+
+```java
+// ApiV1PostController.write (016)
+public RsData<PostDto> write(
+        @RequestBody @Valid PostWriteReqBody reqBody,
+        // 헤더 이름 지정. required 기본값 true → 없으면 MissingRequestHeaderException (25강에서 처리)
+        // "Bearer " 7자 + UUID 36자 = 43자 → @Size(30~50) 범위 안
+        @NotBlank @Size(min = 30, max = 50) @RequestHeader("Authorization") String authorization
+) {
+    // "Bearer <apiKey>" → "<apiKey>"
+    String apiKey = authorization.replace("Bearer ", "");
+
+    // 여기부터는 15강과 같다: apiKey 의 주인 = 요청자
+    Member actor = memberService.findByApiKey(apiKey)
+            .orElseThrow(() -> new ServiceException("401-1", "존재하지 않는 apiKey 입니다."));
+    // ...
+}
+```
+
+```java
+// 테스트: 헤더로 보낸다
+mvc.perform(post("/api/v1/posts")
+        .header("Authorization", "Bearer " + apiKeyOf("user1"))
+        ...)
+
+// 헤더 누락: 어떤 예외로 끝났는지까지 확인한다
+.andExpect(status().isBadRequest())
+.andExpect(result -> assertThat(result.getResolvedException())
+        .isInstanceOf(MissingRequestHeaderException.class));
+```
+
+**Postman (24강)** — `Headers` 탭에 `Authorization` 을 직접 쓰지 말고, **`Authorization` 탭 → Type: Bearer Token → Token: `{{apiKey}}`**.
+Postman 이 `Authorization: Bearer <값>` 헤더를 알아서 만들어 줍니다. (Headers 탭의 숨겨진 자동 헤더에서 확인 가능)
+
+**실행 확인 — curl**
+
+![curl: 로그인 → Bearer 헤더로 글 작성 201, 형식 오류 400-1, 헤더 누락 400(스프링 기본 오류)](docs/images/curl-bearer.png)
+
+**실행 확인 — Postman CLI** (로그인 → apiKey 자동 저장 → Bearer 로 글 작성 → 쿼리스트링은 400)
+
+![Postman CLI 컬렉션 실행: Bearer 토큰으로 글 작성](docs/images/postman-cli-run-bearer.png)
+
+**코드 읽기**
+- **왜 헤더인가?** URL(쿼리스트링 포함)은 서버 접근 로그·브라우저 기록·프록시 로그에 그대로 남습니다.
+  `Authorization` 헤더는 보통 기록되지 않고, 인증정보를 담는 **표준 위치**라 클라이언트 도구들도 이를 전제로 합니다.
+- **암호화는 아니다**: 헤더로 옮겨도 **HTTPS 가 아니면** 네트워크에서 그대로 보입니다. 헤더는 "기록에 덜 남는 위치"일 뿐입니다.
+- **`@Size` 범위가 그대로인 이유**: 검증 대상이 apiKey(36자)에서 `"Bearer " + apiKey`(43자)로 바뀌었지만 30~50 안에 들어갑니다.
+  메시지의 필드 이름은 **파라미터 이름**을 따라 `apiKey-...` → `authorization-...` 으로 바뀝니다.
+- **헤더 누락이 RsData 가 아닌 이유**: `@RequestHeader` 누락은 컨트롤러에 들어오기 **전에** `MissingRequestHeaderException` 이 나고,
+  `GlobalExceptionHandler` 에 처리기가 없어 스프링 기본 오류 응답(dev 에서는 스택트레이스까지!)이 나갑니다.
+- **`replace("Bearer ", "")` 의 한계**: 접두어가 없어도, 중간에 있어도 그냥 지웁니다. `"Bearer "` 없이 키만 보내도 통과합니다(t15).
+  엄격하게 하려면 `startsWith("Bearer ")` 를 확인하고 아니면 401 을 주면 됩니다. 강의 계약을 따르기 위해 지금은 그대로 둡니다.
+
+> **남은 문제 (25강)**: 헤더 누락 응답이 다른 오류들과 양식이 다릅니다 (RsData 아님, 스택트레이스 노출).
+
+**확인**
+- `./gradlew test` — 34개 통과
+- 실제 서버 + curl, Postman CLI (requests 6 · assertions 7 · failed 0)
 
 ---
 

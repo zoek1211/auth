@@ -232,7 +232,7 @@ public class ApiV1MemberControllerTest {
         // 3) 그 apiKey 로 글 작성 → 작성자 = 방금 가입한 "무명"
         mvc.perform(
                         post("/api/v1/posts")
-                                .param("apiKey", apiKey)
+                                .header("Authorization", "Bearer " + apiKey) // 23강: 헤더로 보낸다
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         { "title": "가입 후 첫 글", "content": "내용" }

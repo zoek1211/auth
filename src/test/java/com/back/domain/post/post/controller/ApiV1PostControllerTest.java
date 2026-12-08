@@ -13,6 +13,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -46,7 +47,7 @@ public class ApiV1PostControllerTest {
         ResultActions resultActions = mvc
                 .perform(
                         post("/api/v1/posts")
-                                .param("apiKey", apiKeyOf("user1"))
+                                .header("Authorization", "Bearer " + apiKeyOf("user1"))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -82,7 +83,7 @@ public class ApiV1PostControllerTest {
         ResultActions resultActions = mvc
                 .perform(
                         post("/api/v1/posts")
-                                .param("apiKey", apiKeyOf("user1"))
+                                .header("Authorization", "Bearer " + apiKeyOf("user1"))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -110,7 +111,7 @@ public class ApiV1PostControllerTest {
         ResultActions resultActions = mvc
                 .perform(
                         post("/api/v1/posts")
-                                .param("apiKey", apiKeyOf("user1"))
+                                .header("Authorization", "Bearer " + apiKeyOf("user1"))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -145,7 +146,7 @@ public class ApiV1PostControllerTest {
         ResultActions resultActions = mvc
                 .perform(
                         post("/api/v1/posts")
-                                .param("apiKey", apiKeyOf("user1"))
+                                .header("Authorization", "Bearer " + apiKeyOf("user1"))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(wrongJsonBody)
                 )
@@ -159,7 +160,7 @@ public class ApiV1PostControllerTest {
                 .andExpect(jsonPath("$.msg").value("요청 본문이 올바르지 않습니다.".stripIndent().trim()));
     }
 
-    // ===== 글 작성 시 apiKey 인증 (15강) =====
+    // ===== 글 작성 시 apiKey 인증 (15강) → Authorization: Bearer 헤더 (23강) =====
 
     @Test
     @DisplayName("글 작성, apiKey 의 주인이 작성자가 된다")
@@ -167,7 +168,7 @@ public class ApiV1PostControllerTest {
         ResultActions resultActions = mvc
                 .perform(
                         post("/api/v1/posts")
-                                .param("apiKey", apiKeyOf("user2"))
+                                .header("Authorization", "Bearer " + apiKeyOf("user2"))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -184,7 +185,7 @@ public class ApiV1PostControllerTest {
     }
 
     @Test
-    @DisplayName("글 작성, without apiKey → 400-1")
+    @DisplayName("글 작성, Authorization 헤더 없음 → 400 (아직 RsData 아님, 25강에서 처리)")
     void t11() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
@@ -199,21 +200,23 @@ public class ApiV1PostControllerTest {
                 )
                 .andDo(print());
 
-        // 파라미터 검증 실패도 body 검증 실패와 같은 양식(필드-제약조건-메시지)으로 응답
+        // @RequestHeader 는 기본 required = true → 헤더가 없으면 MissingRequestHeaderException.
+        // GlobalExceptionHandler 에 처리기가 없어서 스프링 기본 처리(400, 본문 없음)로 끝난다.
+        // → 남은 문제: 다른 오류와 응답 양식(RsData)이 다르다. (25강에서 처리기 추가)
         resultActions
                 .andExpect(handler().methodName("write"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.resultCode").value("400-1"))
-                .andExpect(jsonPath("$.msg").value("apiKey-NotBlank-must not be blank"));
+                .andExpect(result -> assertThat(result.getResolvedException())
+                        .isInstanceOf(MissingRequestHeaderException.class));
     }
 
     @Test
-    @DisplayName("글 작성, 형식이 맞지 않는 apiKey(너무 짧음) → 400-1")
+    @DisplayName("글 작성, 형식이 맞지 않는 Authorization(너무 짧음) → 400-1")
     void t12() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
                         post("/api/v1/posts")
-                                .param("apiKey", "short-key")
+                                .header("Authorization", "Bearer short-key")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -225,10 +228,11 @@ public class ApiV1PostControllerTest {
                 .andDo(print());
 
         // DB 를 조회하기 전에 @Size(min = 30, max = 50) 에서 걸러진다.
+        // 필드 이름은 컨트롤러 파라미터 이름(authorization)
         resultActions
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.resultCode").value("400-1"))
-                .andExpect(jsonPath("$.msg").value("apiKey-Size-size must be between 30 and 50"));
+                .andExpect(jsonPath("$.msg").value("authorization-Size-size must be between 30 and 50"));
     }
 
     @Test
@@ -242,7 +246,7 @@ public class ApiV1PostControllerTest {
         ResultActions resultActions = mvc
                 .perform(
                         post("/api/v1/posts")
-                                .param("apiKey", unknownApiKey)
+                                .header("Authorization", "Bearer " + unknownApiKey)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -265,13 +269,14 @@ public class ApiV1PostControllerTest {
     }
 
     @Test
-    @DisplayName("글 작성, 더 이상 username/password 로는 인증되지 않는다")
+    @DisplayName("글 작성, 더 이상 쿼리스트링 apiKey 로는 인증되지 않는다 (23강)")
     void t14() throws Exception {
+        long postCountBefore = postService.count();
+
         ResultActions resultActions = mvc
                 .perform(
                         post("/api/v1/posts")
-                                .param("username", "user1")
-                                .param("password", "1234")
+                                .param("apiKey", apiKeyOf("user1")) // 15강 방식: 이제 무시된다.
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -282,10 +287,37 @@ public class ApiV1PostControllerTest {
                 )
                 .andDo(print());
 
-        // username/password 파라미터는 무시되고, apiKey 가 없으므로 400
+        // apiKey 파라미터는 무시되고, Authorization 헤더가 없으므로 400
         resultActions
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.msg").value("apiKey-NotBlank-must not be blank"));
+                .andExpect(result -> assertThat(result.getResolvedException())
+                        .isInstanceOf(MissingRequestHeaderException.class));
+
+        assertThat(postService.count()).isEqualTo(postCountBefore);
+    }
+
+    @Test
+    @DisplayName("글 작성, \"Bearer \" 접두어 없이 apiKey 만 보내도 통과한다 (replace 방식의 한계를 고정)")
+    void t15() throws Exception {
+        ResultActions resultActions = mvc
+                .perform(
+                        post("/api/v1/posts")
+                                .header("Authorization", apiKeyOf("user1")) // "Bearer " 없음
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "title": "제목",
+                                            "content": "내용"
+                                        }
+                                        """)
+                )
+                .andDo(print());
+
+        // authorization.replace("Bearer ", "") 는 접두어가 없으면 아무것도 바꾸지 않고 그대로 apiKey 로 쓴다.
+        // 강의 계약을 따른 현재 동작. 엄격하게 하려면 startsWith("Bearer ") 확인 후 401 을 주면 된다.
+        resultActions
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.authorName").value("유저1"));
     }
 
     @Test

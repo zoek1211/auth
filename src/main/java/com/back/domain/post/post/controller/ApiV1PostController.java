@@ -84,26 +84,33 @@ public class ApiV1PostController {
     @Operation(summary = "작성")
     public RsData<PostDto> write(
             @RequestBody @Valid PostWriteReqBody reqBody,
-            // 요청자의 신분증 역할을 하는 apiKey (15강)
-            // 예) POST /api/v1/posts?apiKey=3f2b8c1e-....
+            // 요청자의 신분증(apiKey)을 HTTP 헤더에서 받는다. (23강)
+            // 예) Authorization: Bearer 3f2b8c1e-....
             //
-            // 인증정보의 변화: username(9강, 사칭 가능) → username+password(10강, 개인정보가 매 요청 전송)
-            //                → apiKey(15강, 개인정보 대신 발급받은 키를 전송)
+            // 인증정보의 변화: username(9강) → username+password(10강) → apiKey 쿼리스트링(15강)
+            //                → Authorization 헤더(23강)
             //
-            // - 애너테이션 없는 단순 타입 파라미터는 @RequestParam(required = false) 처럼 동작 → 없으면 null
-            // - 그래서 @NotBlank 로 직접 검증한다. 이 검증은 클래스의 @Validated 덕분에 동작하고,
-            //   실패하면 ConstraintViolationException → GlobalExceptionHandler 에서 400 으로 응답
-            // - UUID 는 36자. 형식이 말도 안 되는 값은 DB 조회 전에 @Size 로 걸러낸다.
-            @NotBlank @Size(min = 30, max = 50) String apiKey
+            // 왜 쿼리스트링이 아니라 헤더인가?
+            // - URL 은 서버 접근 로그, 브라우저 기록, 프록시 로그에 그대로 남는다. 헤더는 보통 남지 않는다.
+            // - 인증정보는 Authorization 헤더에 담는 것이 HTTP 표준 관례. 클라이언트 도구(Postman 의 Authorization 탭 등)도 이걸 전제로 한다.
+            //
+            // @RequestHeader("Authorization") : 헤더 이름을 직접 지정 (헤더 이름은 대소문자 구분 없음)
+            // - required 기본값 true → 헤더가 없으면 MissingRequestHeaderException
+            //   → 아직 GlobalExceptionHandler 가 처리하지 않아 스프링 기본 400 응답(RsData 아님). 25강에서 처리한다.
+            // - @NotBlank/@Size 는 15강과 같은 역할. "Bearer " 7자 + UUID 36자 = 43자 → 30~50 범위 안
+            //   검증 실패 시 필드 이름은 파라미터 이름(authorization) → "authorization-Size-..."
+            @NotBlank @Size(min = 30, max = 50) @RequestHeader("Authorization") String authorization
     ) {
+        // "Bearer <apiKey>" 에서 앞의 "Bearer " 를 떼어낸다.
+        // Bearer = "소지자". 이 토큰을 가진 사람이 누구든 그 권한을 쓸 수 있다는 뜻 (현금처럼).
+        //
+        // 주의: replace 는 접두어가 없어도 실패하지 않는다. ("Bearer " 없이 apiKey 만 보내도 통과)
+        // 강의 계약을 따르기 위해 그대로 두고, README "자주 헷갈리는 점"에 한계를 적어 둔다.
+        String apiKey = authorization.replace("Bearer ", "");
+
+        // 여기부터는 15강과 같다: apiKey 의 주인 = 요청자
         // 스프링부트(서버)는 기억력이 없다(13강). 이 요청이 누구 것인지는 요청 안의 정보로만 알 수 있다.
-        //
-        // 인증 실패는 ServiceException 으로 던진다. (11강)
-        // → GlobalExceptionHandler 가 RsData 양식 + HTTP 401 로 응답
-        // 401 Unauthorized = "당신이 누구인지 확인하지 못했다" (인증 실패)
-        //
-        // apiKey 는 회원마다 다르고(unique) 추측할 수 없으므로, 이 키를 가진 사람 = 그 회원 으로 본다.
-        // password 비교 단계가 따로 필요 없다.
+        // 인증 실패는 ServiceException → GlobalExceptionHandler 가 RsData 양식 + HTTP 401 로 응답 (11강)
         Member actor = memberService.findByApiKey(apiKey)
                 .orElseThrow(() -> new ServiceException("401-1", "존재하지 않는 apiKey 입니다."));
 
