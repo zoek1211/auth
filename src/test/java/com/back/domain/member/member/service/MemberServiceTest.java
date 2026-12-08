@@ -1,6 +1,7 @@
 package com.back.domain.member.member.service;
 
 import com.back.domain.member.member.entity.Member;
+import com.back.global.exception.ServiceException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -9,6 +10,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 강의에는 없는 테스트.
@@ -69,5 +71,18 @@ public class MemberServiceTest {
         Member found = memberService.findByApiKey(user1.getApiKey()).get();
 
         assertThat(found).isEqualTo(user1); // BaseEntity.equals: id 가 같으면 같은 회원
+    }
+
+    @Test
+    @DisplayName("이미 있는 username 으로 join 하면 ServiceException(409-1), 회원은 늘지 않는다 (19강)")
+    void t7() {
+        long before = memberService.count();
+
+        // 컨트롤러를 거치지 않고 서비스를 직접 호출해도 규칙이 지켜지는지 = 규칙이 서비스에 있는지
+        assertThatThrownBy(() -> memberService.join("user1", "1234", "가짜유저1"))
+                .isInstanceOf(ServiceException.class)
+                .hasMessage("409-1 : 이미 존재하는 아이디입니다."); // ServiceException 은 "resultCode : msg" 를 메시지로 쓴다
+
+        assertThat(memberService.count()).isEqualTo(before);
     }
 }

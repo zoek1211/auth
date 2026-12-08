@@ -2,6 +2,7 @@ package com.back.domain.member.member.service;
 
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.repository.MemberRepository;
+import com.back.global.exception.ServiceException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -21,11 +22,21 @@ public class MemberService {
     }
 
     /**
-     * 회원 생성.
-     * 이름은 "가입(join)"이지만 아직 회원가입 API 는 없다. (18강 이후)
-     * 지금은 샘플 데이터 생성에만 쓴다.
+     * 회원 가입. (18강 API, 샘플 데이터 생성 모두 이 메서드를 거친다)
+     *
+     * <p><b>중복 체크가 여기 있는 이유</b> (19강):
+     * "같은 아이디로는 가입할 수 없다"는 가입의 <b>비즈니스 규칙</b>이다.
+     * 컨트롤러에 두면 API 로 가입할 때만 지켜지고, 다른 경로(초기 데이터, 관리자 기능 등)는 규칙을 건너뛴다.
+     * 서비스에 두면 누가 호출하든 항상 지켜진다.
+     *
+     * @throws ServiceException 409-1 이미 존재하는 username
      */
     public Member join(String username, String password, String nickname) {
+        findByUsername(username)
+                .ifPresent(_ -> { // Java 22+ 이름 없는 변수 `_` : 값은 안 쓰고 "있다"는 사실만 필요
+                    throw new ServiceException("409-1", "이미 존재하는 아이디입니다.");
+                });
+
         Member member = new Member(username, password, nickname);
 
         return memberRepository.save(member);

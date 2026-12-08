@@ -31,6 +31,7 @@
 - [008 · apiKey 인증](#008--apikey-인증)
 - [009 · 정리: 강의 코드와 다른 점](#009--정리-강의-코드와-다른-점)
 - [012 · 회원가입 API](#012--회원가입-api)
+- [013 · 중복 체크를 서비스로 (리팩토링)](#013--중복-체크를-서비스로-리팩토링)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -294,6 +295,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`010`](https://github.com/zoek1211/auth/tree/010) | README 코드 설명 · 스니펫 · 스크린샷 | - | - | - |
 | [`011`](https://github.com/zoek1211/auth/tree/011) | 작업지침(CLAUDE.md), V2 스펙(18~24강), 구현 계획 | - | - | - |
 | [`012`](https://github.com/zoek1211/auth/tree/012) | 회원가입 API + MemberDto | 18강 | [`018`](https://github.com/jhs512/p-14181-2/tree/018), [`018-2`](https://github.com/jhs512/p-14181-2/tree/018-2) | [#8](https://github.com/zoek1211/auth/issues/8) |
+| [`013`](https://github.com/zoek1211/auth/tree/013) | username 중복 체크를 서비스로 이동 (리팩토링) | 19강 | [`019`](https://github.com/jhs512/p-14181-2/tree/019) | [#9](https://github.com/zoek1211/auth/issues/9) |
 
 ---
 
@@ -868,6 +870,49 @@ public record MemberDto(int id, LocalDateTime createDate, LocalDateTime modifyDa
 > 다른 경로(초기 데이터, 관리자 기능 등)로 가입하면 이 규칙을 건너뜁니다.
 
 **확인**: `./gradlew test` — 28개 통과
+
+## 013 · 중복 체크를 서비스로 (리팩토링)
+
+> 변경분: [`012...013`](https://github.com/zoek1211/auth/compare/012...013) · 강의 19강
+
+**동작은 그대로, 규칙의 위치만** 옮깁니다. API 응답(409-1)은 012 와 같습니다.
+
+**바꾼 점**
+- [`MemberService.join`](https://github.com/zoek1211/auth/blob/013/src/main/java/com/back/domain/member/member/service/MemberService.java) — 중복이면 `ServiceException("409-1", ...)`
+- [`ApiV1MemberController.join`](https://github.com/zoek1211/auth/blob/013/src/main/java/com/back/domain/member/member/controller/ApiV1MemberController.java) — 중복 체크 제거, 서비스 호출만
+- [`MemberServiceTest.t7`](https://github.com/zoek1211/auth/blob/013/src/test/java/com/back/domain/member/member/service/MemberServiceTest.java) (강의에 없음) — 컨트롤러 없이 서비스만 호출해도 409-1
+
+**핵심 코드**
+
+```java
+// MemberService.join (013)
+public Member join(String username, String password, String nickname) {
+    // "같은 아이디로는 가입할 수 없다" = 가입의 비즈니스 규칙 → 서비스에 둔다.
+    findByUsername(username)
+            .ifPresent(_ -> {
+                throw new ServiceException("409-1", "이미 존재하는 아이디입니다.");
+            });
+
+    Member member = new Member(username, password, nickname);
+
+    return memberRepository.save(member);
+}
+```
+
+```java
+// ApiV1MemberController.join (013) — 컨트롤러는 요청을 받고 응답을 만드는 일만
+Member member = memberService.join(reqBody.username(), reqBody.password(), reqBody.nickname());
+```
+
+**코드 읽기**
+- **컨트롤러 vs 서비스**: 컨트롤러는 HTTP(요청 파싱, 검증, 응답 모양)를, 서비스는 **규칙**을 책임집니다.
+  규칙이 컨트롤러에 있으면 [`BaseInitData`](src/main/java/com/back/global/initData/BaseInitData.java) 처럼 서비스를 직접 부르는 곳은 규칙을 건너뜁니다.
+- **서비스가 HTTP 를 몰라도 되나?** `ServiceException` 은 resultCode/msg 만 들고 있고, 이를 HTTP 응답으로 바꾸는 건
+  `GlobalExceptionHandler` 입니다. 서비스는 "실패했다, 이유는 이것"만 알립니다.
+- **리팩토링 검증**: 012 의 컨트롤러 테스트(409)가 **수정 없이** 통과 → 동작이 바뀌지 않았다는 증거.
+  서비스 단위 테스트는 "규칙이 서비스에 있다"는 것을 고정합니다.
+
+**확인**: `./gradlew test` — 29개 통과 (012 테스트 무수정 통과 + 서비스 테스트 1개)
 
 ---
 

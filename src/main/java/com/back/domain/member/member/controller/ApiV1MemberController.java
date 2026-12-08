@@ -3,7 +3,6 @@ package com.back.domain.member.member.controller;
 import com.back.domain.member.member.dto.MemberDto;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
-import com.back.global.exception.ServiceException;
 import com.back.global.rsData.RsData;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -53,18 +52,8 @@ public class ApiV1MemberController {
     public RsData<MemberDto> join(
             @RequestBody @Valid MemberJoinReqBody reqBody
     ) {
-        // 같은 username 이 이미 있으면 가입시키지 않는다.
-        // 409 Conflict = "요청 자체는 올바르지만 현재 서버 상태(이미 있는 데이터)와 충돌한다"
-        //
-        // Member.username 에 unique 제약(14강)이 있어서 DB 도 막아주지만,
-        // 그때는 DataIntegrityViolationException(500)이 나므로 미리 확인해서 친절한 응답을 준다.
-        //
-        // TODO(19강): 이 규칙은 "가입"이라는 비즈니스 규칙이라 서비스에 있어야 한다. 다음 커밋에서 옮긴다.
-        memberService.findByUsername(reqBody.username())
-                .ifPresent(_ -> { // Java 22+ 이름 없는 변수 `_` : 값은 안 쓰고 "있다"는 사실만 필요
-                    throw new ServiceException("409-1", "이미 존재하는 아이디입니다.");
-                });
-
+        // username 중복 체크는 MemberService.join 안에서 한다. (19강)
+        // 중복이면 ServiceException("409-1") 이 여기까지 전파 → GlobalExceptionHandler 가 409 로 응답
         Member member = memberService.join(
                 reqBody.username(),
                 reqBody.password(),
