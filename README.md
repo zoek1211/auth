@@ -50,6 +50,7 @@
 - [022 · 글 삭제: 인증 + 인가](#022--글-삭제-인증--인가)
 - [023 · 댓글 작성: 작성자 = 요청자](#023--댓글-작성-작성자--요청자)
 - [024 · 댓글 수정·삭제: 인증 + 인가](#024--댓글-수정삭제-인증--인가)
+- [025 · Rq: @RequestScope 빈과 프록시](#025--rq-requestscope-빈과-프록시)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -329,6 +330,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`022`](https://github.com/zoek1211/auth/tree/022) | 글 삭제: 인증 + 인가(403-1) | 28강 | [`028`](https://github.com/jhs512/p-14181-2/tree/028) | [#16](https://github.com/zoek1211/auth/issues/16) |
 | [`023`](https://github.com/zoek1211/auth/tree/023) | 댓글 작성: 인증, 작성자 = 요청자 (user1 고정 제거) | 29강 | [`029`](https://github.com/jhs512/p-14181-2/tree/029) | [#17](https://github.com/zoek1211/auth/issues/17) |
 | [`024`](https://github.com/zoek1211/auth/tree/024) | 댓글 수정·삭제: 인증 + 인가(댓글 작성자 본인만, 403-1) | 30강 | [`030`](https://github.com/jhs512/p-14181-2/tree/030) | [#18](https://github.com/zoek1211/auth/issues/18) |
+| [`025`](https://github.com/zoek1211/auth/tree/025) | Rq @RequestScope 빈 + 프록시 동작 테스트(RqTest) | 31~32강 | [`031`](https://github.com/jhs512/p-14181-2/tree/031), [`032`](https://github.com/jhs512/p-14181-2/tree/032) | [#19](https://github.com/zoek1211/auth/issues/19) |
 
 ---
 
@@ -1608,6 +1610,98 @@ public RsData<Void> delete(
 **확인**
 - `./gradlew test` — 42개 통과
 - 실제 서버 + curl, Postman CLI 두 번 연속 실행 (requests 15 · assertions 16 · failed 0)
+
+## 025 · Rq: @RequestScope 빈과 프록시
+
+> 변경분: [`024...025`](https://github.com/zoek1211/auth/compare/024...025) · 강의 31~32강
+
+024 의 남은 문제(인증 코드 6곳 복붙)를 해결할 **그릇**을 먼저 만듭니다.
+`Rq`(Request) = 컨트롤러들이 공통으로 쓰는 "현재 요청" 관련 기능을 모아둘 빈. 이 커밋에서는 빈과 스코프만 준비하고, 코드는 026 에서 옮깁니다.
+
+**빈 스코프 비교** (31강)
+
+| 스코프 | 인스턴스 | 수명 | 예 |
+|---|---|---|---|
+| Singleton (기본) | 앱 전체에 1개 | 앱 시작 ~ 종료 | 컨트롤러, 서비스, 리포지터리 |
+| Application | ServletContext 당 1개 | 〃 | |
+| Session | HTTP 세션마다 | 세션 동안 | |
+| **Request** | **HTTP 요청마다** | **요청 시작 ~ 응답** | **`Rq`** |
+| Prototype | 빈을 꺼낼 때마다 | 가장 짧음 | |
+
+**바꾼 점**
+- [`Rq`](https://github.com/zoek1211/auth/blob/025/src/main/java/com/back/global/rq/Rq.java) — `@Component @RequestScope` (아직 메서드 없음, Javadoc 에 스코프·프록시 설명)
+- [`RqTest`](https://github.com/zoek1211/auth/blob/025/src/test/java/com/back/global/rq/RqTest.java) (신규, 강의는 println 으로 확인)
+  - t1 주입된 `rq` 는 CGLIB **프록시** / t2 같은 요청 → 같은 실제 객체 / t3 다른 요청 → 다른 객체 / t4 요청 밖 → `ScopeNotActiveException`
+
+**핵심 코드**
+
+```java
+// Rq (025)
+@Component
+@RequestScope   // = @Scope(value = "request", proxyMode = ScopedProxyMode.TARGET_CLASS)
+public class Rq {
+}
+```
+
+```java
+// RqTest (025) — 프록시가 "지금 요청"의 실제 Rq 로 연결해 주는지 확인
+@Autowired
+private Rq rq;  // 싱글톤(테스트/컨트롤러)이 받는 건 프록시
+
+private Object currentTarget() {
+    return ((ScopedObject) rq).getTargetObject();   // 프록시 → 현재 요청의 실제 Rq
+}
+
+@Test
+void t2() {   // 같은 요청 안에서는 같은 객체
+    startRequest();
+    assertThat(currentTarget()).isSameAs(currentTarget());
+}
+
+@Test
+void t3() {   // 요청이 다르면 다른 객체
+    startRequest(); Object inRequest1 = currentTarget();
+    startRequest(); Object inRequest2 = currentTarget();
+    assertThat(inRequest1).isNotSameAs(inRequest2);
+}
+```
+
+**프록시가 실제 Rq 로 연결하는 흐름** (32강)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctl as ApiV1PostController (싱글톤)
+    participant P as Rq 프록시 (주입된 것)
+    participant R1 as Rq #1 (요청 1 전용)
+    participant R2 as Rq #2 (요청 2 전용)
+    C->>Ctl: 요청 1
+    Ctl->>P: rq.getActor()
+    P->>R1: 요청 1 의 Rq 가 없으니 생성 후 호출
+    Ctl->>P: rq.xxx() (같은 요청에서 또)
+    P->>R1: 이미 있는 Rq #1 호출 (새로 안 만듦)
+    Ctl-->>C: 응답 1 → Rq #1 소멸
+    C->>Ctl: 요청 2 (F5 다시 누름)
+    Ctl->>P: rq.getActor()
+    P->>R2: 요청 2 의 Rq 생성 후 호출
+    Ctl-->>C: 응답 2 → Rq #2 소멸
+```
+
+**실행 확인**
+
+![RqTest 4개 통과: 프록시, 같은 요청 같은 객체, 다른 요청 다른 객체, 요청 밖 예외](docs/images/rqtest.png)
+
+**코드 읽기**
+- **왜 프록시가 필요한가?** 컨트롤러(싱글톤)는 앱 시작 때 1번 만들어지고, 그때 생성자 주입이 끝납니다. 그 시점엔 요청이 없어 진짜 Rq 를 만들 수 없죠.
+  그래서 스프링은 **Rq 를 상속한 가짜(CGLIB 프록시)** 를 넣어두고, 메서드가 호출될 때마다 "지금 요청"의 실제 Rq 를 찾아 넘깁니다.
+- **실제 Rq 는 어디에 저장되나?** 현재 요청(`HttpServletRequest`)의 attribute 에. 그래서 요청이 끝나면 같이 사라집니다.
+  "현재 요청"은 스프링 MVC 가 요청 처리 중에 `RequestContextHolder`(스레드별 저장소)에 넣어 둡니다.
+- **테스트의 함정 (t4)**: `@SpringBootTest` 는 테스트 메서드마다 가짜 요청을 미리 넣어 줍니다(`ServletTestExecutionListener`).
+  "요청 밖"을 만들려면 `RequestContextHolder.resetRequestAttributes()` 로 직접 지워야 합니다.
+- **요청 밖에서 쓰면 예외** → 앱 시작 시 초기 데이터(`BaseInitData`)나 스케줄러에서는 `Rq` 를 쓸 수 없습니다. `Rq` 는 컨트롤러 전용.
+
+**확인**
+- `./gradlew test` — 46개 통과 (RqTest 4개 추가)
 
 ---
 
