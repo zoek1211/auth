@@ -32,6 +32,7 @@
 - [009 · 정리: 강의 코드와 다른 점](#009--정리-강의-코드와-다른-점)
 - [012 · 회원가입 API](#012--회원가입-api)
 - [013 · 중복 체크를 서비스로 (리팩토링)](#013--중복-체크를-서비스로-리팩토링)
+- [014 · 로그인 API — apiKey 발급](#014--로그인-api--apikey-발급)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -296,6 +297,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`011`](https://github.com/zoek1211/auth/tree/011) | 작업지침(CLAUDE.md), V2 스펙(18~24강), 구현 계획 | - | - | - |
 | [`012`](https://github.com/zoek1211/auth/tree/012) | 회원가입 API + MemberDto | 18강 | [`018`](https://github.com/jhs512/p-14181-2/tree/018), [`018-2`](https://github.com/jhs512/p-14181-2/tree/018-2) | [#8](https://github.com/zoek1211/auth/issues/8) |
 | [`013`](https://github.com/zoek1211/auth/tree/013) | username 중복 체크를 서비스로 이동 (리팩토링) | 19강 | [`019`](https://github.com/jhs512/p-14181-2/tree/019) | [#9](https://github.com/zoek1211/auth/issues/9) |
+| [`014`](https://github.com/zoek1211/auth/tree/014) | 로그인 API, 성공 시 apiKey 반환 | 20강 | [`020`](https://github.com/jhs512/p-14181-2/tree/020), [`020-2`](https://github.com/jhs512/p-14181-2/tree/020-2) | [#10](https://github.com/zoek1211/auth/issues/10) |
 
 ---
 
@@ -913,6 +915,91 @@ Member member = memberService.join(reqBody.username(), reqBody.password(), reqBo
   서비스 단위 테스트는 "규칙이 서비스에 있다"는 것을 고정합니다.
 
 **확인**: `./gradlew test` — 29개 통과 (012 테스트 무수정 통과 + 서비스 테스트 1개)
+
+## 014 · 로그인 API — apiKey 발급
+
+> 변경분: [`013...014`](https://github.com/zoek1211/auth/compare/013...014) · 강의 20강
+
+4강에서 정의한 **로그인 = 신분증을 발급받는 행위**를 드디어 구현합니다.
+username/password 가 맞으면 신분증(apiKey)을 돌려줍니다. 이제 apiKey 를 DB 에서 직접 꺼낼 필요가 없습니다.
+
+```http
+POST /api/v1/members/login
+Content-Type: application/json
+
+{ "username": "user1", "password": "1234" }
+```
+
+```json
+{
+  "resultCode": "200-1",
+  "msg": "유저1님 환영합니다.",
+  "data": {
+    "item": { "id": 3, "createDate": "...", "modifyDate": "...", "name": "유저1" },
+    "apiKey": "c3819370-c0ec-4381-ab85-23a71670cb82"
+  }
+}
+```
+
+| 상황 | HTTP | resultCode | msg |
+|---|---|---|---|
+| 성공 | 200 | `200-1` | `유저1님 환영합니다.` |
+| 없는 username | 401 | `401-1` | `존재하지 않는 아이디입니다.` |
+| 비밀번호 불일치 | 401 | `401-2` | `비밀번호가 일치하지 않습니다.` |
+
+**바꾼 점**
+- [`ApiV1MemberController.login`](https://github.com/zoek1211/auth/blob/014/src/main/java/com/back/domain/member/member/controller/ApiV1MemberController.java) — `MemberLoginReqBody`, `MemberLoginResBody(item, apiKey)`
+- [`ApiV1MemberControllerTest`](https://github.com/zoek1211/auth/blob/014/src/test/java/com/back/domain/member/member/controller/ApiV1MemberControllerTest.java) — 성공 / 401-1 / 401-2 / **가입 → 로그인 → 받은 apiKey 로 글 작성** 전체 흐름
+
+**핵심 코드**
+
+```java
+// 로그인 응답 data: 누구인지(item) + 신분증(apiKey)을 나눠서 준다.
+public record MemberLoginResBody(
+        MemberDto item,
+        String apiKey
+) {
+}
+
+@PostMapping("/login")
+@Transactional(readOnly = true) // 조회만 한다. apiKey 는 가입 때 이미 발급됨
+public RsData<MemberLoginResBody> login(@RequestBody @Valid MemberLoginReqBody reqBody) {
+    Member member = memberService.findByUsername(reqBody.username())
+            .orElseThrow(() -> new ServiceException("401-1", "존재하지 않는 아이디입니다."));
+
+    if (!member.getPassword().equals(reqBody.password()))
+        throw new ServiceException("401-2", "비밀번호가 일치하지 않습니다.");
+
+    return new RsData<>(
+            "200-1", // 새로 만든 데이터가 없으니 201 이 아니라 200
+            "%s님 환영합니다.".formatted(member.getName()),
+            new MemberLoginResBody(new MemberDto(member), member.getApiKey())
+    );
+}
+```
+
+```java
+// 테스트: 클라이언트가 하는 일을 그대로 — 로그인 응답에서 apiKey 를 꺼내 다음 요청에 쓴다.
+String loginResBody = mvc.perform(post("/api/v1/members/login")...)
+        .andReturn().getResponse().getContentAsString();
+
+String apiKey = JsonPath.read(loginResBody, "$.data.apiKey");
+
+mvc.perform(post("/api/v1/posts").param("apiKey", apiKey)...)
+        .andExpect(jsonPath("$.data.authorName").value("무명")); // 방금 가입한 회원이 작성자
+```
+
+**코드 읽기**
+- **006~007 단계와 비교**: 그때는 **글을 쓸 때마다** username/password 를 보냈습니다. 이제는 **로그인할 때 한 번만** 보내고,
+  이후엔 apiKey 만 보냅니다. 비밀번호 비교 코드는 같지만 위치가 "모든 요청"에서 "로그인 한 곳"으로 줄었습니다.
+- **apiKey 를 MemberDto 에 넣지 않은 이유**: MemberDto 는 글 작성자 표시 등 **남에게 보여주는** 곳에도 쓰입니다.
+  거기에 apiKey 가 있으면 남의 신분증이 새어 나갑니다. 신분증은 **본인 로그인 응답에만** 따로 담습니다.
+- **로그인 실패 응답에 data 가 없음**: 테스트에서 `$.data` 가 없음을 확인 — 실패 시 절대 apiKey 를 주지 않습니다.
+- **`@Transactional(readOnly = true)`**: 조회 전용이라는 의도 표시 + JPA 변경 감지(dirty checking) 생략으로 약간의 성능 이득.
+
+> **남은 문제 (21강)**: 로그인 응답의 apiKey 를 Postman 의 **모든 요청에 손으로 복사**해 넣어야 합니다.
+
+**확인**: `./gradlew test` — 33개 통과
 
 ---
 

@@ -3,6 +3,7 @@ package com.back.domain.member.member.controller;
 import com.back.domain.member.member.dto.MemberDto;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
+import com.back.global.exception.ServiceException;
 import com.back.global.rsData.RsData;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -64,6 +65,60 @@ public class ApiV1MemberController {
                 "201-1",
                 "%s님 환영합니다. 회원가입이 완료되었습니다.".formatted(member.getName()),
                 new MemberDto(member) // 가입 응답에도 apiKey 는 주지 않는다. (받으려면 로그인 → 20강)
+        );
+    }
+
+
+    // 로그인 요청 바디. 사람이 기억할 수 있는 두 값.
+    public record MemberLoginReqBody(
+            @NotBlank
+            @Size(min = 2, max = 30)
+            String username,
+            @NotBlank
+            @Size(min = 2, max = 30)
+            String password
+    ) {
+    }
+
+    /**
+     * 로그인 응답 data. (20강)
+     *
+     * <p>{@code item} = 누가 로그인했는지(MemberDto, 공개해도 되는 정보),
+     * {@code apiKey} = 이후 요청에 쓸 신분증. 신분증은 MemberDto 에 섞지 않고 <b>로그인 응답에서만</b> 따로 준다.
+     */
+    public record MemberLoginResBody(
+            MemberDto item,
+            String apiKey
+    ) {
+    }
+
+    /**
+     * 로그인 = 신분증(apiKey) 발급. (4강의 정의, 20강에서 구현)
+     *
+     * <p>17강의 남은 문제 해결: 사용자는 username/password 만 기억하면 되고,
+     * 클라이언트는 이 응답의 apiKey 를 저장해 두었다가 이후 요청(글 작성 등)에 실어 보낸다.
+     * username/password 는 로그인할 때 <b>한 번만</b> 네트워크를 탄다. (13강의 문제도 완화)
+     */
+    @PostMapping("/login")
+    @Transactional(readOnly = true) // 조회만 한다. (apiKey 는 가입 때 이미 발급되어 있음)
+    @Operation(summary = "로그인")
+    public RsData<MemberLoginResBody> login(
+            @RequestBody @Valid MemberLoginReqBody reqBody
+    ) {
+        // 인증 실패는 7단계(11강)에서 만든 방식 그대로: ServiceException → 401
+        Member member = memberService.findByUsername(reqBody.username())
+                .orElseThrow(() -> new ServiceException("401-1", "존재하지 않는 아이디입니다."));
+
+        if (!member.getPassword().equals(reqBody.password())) // 평문 비교 (암호화는 후속 강의)
+            throw new ServiceException("401-2", "비밀번호가 일치하지 않습니다.");
+
+        return new RsData<>(
+                "200-1", // 새로 만든 데이터가 없으므로 201 이 아니라 200
+                "%s님 환영합니다.".formatted(member.getName()),
+                new MemberLoginResBody(
+                        new MemberDto(member),
+                        member.getApiKey()
+                )
         );
     }
 }
