@@ -5,9 +5,20 @@
 비교 기준은 강사 저장소 [jhs512/p-14181-2](https://github.com/jhs512/p-14181-2) 입니다.
 
 인증 수단이 **username → username+password → apiKey** 로 진화하는 과정을 커밋 하나하나로 남겼습니다.
+각 단계마다 **핵심 코드 · 코드 읽기 · 남은 문제**를 정리해서, README 만 따라 읽어도 흐름이 잡히도록 했습니다.
 
 ## 목차
 
+- [한눈에 보기](#한눈에-보기)
+  - [인증 수단의 진화](#인증-수단의-진화)
+  - [글 작성 요청 한 번의 흐름](#글-작성-요청-한-번의-흐름)
+  - [응답 양식: RsData 와 resultCode](#응답-양식-rsdata-와-resultcode)
+- [직접 실행해 보기](#직접-실행해-보기)
+  - [1. 실행](#1-실행)
+  - [2. 회원의 apiKey 확인 (H2 콘솔)](#2-회원의-apikey-확인-h2-콘솔)
+  - [3. Swagger UI 로 글 작성](#3-swagger-ui-로-글-작성)
+  - [4. Postman 으로 글 작성](#4-postman-으로-글-작성)
+  - [5. curl 로 실패 케이스 확인](#5-curl-로-실패-케이스-확인)
 - [단계별 태그로 이동하기](#단계별-태그로-이동하기)
 - [단계 요약표](#단계-요약표)
 - [001 · 스펙과 구현 계획](#001--스펙과-구현-계획)
@@ -19,6 +30,229 @@
 - [007 · ServiceException 으로 오류 응답 통일](#007--serviceexception-으로-오류-응답-통일)
 - [008 · apiKey 인증](#008--apikey-인증)
 - [009 · 정리: 강의 코드와 다른 점](#009--정리-강의-코드와-다른-점)
+- [자주 헷갈리는 점](#자주-헷갈리는-점)
+
+---
+
+## 한눈에 보기
+
+### 인증 수단의 진화
+
+서버(스프링부트)는 **기억력이 없습니다.** 요청 하나만 보고는 누가 보냈는지 모르기 때문에,
+요청 안에 "나는 누구다"라는 **신분 정보**를 실어 보내야 합니다. 그 신분 정보가 단계마다 이렇게 바뀝니다.
+
+| 단계 | 요청 | 서버가 하는 일 | 남은 문제 |
+|---|---|---|---|
+| [004](#004--글댓글-작성자와-dto) | `POST /api/v1/posts` | 작성자를 **user1 로 고정** | 누가 보내도 user1 |
+| [005](#005--username-으로-요청자-식별) | `?username=user1` | username 으로 회원 조회 | **사칭 가능** (남의 username 만 알면 됨) |
+| [006](#006--password-로-사칭-방지) | `?username=user1&password=1234` | 비밀번호까지 비교 | 오류 양식 제각각 (404 / 500) |
+| [007](#007--serviceexception-으로-오류-응답-통일) | (같음) | 실패를 `ServiceException` → **401** 로 통일 | 개인정보가 매 요청마다 네트워크를 탐 |
+| [008](#008--apikey-인증) | `?apiKey=3f2b8c1e-...` | apiKey 로 회원 조회 | apiKey 를 사람이 외우기 어려움 → 로그인(18강~) |
+
+### 글 작성 요청 한 번의 흐름
+
+최종 단계(008)에서 `POST /api/v1/posts?apiKey=...` 가 처리되는 과정입니다.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as 클라이언트<br/>(Postman/Swagger)
+    participant V as 검증<br/>(@Valid / @Validated)
+    participant Ctrl as ApiV1PostController.write
+    participant MS as MemberService
+    participant PS as PostService
+    participant A as ResponseAspect
+    participant H as GlobalExceptionHandler
+
+    C->>V: POST /api/v1/posts?apiKey=...<br/>{"title","content"}
+    alt body 검증 실패 (title 누락 등)
+        V-->>H: MethodArgumentNotValidException
+        H-->>C: 400 · 400-1 "title-NotBlank-..."
+    else apiKey 누락/길이 오류
+        V-->>H: ConstraintViolationException
+        H-->>C: 400 · 400-1 "apiKey-NotBlank-..."
+    end
+    V->>Ctrl: 검증 통과
+    Ctrl->>MS: findByApiKey(apiKey)
+    alt 없는 apiKey
+        Ctrl-->>H: throw ServiceException("401-1", ...)
+        H-->>C: 401 · 401-1 "존재하지 않는 apiKey 입니다."
+    end
+    MS-->>Ctrl: Member(actor)
+    Ctrl->>PS: write(actor, title, content)
+    PS-->>Ctrl: Post
+    Ctrl->>A: return RsData("201-1", ..., PostDto)
+    A-->>C: 201 · 201-1 "N번 글이 작성되었습니다."
+```
+
+포인트는 **성공과 실패가 서로 다른 길로 상태코드를 정한다**는 것입니다.
+
+- **성공**: 컨트롤러가 `RsData` 를 *반환* → [`ResponseAspect`](src/main/java/com/back/global/aspect/ResponseAspect.java) 가 resultCode 앞자리로 상태코드를 설정
+- **실패**: 컨트롤러가 예외를 *던짐* → 반환값이 없으니 Aspect 는 동작하지 않음 → [`GlobalExceptionHandler`](src/main/java/com/back/global/globalExceptionHandler/GlobalExceptionHandler.java) 가 직접 설정
+
+### 응답 양식: RsData 와 resultCode
+
+모든 응답은 `{ resultCode, msg, data }` 모양입니다. resultCode 는 `"<HTTP 상태코드>-<세부번호>"` 규칙을 따릅니다.
+
+```java
+// src/main/java/com/back/global/rsData/RsData.java
+public record RsData<T>(
+        String resultCode,
+        @JsonIgnore int statusCode, // 서버 내부용. JSON 에는 resultCode 로 이미 드러나므로 숨긴다.
+        String msg,
+        T data
+) {
+    // data 가 없는 응답(오류 등)용
+    public RsData(String resultCode, String msg) {
+        this(resultCode, msg, null);
+    }
+
+    // "201-1" → "201" → statusCode 201. resultCode 하나만 정하면 HTTP 상태코드까지 결정된다.
+    public RsData(String resultCode, String msg, T data) {
+        this(resultCode, Integer.parseInt(resultCode.split("-", 2)[0]), msg, data);
+    }
+}
+```
+
+```java
+// src/main/java/com/back/global/aspect/ResponseAspect.java (핵심만)
+@Around("execution(public com.back.global.rsData.RsData *(..)) && ...컨트롤러 + 매핑 애너테이션...")
+public Object handleResponse(ProceedingJoinPoint joinPoint) throws Throwable {
+    Object proceed = joinPoint.proceed();       // 컨트롤러 실행. 예외가 나면 여기서 바로 빠져나간다.
+
+    RsData<?> rsData = (RsData<?>) proceed;
+    response.setStatus(rsData.statusCode());    // "201-1" → HTTP 201
+
+    return proceed;
+}
+```
+
+| resultCode | HTTP | 의미 |
+|---|---|---|
+| `201-1` | 201 | 글 작성 성공 |
+| `400-1` | 400 | 요청 형식/검증 오류 (body, 파라미터) |
+| `401-1` | 401 | 인증 실패 — 존재하지 않는 apiKey |
+| `404-1` | 404 | 데이터 없음 (없는 글 번호 등) |
+
+---
+
+## 직접 실행해 보기
+
+### 1. 실행
+
+```bash
+./gradlew bootRun    # dev 프로필, 포트 8080
+```
+
+- Swagger UI: http://localhost:8080/swagger-ui/index.html
+- H2 콘솔: http://localhost:8080/h2-console
+
+처음 실행할 때 [`BaseInitData`](src/main/java/com/back/global/initData/BaseInitData.java) 가 샘플 회원 5명과 글/댓글을 만듭니다.
+
+| id | username | nickname | password |
+|---|---|---|---|
+| 1 | system | 시스템 | 1234 |
+| 2 | admin | 관리자 | 1234 |
+| 3 | user1 | 유저1 | 1234 |
+| 4 | user2 | 유저2 | 1234 |
+| 5 | user3 | 유저3 | 1234 |
+
+### 2. 회원의 apiKey 확인 (H2 콘솔)
+
+apiKey 는 회원이 만들어질 때 `UUID.randomUUID()` 로 **랜덤 발급**됩니다. 아직 로그인 API 가 없으므로(18강~)
+지금은 DB 에서 직접 확인합니다.
+
+**① 접속** — JDBC URL `jdbc:h2:./db_dev`, User Name `sa`, Password 비움 → **Connect**
+
+![H2 콘솔 로그인 화면](docs/images/h2-login.png)
+
+**② 조회**
+
+```sql
+SELECT ID, USERNAME, NICKNAME, API_KEY FROM MEMBER;
+```
+
+![H2 콘솔에서 회원별 apiKey 조회](docs/images/h2-member-apikey.png)
+
+> - dev 프로필은 **파일 DB**(`./db_dev.mv.db`)를 씁니다. 샘플 데이터는 회원이 없을 때만 만들어지므로 재시작해도 apiKey 는 그대로입니다.
+> - `db_dev.mv.db` 를 지우고 다시 실행하면 **새 apiKey** 가 발급됩니다. (스크린샷의 키는 제 로컬 값이라 여러분과 다릅니다)
+> - 프로젝트를 여러 위치(IDE, 다른 폴더)에서 실행하면 `./db_dev` 도 위치마다 따로 생깁니다. 키가 안 맞으면 실행 위치를 확인하세요.
+
+### 3. Swagger UI 로 글 작성
+
+`POST /api/v1/posts` → **Try it out** → `apiKey` 에 user1 의 키, body 에 JSON → **Execute**
+
+![Swagger UI: apiKey 파라미터와 요청 본문 입력](docs/images/swagger-write-request.png)
+
+**성공 (201)** — `authorId: 3`, `authorName: "유저1"`. apiKey 의 주인이 작성자가 됩니다.
+
+![Swagger UI: 201 응답](docs/images/swagger-write-201.png)
+
+**없는 apiKey (401)** — `00000000-0000-0000-0000-000000000000` 처럼 형식은 맞지만 DB 에 없는 키
+
+![Swagger UI: 401 응답](docs/images/swagger-write-401.png)
+
+> Swagger UI 는 `@Size(min = 30, max = 50)` 를 OpenAPI 의 `minLength/maxLength` 로 읽어서
+> **브라우저에서 먼저 막습니다.** 그래서 짧은 키(400)는 Swagger 로는 서버까지 가지 않습니다 → curl/Postman 으로 확인하세요.
+
+### 4. Postman 으로 글 작성
+
+1. 오른쪽 위 **No Environment** → **Environments** → **+** → 이름 `local`
+2. 변수 추가 후 저장, 오른쪽 위에서 `local` 선택
+
+   | Variable | Value |
+   |---|---|
+   | `baseURL` | `http://localhost:8080` |
+   | `user1ApiKey` | H2 콘솔에서 확인한 user1 의 API_KEY |
+   | `user2ApiKey` | user2 의 API_KEY |
+
+3. 요청 만들기
+   - `POST {{baseURL}}/api/v1/posts`
+   - **Params** 탭: `apiKey` = `{{user1ApiKey}}` (URL 에 `?apiKey=...` 가 자동으로 붙음)
+   - **Body** → raw → JSON: `{ "title": "제목", "content": "내용" }`
+4. **Send** → `201`, `authorName: "유저1"`
+5. `{{user2ApiKey}}` 로 바꿔 보내면 `authorName: "유저2"` — **같은 API, 다른 신분증 → 다른 작성자**
+
+**Tests** 탭에 붙여 두면 매번 눈으로 확인하지 않아도 됩니다.
+
+```js
+// 응답 상태코드와 RsData 양식을 자동으로 검증한다.
+pm.test("201 Created", () => pm.response.to.have.status(201));
+pm.test("resultCode 201-1", () => pm.expect(pm.response.json().resultCode).to.eql("201-1"));
+pm.test("작성자 = apiKey 주인", () => pm.expect(pm.response.json().data.authorName).to.eql("유저1"));
+```
+
+> 컬렉션의 "작성 - without title" 같은 **body 오류 테스트에도 apiKey 를 넣어야** 합니다.
+> 빠지면 body 오류보다 apiKey 누락(400 `apiKey-NotBlank-...`)이 먼저 걸립니다.
+
+### 5. curl 로 실패 케이스 확인
+
+```bash
+# apiKey 누락 → 400
+curl -s -X POST 'http://localhost:8080/api/v1/posts' \
+  -H 'Content-Type: application/json' -d '{"title":"제목","content":"내용"}'
+# {"resultCode":"400-1","msg":"apiKey-NotBlank-must not be blank","data":null}
+
+# 너무 짧은 apiKey → 400 (DB 조회 전에 @Size 에서 걸러짐)
+curl -s -X POST 'http://localhost:8080/api/v1/posts?apiKey=abc' \
+  -H 'Content-Type: application/json' -d '{"title":"제목","content":"내용"}'
+# {"resultCode":"400-1","msg":"apiKey-Size-size must be between 30 and 50","data":null}
+
+# 형식은 맞지만 없는 apiKey → 401
+curl -s -X POST 'http://localhost:8080/api/v1/posts?apiKey=00000000-0000-0000-0000-000000000000' \
+  -H 'Content-Type: application/json' -d '{"title":"제목","content":"내용"}'
+# {"resultCode":"401-1","msg":"존재하지 않는 apiKey 입니다.","data":null}
+```
+
+| 상황 | HTTP | resultCode | 어디서 걸리나 |
+|---|---|---|---|
+| 성공 | 201 | `201-1` | 컨트롤러 반환 → `ResponseAspect` |
+| apiKey 누락 | 400 | `400-1` | `@NotBlank` → `ConstraintViolationException` |
+| apiKey 길이 오류 | 400 | `400-1` | `@Size` → `ConstraintViolationException` |
+| 없는 apiKey | 401 | `401-1` | `ServiceException` → `GlobalExceptionHandler` |
+| title 누락 | 400 | `400-1` | `@Valid` body → `MethodArgumentNotValidException` |
+
+---
 
 ## 단계별 태그로 이동하기
 
@@ -40,6 +274,8 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 ./gradlew test       # 전체 테스트
 ./gradlew bootRun    # dev 프로필로 실행 → http://localhost:8080/swagger-ui/index.html
 ```
+
+> 이전 단계를 실행해 볼 때는 `db_dev.mv.db` 를 지우고 실행하세요. 단계마다 테이블 구조(apiKey 컬럼, unique 등)가 달라서 기존 파일 DB 와 충돌할 수 있습니다.
 
 ## 단계 요약표
 
@@ -92,6 +328,26 @@ git checkout main && git merge --squash temp   # 068 의 히스토리 없이 한
   - [`BaseInitData`](https://github.com/zoek1211/auth/blob/002/src/main/java/com/back/global/initData/BaseInitData.java) — `self` 프록시 트릭
   - [`BaseEntity`](https://github.com/zoek1211/auth/blob/002/src/main/java/com/back/global/jpa/entity/BaseEntity.java) — 공통 id/생성일/수정일
 
+**코드 읽기 — 068 의 구조**
+
+```
+com.back
+├── BackApplication               @SpringBootApplication + @EnableJpaAuditing(생성일/수정일 자동 기록)
+├── domain
+│   └── post
+│       ├── post                  글: controller / dto / entity / repository / service
+│       └── postComment           댓글: controller / dto / entity
+└── global                        도메인과 무관한 공통 코드
+    ├── aspect/ResponseAspect     RsData 반환 → HTTP 상태코드
+    ├── globalExceptionHandler    예외 → RsData 오류 응답
+    ├── initData/BaseInitData     dev/test 실행 시 샘플 데이터
+    ├── jpa/entity/BaseEntity     id, createDate, modifyDate
+    └── rsData/RsData             공통 응답 포장지
+```
+
+도메인 코드(`domain`)와 공통 코드(`global`)를 나눠 두었기 때문에,
+이후 단계에서 `domain/member` 를 추가하고 `global/exception` 을 추가하는 식으로 자연스럽게 확장됩니다.
+
 **확인**: `./gradlew test` — 068 의 기존 테스트 전부 통과
 
 ## 003 · Member 엔티티와 샘플 회원
@@ -113,6 +369,23 @@ git checkout main && git merge --squash temp   # 068 의 히스토리 없이 한
 - [`BaseInitData`](https://github.com/zoek1211/auth/blob/003/src/main/java/com/back/global/initData/BaseInitData.java) — `work1` 샘플 회원 5명(`system`, `admin`, `user1~3`, 비번 `1234`), `work2` 기존 글/댓글
 - (강의에 없음) [`MemberServiceTest`](https://github.com/zoek1211/auth/blob/003/src/test/java/com/back/domain/member/member/service/MemberServiceTest.java) — 샘플 회원 전제를 테스트로 고정
 
+**핵심 코드**
+
+```java
+// domain/member/member/repository/MemberRepository.java
+public interface MemberRepository extends JpaRepository<Member, Integer> {
+    // 메서드 이름만으로 SELECT * FROM member WHERE username = ? 가 만들어진다.
+    // 없을 수도 있으므로 null 대신 Optional 로 받는다.
+    Optional<Member> findByUsername(String username);
+}
+```
+
+**코드 읽기**
+- `Member` 는 `BaseEntity` 를 상속해서 `id`, `createDate`, `modifyDate` 를 따로 선언하지 않습니다.
+- `getName()` 은 지금은 `nickname` 을 그대로 돌려줍니다. 화면 이름 규칙이 바뀌어도 호출하는 쪽(DTO)은 그대로 두려고 한 번 감쌌습니다.
+- 컨트롤러는 리포지터리를 직접 쓰지 않고 `MemberService` 를 거칩니다. 나중에 로직(가입 시 검증, 암호화 등)이 붙을 자리입니다.
+- 샘플 회원 순서가 곧 id 입니다 → **user1 = 3, user2 = 4, user3 = 5**. 테스트와 응답의 `authorId` 를 읽을 때 기억해 두세요.
+
 > 아직 username 중복 체크(unique)는 없습니다. apiKey 단계(008)에서 함께 추가합니다.
 
 **확인**: `./gradlew test` — 17개 통과
@@ -132,6 +405,32 @@ git checkout main && git merge --squash temp   # 068 의 히스토리 없이 한
 - [`BaseInitData.work2`](https://github.com/zoek1211/auth/blob/004/src/main/java/com/back/global/initData/BaseInitData.java) — 글1·2=user1, 글3=user2 / 댓글 1-1·1-2=user1, 1-3=user2, 2-1·2-2=user3
 - 테스트: 조회/작성 응답에 새 필드 검증 추가 ([글](https://github.com/zoek1211/auth/blob/004/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java), [댓글](https://github.com/zoek1211/auth/blob/004/src/test/java/com/back/domain/post/postComment/controller/ApiV1PostCommentControllerTest.java))
 
+**핵심 코드**
+
+```java
+// domain/post/post/entity/Post.java
+@ManyToOne(fetch = LAZY) // 글 N : 회원 1 → post 테이블에 author_id FK. LAZY → author 를 실제로 쓸 때 조회
+private Member author;
+```
+
+```java
+// domain/post/post/controller/ApiV1PostController.java (004 시점)
+public RsData<PostDto> write(@RequestBody @Valid PostWriteReqBody reqBody) {
+    // 임시: 아직 "누가 요청했는지" 알 방법이 없어서 작성자를 user1 로 고정한다.
+    Member actor = memberService.findByUsername("user1").get();
+
+    Post post = postService.write(actor, reqBody.title, reqBody.content);
+
+    return new RsData<>("201-1", "%d번 글이 작성되었습니다.".formatted(post.getId()), new PostDto(post));
+}
+```
+
+**코드 읽기**
+- `@ManyToOne` 의 기본값은 `EAGER` 입니다. 글 목록을 조회할 때마다 작성자까지 매번 끌고 오지 않도록 처음부터 `LAZY` 로 둡니다.
+- LAZY 라서 `author` 는 처음엔 **프록시**이고, `post.getAuthor().getName()` 을 호출하는 순간 조회됩니다.
+  그래서 DTO 변환은 **트랜잭션 안에서** 해야 합니다 (컨트롤러 메서드의 `@Transactional(readOnly = true)`).
+- `authorId` 는 프록시에서도 쿼리 없이 꺼낼 수 있습니다 (프록시가 id 는 이미 알고 있음).
+
 **최소공개원칙** — 4번 댓글 응답
 
 ```json
@@ -140,7 +439,7 @@ git checkout main && git merge --squash temp   # 068 의 히스토리 없이 한
 ```
 
 엔티티를 통째로 넣으면 `author`(→ password 등) · `post`(→ 글 작성자 → ...)까지 줄줄이 노출되고,
-엔티티가 바뀔 때마다 API 스펙도 바뀝니다.
+엔티티가 바뀔 때마다 API 스펙도 바뀝니다. DTO 는 **응답에 내보낼 필드를 직접 고르는 곳**입니다.
 
 > **남은 문제**: 누가 요청하든 작성자가 user1 → 다음 단계에서 요청에 "신분 정보"를 실어 보냅니다.
 
@@ -169,7 +468,62 @@ Content-Type: application/json
 - [테스트](https://github.com/zoek1211/auth/blob/005/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java) — 기존 작성 테스트에 `?username=user1`, 신규 4개
   - username 에 따라 작성자 결정 / 누락 → 400 / 없는 username → 404 / **사칭 가능** 재현
 
+**핵심 코드**
+
+```java
+@Validated // 메서드 "파라미터"에 붙인 @NotBlank 등을 동작시킨다.
+public class ApiV1PostController {
+
+    public RsData<PostDto> write(
+            @RequestBody @Valid PostWriteReqBody reqBody,
+            // 애너테이션 없는 단순 타입 파라미터 = @RequestParam(required = false) → 없으면 null
+            // 그래서 @NotBlank 로 직접 막는다.
+            @NotBlank String username
+    ) {
+        // 없는 username 이면 Optional.get() → NoSuchElementException → 404
+        Member actor = memberService.findByUsername(username).get();
+        // ...
+    }
+}
+```
+
+```java
+// GlobalExceptionHandler — 파라미터 검증 실패 → 400-1
+@ExceptionHandler(ConstraintViolationException.class)
+public ResponseEntity<RsData<Void>> handle(ConstraintViolationException ex) {
+    String msg = ex.getConstraintViolations()
+            .stream()
+            .map(violation -> {
+                // propertyPath "write.username" → 마지막 노드 "username"
+                String field = null;
+                for (Path.Node node : violation.getPropertyPath()) field = node.getName();
+
+                // 깨진 제약조건: @NotBlank → "NotBlank"
+                String code = violation.getConstraintDescriptor()
+                        .getAnnotation().annotationType().getSimpleName();
+
+                return field + "-" + code + "-" + violation.getMessage();
+            })
+            .sorted()
+            .collect(Collectors.joining("\n"));
+
+    return new ResponseEntity<>(new RsData<>("400-1", msg), BAD_REQUEST);
+}
+```
+
+**코드 읽기 — 검증 두 종류**
+
+| | body 검증 | 파라미터 검증 |
+|---|---|---|
+| 붙이는 곳 | `@RequestBody @Valid PostWriteReqBody` 안의 필드 | 메서드 파라미터에 직접 (`@NotBlank String username`) |
+| 동작 조건 | `@Valid` 만 있으면 됨 | 클래스에 **`@Validated`** 필요 (AOP 로 동작) |
+| 실패 시 예외 | `MethodArgumentNotValidException` | `ConstraintViolationException` |
+| 응답 | `400-1` `title-NotBlank-...` | `400-1` `username-NotBlank-...` |
+
+예외 종류는 달라도 **클라이언트가 받는 모양은 같게** 맞췄습니다. 클라이언트는 어디서 검증됐는지 몰라도 됩니다.
+
 > **남은 문제: 사칭이 가능하다.** user2 가 `?username=user1` 로 보내면 user1 의 글이 됩니다.
+> username 은 공개 정보라 누구나 알 수 있습니다.
 
 **확인**: `./gradlew test` — 21개 통과
 
@@ -190,6 +544,32 @@ POST /api/v1/posts?username=user1&password=1234
 - [테스트](https://github.com/zoek1211/auth/blob/006/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java)
   - 모든 작성 요청에 `&password=1234`
   - "사칭 가능" 테스트 → **"비밀번호가 틀리면 작성되지 않는다"** 로 교체
+
+**핵심 코드**
+
+```java
+public RsData<PostDto> write(
+        @RequestBody @Valid PostWriteReqBody reqBody,
+        @NotBlank @Size(min = 2, max = 30) String username,
+        @NotBlank @Size(min = 2, max = 30) String password // 본인만 아는 값 → 사칭 방지
+) {
+    Member actor = memberService.findByUsername(username).get(); // 없으면 404
+
+    // GlobalExceptionHandler 가 처리하지 않는 예외 → 클라이언트는 500 을 받는다. (다음 단계에서 통일)
+    if (!actor.getPassword().equals(password))
+        throw new IllegalArgumentException("비밀번호가 일치하지 않습니다.");
+    // ...
+}
+```
+
+**코드 읽기**
+- 비교는 `==` 가 아니라 `equals` 입니다. 문자열 `==` 는 내용이 아니라 같은 객체인지 비교합니다.
+- 실패 두 가지가 **완전히 다른 모양**으로 나갑니다. 아래 표가 다음 단계의 동기입니다.
+
+| 상황 | HTTP | 응답 |
+|---|---|---|
+| 없는 username | 404 | `{"resultCode":"404-1","msg":"해당 데이터가 존재하지 않습니다.",...}` |
+| 비밀번호 틀림 | 500 | 스프링 기본 오류 JSON (RsData 아님) |
 
 > **남은 문제**
 > - 오류 양식이 통일되지 않는다: 없는 회원 → `404` + RsData, 비밀번호 틀림 → 처리되지 않은 예외(500)
@@ -218,6 +598,54 @@ POST /api/v1/posts?username=user1&password=1234
   - `@ControllerAdvice` → `@RestControllerAdvice` (RsData 를 그대로 반환해도 JSON 응답)
 - [`ApiV1PostController.write`](https://github.com/zoek1211/auth/blob/007/src/main/java/com/back/domain/post/post/controller/ApiV1PostController.java) — `.get()` / `IllegalArgumentException` → `ServiceException("401-1" / "401-2")`
 - [테스트](https://github.com/zoek1211/auth/blob/007/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java) — 두 실패 케이스 모두 HTTP 401 + RsData 검증
+
+**핵심 코드**
+
+```java
+// global/exception/ServiceException.java
+// "클라이언트에게 그대로 보여줘도 되는" 실패. resultCode 로 HTTP 상태코드까지 정한다.
+public class ServiceException extends RuntimeException { // unchecked → throws 선언 불필요, @Transactional 롤백 대상
+    private final String resultCode;
+    private final String msg;
+
+    public ServiceException(String resultCode, String msg) {
+        super(resultCode + " : " + msg); // 로그에서도 어떤 실패인지 바로 보이게
+        this.resultCode = resultCode;
+        this.msg = msg;
+    }
+
+    public RsData<Void> getRsData() {
+        return new RsData<>(resultCode, msg); // 실패 응답이라 data 없음
+    }
+}
+```
+
+```java
+// GlobalExceptionHandler
+@ExceptionHandler(ServiceException.class)
+public RsData<Void> handle(ServiceException ex, HttpServletResponse response) {
+    RsData<Void> rsData = ex.getRsData();
+
+    // 여기는 컨트롤러가 아니라 ResponseAspect 가 동작하지 않는다 → 상태코드를 직접 설정
+    response.setStatus(rsData.statusCode()); // "401-2" → 401
+
+    return rsData;
+}
+```
+
+```java
+// ApiV1PostController.write (007 시점)
+Member actor = memberService.findByUsername(username)
+        .orElseThrow(() -> new ServiceException("401-1", "존재하지 않는 회원입니다."));
+
+if (!actor.getPassword().equals(password))
+    throw new ServiceException("401-2", "비밀번호가 일치하지 않습니다.");
+```
+
+**코드 읽기**
+- **401 vs 404**: "없는 회원"은 데이터를 못 찾은 게 아니라 **"당신이 누구인지 확인하지 못했다"(인증 실패)** 입니다. 그래서 401.
+- `Optional.get()` → `orElseThrow(...)`: 비었을 때 어떤 예외를 던질지 **내가 정합니다.**
+- 이제 컨트롤러는 "실패하면 `ServiceException` 을 던진다"만 알면 됩니다. 응답 모양은 예외 처리기가 책임집니다.
 
 > **남은 문제**
 > - 매 요청마다 username/password 를 보내야 한다 (개인정보가 매번 네트워크를 탄다)
@@ -260,12 +688,93 @@ Content-Type: application/json
   - [글 작성 테스트](https://github.com/zoek1211/auth/blob/008/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java): 성공, apiKey 누락 400, 짧은 apiKey 400, 없는 apiKey 401(글이 생성되지 않음까지 확인), username/password 로는 인증되지 않음
   - [`MemberServiceTest`](https://github.com/zoek1211/auth/blob/008/src/test/java/com/back/domain/member/member/service/MemberServiceTest.java): UUID 형식 apiKey 발급, 회원마다 다른 apiKey, `findByApiKey`
 
+**핵심 코드 ① 발급** — 회원이 만들어질 때 apiKey 가 생깁니다.
+
+```java
+// domain/member/member/entity/Member.java
+@Column(unique = true)          // 같은 username 이 둘이면 누구인지 특정할 수 없다.
+private String username;
+
+@Column(unique = true)          // apiKey 하나로 회원 한 명을 특정해야 한다. (unique 는 인덱스도 만든다 → 조회도 빠름)
+private String apiKey;
+
+public Member(String username, String password, String nickname) {
+    this.username = username;
+    this.password = password;
+    this.nickname = nickname;
+    this.apiKey = UUID.randomUUID().toString(); // 36자 랜덤 문자열. 추측이 사실상 불가능하다.
+}
+```
+
+**핵심 코드 ② 조회**
+
+```java
+// MemberRepository: SELECT * FROM member WHERE api_key = ?
+Optional<Member> findByApiKey(String apiKey);
+```
+
+**핵심 코드 ③ 인증** — 최종 [`ApiV1PostController.write`](src/main/java/com/back/domain/post/post/controller/ApiV1PostController.java)
+
+```java
+@PostMapping
+@Transactional
+public RsData<PostDto> write(
+        @RequestBody @Valid PostWriteReqBody reqBody,
+        // UUID 는 36자. 말도 안 되는 값은 DB 조회 전에 @Size 로 걸러낸다.
+        @NotBlank @Size(min = 30, max = 50) String apiKey
+) {
+    // 키의 주인 = 요청자. password 비교 단계가 따로 필요 없다.
+    Member actor = memberService.findByApiKey(apiKey)
+            .orElseThrow(() -> new ServiceException("401-1", "존재하지 않는 apiKey 입니다."));
+
+    Post post = postService.write(actor, reqBody.title, reqBody.content);
+
+    return new RsData<>("201-1", "%d번 글이 작성되었습니다.".formatted(post.getId()), new PostDto(post));
+}
+```
+
+**핵심 코드 ④ 테스트** — 회원의 실제 apiKey 를 꺼내서 요청합니다.
+
+```java
+// ApiV1PostControllerTest
+private String apiKeyOf(String username) {
+    return memberService.findByUsername(username).get().getApiKey(); // apiKey 는 랜덤이라 하드코딩할 수 없다.
+}
+
+@Test
+@DisplayName("글 작성, 존재하지 않는 apiKey → 401-1")
+void t13() throws Exception {
+    long before = postService.count();
+
+    mvc.perform(post("/api/v1/posts")
+                    .param("apiKey", "00000000-0000-0000-0000-000000000000")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                            { "title": "제목", "content": "내용" }
+                            """))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.resultCode").value("401-1"));
+
+    assertThat(postService.count()).isEqualTo(before); // 실패한 요청은 아무것도 남기지 않는다.
+}
+```
+
+> 위 테스트 코드는 흐름을 보여주려고 줄인 것입니다. 실제 코드는 [테스트 파일](src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java)을 보세요.
+
+**코드 읽기**
+- **username+password → apiKey 로 바뀐 것**: "아이디와 비밀번호를 대조"하던 일이 "키 하나로 조회"로 바뀌었습니다. 키 자체가 추측 불가능하고 unique 하기 때문에 가능합니다.
+- **`@Size(min = 30, max = 50)`**: 형식이 말도 안 되는 값은 DB 를 건드리기 전에 400 으로 끝냅니다. 30~50 은 UUID(36자)에 여유를 둔 범위입니다.
+- **400 과 401 의 경계**: 형식이 틀리면 400(요청이 잘못됨), 형식은 맞는데 주인이 없으면 401(누구인지 모름).
+- **username unique**: 같은 username 이 둘이면 `findByUsername` 이 결과 두 개로 깨집니다. DB 가 막아주는 게 가장 확실합니다.
+
+실행 화면은 [직접 실행해 보기](#직접-실행해-보기)에 있습니다.
+
 > **남은 문제 (17강)**: apiKey 는 username/password 와 달리 사람이 외워서 쓰기 어렵습니다.
 > 후속 강의에서 username/password 로 **로그인**하면 apiKey 를 받는 구조로 개선합니다.
 
 **확인**
 - `./gradlew test` — 25개 통과
-- 실제 서버(`bootRun`) + curl 로 400·401 응답 확인
+- 실제 서버(`bootRun`) + Swagger UI / curl 로 201·400·401 응답 확인
 
 ## 009 · 정리: 강의 코드와 다른 점
 
@@ -288,3 +797,25 @@ Content-Type: application/json
 
 **범위 밖 (후속 강의)**: 회원가입·로그인(18강~), 댓글 작성 인증(지금도 user1 고정), 글/댓글 수정·삭제 인가, 비밀번호 암호화, 쿠키·JWT·Spring Security
 
+---
+
+## 자주 헷갈리는 점
+
+**Q. `@Valid` 와 `@Validated` 는 뭐가 다른가요?**
+`@Valid` 는 `@RequestBody` 객체 **안의 필드**를 검증합니다. 메서드 **파라미터 자체**(`String apiKey`)에 붙인 제약은
+클래스에 `@Validated` 가 있어야 동작합니다. 실패 예외도 다릅니다 → [005 표](#005--username-으로-요청자-식별).
+
+**Q. `@RequestParam` 을 안 붙였는데 왜 `?apiKey=` 가 들어오나요?**
+단순 타입(`String`, `int` 등) 파라미터는 애너테이션이 없으면 `@RequestParam(required = false)` 처럼 처리됩니다.
+`required = false` 라 값이 없으면 `null` 이 들어오므로, `@NotBlank` 로 직접 막습니다.
+
+**Q. 실패 응답에서 ResponseAspect 는 왜 상태코드를 못 바꾸나요?**
+Aspect 는 `joinPoint.proceed()` 가 **값을 반환한 다음**에 상태코드를 설정합니다. 예외가 나면 그 줄까지 오지 않습니다.
+그래서 `GlobalExceptionHandler` 에서 `HttpServletResponse` 로 직접 설정합니다.
+
+**Q. apiKey 를 쿼리스트링에 넣어도 안전한가요?**
+학습 단계의 단순화입니다. 실무에서는 URL 이 서버 로그·브라우저 기록에 남기 때문에 보통 **헤더**(`Authorization`, `X-API-KEY`)나 쿠키로 보냅니다.
+이 저장소 범위 밖(쿠키·JWT 는 후속 강의)입니다.
+
+**Q. 회원의 apiKey 가 Postman 에 적어둔 것과 다르게 바뀌었어요.**
+`db_dev.mv.db` 를 지웠거나, 다른 폴더에서 실행해 다른 DB 파일을 쓰고 있는 경우입니다. [H2 콘솔](#2-회원의-apikey-확인-h2-콘솔)에서 다시 확인하세요.
