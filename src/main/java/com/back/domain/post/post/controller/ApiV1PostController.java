@@ -57,8 +57,23 @@ public class ApiV1PostController {
     @DeleteMapping("/{id}")
     @Transactional
     @Operation(summary = "삭제")
-    public RsData<Void> delete(@PathVariable int id) {
+    public RsData<Void> delete(
+            @PathVariable int id,
+            // 삭제도 수정(27강)과 똑같이: 인증 → 인가 (28강)
+            @NotBlank @Size(min = 30, max = 50) @RequestHeader("Authorization") String authorization
+    ) {
+        // ① 인증 → 401 (세 번째 복붙)
+        String apiKey = authorization.replace("Bearer ", "");
+        Member actor = memberService.findByApiKey(apiKey)
+                .orElseThrow(() -> new ServiceException("401-1", "존재하지 않는 apiKey 입니다."));
+
         Post post = postService.findById(id).get();
+
+        // ② 인가 → 403. 작성자 본인만 삭제할 수 있다. (id 비교 이유는 modify 주석 참고)
+        // 강사 코드(028)는 여기 메시지도 "글 수정 권한이 없습니다." 로 복붙돼 있다. 이 저장소는 "삭제" 로 고쳐 쓴다.
+        // (강사도 36강에서 "글 삭제 권한이 없습니다." 로 고친다)
+        if (actor.getId() != post.getAuthor().getId())
+            throw new ServiceException("403-1", "글 삭제 권한이 없습니다.");
 
         postService.delete(post);
 

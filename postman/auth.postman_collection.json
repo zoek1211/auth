@@ -14,6 +14,11 @@
       "key": "apiKey",
       "value": "",
       "description": "현재 로그인한 회원의 apiKey. 로그인 요청이 성공할 때마다 자동으로 바뀐다. (22강)"
+    },
+    {
+      "key": "lastPostId",
+      "value": "",
+      "description": "글/작성 이 방금 만든 글 번호 (28강 삭제 요청에서 사용)"
     }
   ],
   "item": [
@@ -194,7 +199,10 @@
                   "  pm.response.to.have.status(201);",
                   "  pm.expect(pm.response.json().resultCode).to.eql(\"201-1\");",
                   "  pm.expect(pm.response.json().data.authorName).to.eql(\"유저1\");",
-                  "});"
+                  "});",
+                  "",
+                  "// 28강: 방금 쓴 글 번호를 저장 → 뒤의 '삭제 - 본인 글' 요청이 지운다. (실행할 때마다 기존 글은 그대로)",
+                  "pm.collectionVariables.set(\"lastPostId\", pm.response.json().data.id);"
                 ]
               }
             }
@@ -426,6 +434,77 @@
                 }
               }
             }
+          },
+          "response": []
+        },
+        {
+          "name": "삭제 - 본인 글",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK, resultCode 200-1\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"200-1\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/posts/{{lastPostId}}",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "posts",
+                "{{lastPostId}}"
+              ]
+            },
+            "description": "28강: 글/작성 이 방금 만든 글(작성자 = 로그인한 회원)을 지운다. 1~3번 샘플 글은 건드리지 않는다."
+          },
+          "response": []
+        },
+        {
+          "name": "삭제 - 남의 글 (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"403 Forbidden, resultCode 403-1\", () => {",
+                  "  pm.response.to.have.status(403);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"403-1\");",
+                  "  pm.expect(pm.response.json().msg).to.eql(\"글 삭제 권한이 없습니다.\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/posts/3",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "posts",
+                "3"
+              ]
+            },
+            "description": "28강: 3번 글 작성자는 user2 → 403. 권한 체크가 삭제보다 먼저라 글은 남아 있다."
           },
           "response": []
         }

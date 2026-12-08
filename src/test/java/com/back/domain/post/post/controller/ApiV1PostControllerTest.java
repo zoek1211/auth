@@ -416,10 +416,15 @@ public class ApiV1PostControllerTest {
     @DisplayName("글 삭제")
     void t3() throws Exception {
         int id = 1;
+        // 28강: 삭제도 작성자 본인만 → 그 글 작성자의 apiKey 로 요청
+        Post post = postService.findById(id).get();
+        Member actor = post.getAuthor();
+        String actorApiKey = actor.getApiKey();
 
         ResultActions resultActions = mvc
                 .perform(
                         delete("/api/v1/posts/" + id)
+                                .header("Authorization", "Bearer " + actorApiKey)
                 )
                 .andDo(print());
 
@@ -429,6 +434,32 @@ public class ApiV1PostControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.resultCode").value("200-1"))
                 .andExpect(jsonPath("$.msg").value("%d번 글이 삭제되었습니다.".formatted(id)));
+
+        // 실제로 지워졌다.
+        assertThat(postService.findById(id)).isEmpty();
+    }
+
+    // ===== 글 삭제 인가 (28강) =====
+
+    @Test
+    @DisplayName("글 삭제, 작성자가 아니면 403-1 이고 글은 남아 있다")
+    void t18() throws Exception {
+        int id = 1; // 1번 글 작성자 = user1
+
+        ResultActions resultActions = mvc
+                .perform(
+                        delete("/api/v1/posts/" + id)
+                                .header("Authorization", "Bearer " + apiKeyOf("user2"))
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(handler().methodName("delete"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.resultCode").value("403-1"))
+                .andExpect(jsonPath("$.msg").value("글 삭제 권한이 없습니다."));
+
+        assertThat(postService.findById(id)).isPresent();
     }
 
 

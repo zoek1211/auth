@@ -47,6 +47,7 @@
 - [019 · 헤더 누락도 RsData 로 (MissingRequestHeaderException)](#019--헤더-누락도-rsdata-로-missingrequestheaderexception)
 - [020 · Postman: 인증정보 상속 (콜렉션 → 폴더 → 요청)](#020--postman-인증정보-상속-콜렉션--폴더--요청)
 - [021 · 글 수정: 인증 + 인가(작성자 본인만)](#021--글-수정-인증--인가작성자-본인만)
+- [022 · 글 삭제: 인증 + 인가](#022--글-삭제-인증--인가)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -323,6 +324,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`019`](https://github.com/zoek1211/auth/tree/019) | 헤더 누락(MissingRequestHeaderException) → RsData 400-1 | 25강 | [`025`](https://github.com/jhs512/p-14181-2/tree/025) | [#13](https://github.com/zoek1211/auth/issues/13) |
 | [`020`](https://github.com/zoek1211/auth/tree/020) | Postman: 콜렉션 수준 Bearer, 폴더·요청은 상속 | 26강 | - | [#14](https://github.com/zoek1211/auth/issues/14) |
 | [`021`](https://github.com/zoek1211/auth/tree/021) | 글 수정: 인증 + 인가(작성자 본인만, 403-1) | 27강 | [`027`](https://github.com/jhs512/p-14181-2/tree/027) | [#15](https://github.com/zoek1211/auth/issues/15) |
+| [`022`](https://github.com/zoek1211/auth/tree/022) | 글 삭제: 인증 + 인가(403-1) | 28강 | [`028`](https://github.com/jhs512/p-14181-2/tree/028) | [#16](https://github.com/zoek1211/auth/issues/16) |
 
 ---
 
@@ -1420,6 +1422,70 @@ assertThat(postService.findById(id).get().getTitle()).isEqualTo("제목 1"); // 
 **확인**
 - `./gradlew test` — 36개 통과
 - 실제 서버 + curl, Postman CLI (requests 8 · assertions 9 · failed 0)
+
+## 022 · 글 삭제: 인증 + 인가
+
+> 변경분: [`021...022`](https://github.com/zoek1211/auth/compare/021...022) · 강의 28강
+
+수정(021)과 같은 패턴을 삭제에도 붙입니다. 인증 → 조회 → 인가 → 삭제.
+
+| 상황 | HTTP | resultCode | msg |
+|---|---|---|---|
+| 본인 글 | 200 | `200-1` | `{id}번 글이 삭제되었습니다.` |
+| 남의 글 | 403 | `403-1` | `글 삭제 권한이 없습니다.` |
+| 헤더 없음 | 400 | `400-1` | `Authorization-NotBlank-...` |
+
+**바꾼 점**
+- [`ApiV1PostController.delete`](https://github.com/zoek1211/auth/blob/022/src/main/java/com/back/domain/post/post/controller/ApiV1PostController.java) — 헤더 파라미터 + 인증 + 작성자 체크
+- [`ApiV1PostControllerTest`](https://github.com/zoek1211/auth/blob/022/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java)
+  - t3 글 삭제: 작성자의 apiKey 로 + 실제로 지워졌는지 확인
+  - (강의에 없음) t18 남의 글 삭제 → 403-1 + 글이 남아 있음
+- Postman
+  - `글/작성` 테스트가 만든 글 번호를 콜렉션 변수 `lastPostId` 에 저장
+  - `삭제 - 본인 글`(`{{lastPostId}}`) · `삭제 - 남의 글 (403)` 추가 → 샘플 글(1~3번)은 지우지 않아서 **몇 번을 실행해도 결과가 같다**
+
+**핵심 코드**
+
+```java
+// ApiV1PostController.delete (022)
+public RsData<Void> delete(
+        @PathVariable int id,
+        @NotBlank @Size(min = 30, max = 50) @RequestHeader("Authorization") String authorization
+) {
+    // ① 인증 → 401 (세 번째 복붙)
+    String apiKey = authorization.replace("Bearer ", "");
+    Member actor = memberService.findByApiKey(apiKey)
+            .orElseThrow(() -> new ServiceException("401-1", "존재하지 않는 apiKey 입니다."));
+
+    Post post = postService.findById(id).get();
+
+    // ② 인가 → 403
+    if (actor.getId() != post.getAuthor().getId())
+        throw new ServiceException("403-1", "글 삭제 권한이 없습니다.");
+
+    postService.delete(post);
+    // ...
+}
+```
+
+```javascript
+// Postman 글/작성 Post-response: 방금 만든 글 번호 저장 → 다음 요청이 그 글만 지운다
+pm.collectionVariables.set("lastPostId", pm.response.json().data.id);
+```
+
+**실행 확인 — curl** (방금 쓴 내 글 삭제 200, 남의 글 403 → 3번 글은 그대로)
+
+![curl: 본인 글 삭제 200, 남의 글 삭제 403-1](docs/images/curl-post-delete-403.png)
+
+**코드 읽기**
+- **강사 코드와 메시지가 다릅니다.** 강사 `028` 은 삭제에도 `"글 수정 권한이 없습니다."` 가 복붙돼 있어요(강사도 36강에서 고침).
+  resultCode(`403-1`)는 그대로 두고 메시지만 `삭제` 로 씁니다. → **복붙의 위험을 보여주는 예시**이기도 합니다.
+- **테스트에서 "DB 가 그대로인지"까지 확인하는 이유**: 응답이 403 이어도 코드 순서가 잘못돼 삭제 **후에** 체크하면 이미 지워졌을 수 있습니다.
+  (여기서는 같은 트랜잭션이라 롤백되겠지만, 그 보장에 기대지 않고 "체크가 먼저"라는 의도를 테스트로 고정합니다.)
+
+**확인**
+- `./gradlew test` — 37개 통과
+- 실제 서버 + curl, Postman CLI 두 번 연속 실행 (requests 10 · assertions 11 · failed 0)
 
 ---
 
