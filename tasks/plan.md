@@ -42,7 +42,7 @@ Tasks tracked in GitHub Issues: https://github.com/zoek1211/auth/issues (#1 ~ #7
 ### Checkpoint: Complete
 - [x] SPEC.md Success Criteria 1~8 충족
 - [x] 강의 코드와 다르게 구현한 지점 목록 작성
-- [ ] 사람 리뷰 후 push 여부 결정
+- [x] 사람 리뷰 후 push 여부 결정 (2026-12-07 push 완료)
 
 ## Risks and Mitigations
 

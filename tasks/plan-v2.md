@@ -20,22 +20,22 @@ Tasks tracked in GitHub Issues: https://github.com/zoek1211/auth/issues (#8 ~ #1
 ## Task List
 
 ### Phase 1: 회원가입
-- [ ] #8 회원가입 API + MemberDto (18강) — M
-- [ ] #9 username 중복 체크를 서비스로 이동 (19강) — S
+- [x] #8 회원가입 API + MemberDto (18강) — M
+- [x] #9 username 중복 체크를 서비스로 이동 (19강) — S
 
 ### Checkpoint
-- [ ] `./gradlew test` 통과, 중복 가입 409
+- [x] `./gradlew test` 통과, 중복 가입 409
 
 ### Phase 2: 로그인
-- [ ] #10 로그인 API, 성공 시 apiKey 반환 (20강) — M
-- [ ] #11 Postman 컬렉션: apiKey 콜렉션 변수 + 로그인 시 자동 갱신 (21~22강) — S
+- [x] #10 로그인 API, 성공 시 apiKey 반환 (20강) — M
+- [x] #11 Postman 컬렉션: apiKey 콜렉션 변수 + 로그인 시 자동 갱신 (21~22강) — S
 
 ### Phase 3: 헤더
-- [ ] #12 apiKey 를 Authorization: Bearer 헤더로 (23~24강) — M
+- [x] #12 apiKey 를 Authorization: Bearer 헤더로 (23~24강) — M
 
 ### Checkpoint: Complete
-- [ ] SPEC-V2 Success Criteria 1~6
-- [ ] README 단계별 섹션 + 스크린샷, 강사 코드와 다른 점 표
+- [x] SPEC-V2 Success Criteria 1~6
+- [x] README 단계별 섹션 + 스크린샷, 강사 코드와 다른 점 표
 - [ ] push 는 요청 시
 
 ## Risks and Mitigations

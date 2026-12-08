@@ -1,24 +1,32 @@
 # auth — 스프링부트 인증/인가 학습 저장소
 
-[slog 14181 「스프링부트, 인증, 인가」](https://www.slog.gg/p/14181) 1부(API KEY) **1~17강**을 반영한 저장소입니다.
+[slog 14181 「스프링부트, 인증, 인가」](https://www.slog.gg/p/14181) 1부(API KEY) **1~24강**을 반영한 저장소입니다.
 기반 코드는 [jhs512/p-14172-2 `068`](https://github.com/jhs512/p-14172-2/tree/068),
 비교 기준은 강사 저장소 [jhs512/p-14181-2](https://github.com/jhs512/p-14181-2) 입니다.
 
-인증 수단이 **username → username+password → apiKey** 로 진화하는 과정을 커밋 하나하나로 남겼습니다.
+인증 수단이 **username → username+password → apiKey → 로그인으로 apiKey 발급 → Authorization 헤더** 로
+진화하는 과정을 커밋 하나하나로 남겼습니다.
 각 단계마다 **핵심 코드 · 코드 읽기 · 남은 문제**를 정리해서, README 만 따라 읽어도 흐름이 잡히도록 했습니다.
+
+| 구간 | 강의 | 스펙 | 계획 | 태그 |
+|---|---|---|---|---|
+| V1 · API KEY | 1~17강 | [`SPEC.md`](SPEC.md) | [`tasks/plan.md`](tasks/plan.md) | `001`~`010` |
+| V2 · 회원가입 · 로그인 · 헤더 | 18~24강 | [`SPEC-V2.md`](SPEC-V2.md) | [`tasks/plan-v2.md`](tasks/plan-v2.md) | `011`~`017` |
+
+작업 흐름(스펙 → 이슈 → 빌드, 커밋·주석·README 규칙)은 [`CLAUDE.md`](CLAUDE.md) 에 정리했습니다.
 
 ## 목차
 
 - [한눈에 보기](#한눈에-보기)
   - [인증 수단의 진화](#인증-수단의-진화)
-  - [글 작성 요청 한 번의 흐름](#글-작성-요청-한-번의-흐름)
+  - [로그인부터 글 작성까지의 흐름](#로그인부터-글-작성까지의-흐름)
   - [응답 양식: RsData 와 resultCode](#응답-양식-rsdata-와-resultcode)
 - [직접 실행해 보기](#직접-실행해-보기)
   - [1. 실행](#1-실행)
-  - [2. 회원의 apiKey 확인 (H2 콘솔)](#2-회원의-apikey-확인-h2-콘솔)
-  - [3. Swagger UI 로 글 작성](#3-swagger-ui-로-글-작성)
-  - [4. Postman 으로 글 작성](#4-postman-으로-글-작성)
-  - [5. curl 로 실패 케이스 확인](#5-curl-로-실패-케이스-확인)
+  - [2. 회원가입 · 로그인으로 apiKey 받기 (Swagger UI)](#2-회원가입--로그인으로-apikey-받기-swagger-ui)
+  - [3. Postman 으로 글 작성](#3-postman-으로-글-작성)
+  - [4. curl 로 확인](#4-curl-로-확인)
+  - [5. (참고) H2 콘솔에서 apiKey 직접 보기](#5-참고-h2-콘솔에서-apikey-직접-보기)
 - [단계별 태그로 이동하기](#단계별-태그로-이동하기)
 - [단계 요약표](#단계-요약표)
 - [001 · 스펙과 구현 계획](#001--스펙과-구현-계획)
@@ -35,6 +43,7 @@
 - [014 · 로그인 API — apiKey 발급](#014--로그인-api--apikey-발급)
 - [015 · Postman 콜렉션 변수 apiKey 자동 갱신](#015--postman-콜렉션-변수-apikey-자동-갱신)
 - [016 · Authorization: Bearer 헤더](#016--authorization-bearer-헤더)
+- [017 · 정리: V2 강의 코드와 다른 점](#017--정리-v2-강의-코드와-다른-점)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -52,48 +61,55 @@
 | [005](#005--username-으로-요청자-식별) | `?username=user1` | username 으로 회원 조회 | **사칭 가능** (남의 username 만 알면 됨) |
 | [006](#006--password-로-사칭-방지) | `?username=user1&password=1234` | 비밀번호까지 비교 | 오류 양식 제각각 (404 / 500) |
 | [007](#007--serviceexception-으로-오류-응답-통일) | (같음) | 실패를 `ServiceException` → **401** 로 통일 | 개인정보가 매 요청마다 네트워크를 탐 |
-| [008](#008--apikey-인증) | `?apiKey=3f2b8c1e-...` | apiKey 로 회원 조회 | apiKey 를 사람이 외우기 어려움 → 로그인(18강~) |
+| [008](#008--apikey-인증) | `?apiKey=3f2b8c1e-...` | apiKey 로 회원 조회 | apiKey 를 사람이 외우기 어려움 |
+| [012](#012--회원가입-api)~[014](#014--로그인-api--apikey-발급) | `POST /members` → `POST /members/login` | 가입, **로그인하면 apiKey 발급** | 클라이언트가 apiKey 를 들고 다녀야 함 |
+| [015](#015--postman-콜렉션-변수-apikey-자동-갱신) | (Postman) | 로그인 응답의 apiKey 를 콜렉션 변수에 자동 저장 | apiKey 가 URL 에 남음 |
+| [016](#016--authorization-bearer-헤더) | `Authorization: Bearer 3f2b...` | **헤더**에서 apiKey 추출 | 헤더 누락 응답이 RsData 가 아님 → 25강 |
 
-### 글 작성 요청 한 번의 흐름
+### 로그인부터 글 작성까지의 흐름
 
-최종 단계(008)에서 `POST /api/v1/posts?apiKey=...` 가 처리되는 과정입니다.
+최종 단계(016)에서 로그인으로 apiKey 를 받고, 그 키로 글을 쓰는 과정입니다.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant C as 클라이언트<br/>(Postman/Swagger)
+    participant C as 클라이언트<br/>(Postman/curl)
+    participant MC as ApiV1MemberController
     participant V as 검증<br/>(@Valid / @Validated)
-    participant Ctrl as ApiV1PostController.write
+    participant PC as ApiV1PostController.write
     participant MS as MemberService
-    participant PS as PostService
-    participant A as ResponseAspect
     participant H as GlobalExceptionHandler
 
-    C->>V: POST /api/v1/posts?apiKey=...<br/>{"title","content"}
-    alt body 검증 실패 (title 누락 등)
-        V-->>H: MethodArgumentNotValidException
-        H-->>C: 400 · 400-1 "title-NotBlank-..."
-    else apiKey 누락/길이 오류
-        V-->>H: ConstraintViolationException
-        H-->>C: 400 · 400-1 "apiKey-NotBlank-..."
+    C->>MC: POST /api/v1/members/login<br/>{"username","password"}
+    alt username 없음 / 비밀번호 틀림
+        MC-->>H: throw ServiceException("401-1" / "401-2")
+        H-->>C: 401
     end
-    V->>Ctrl: 검증 통과
-    Ctrl->>MS: findByApiKey(apiKey)
+    MC-->>C: 200 · 200-1 · data = { item, apiKey }
+    Note over C: apiKey 저장<br/>(Postman: 콜렉션 변수 자동 갱신)
+
+    C->>V: POST /api/v1/posts<br/>Authorization: Bearer {apiKey}
+    alt 헤더 없음
+        V-->>C: 400 (MissingRequestHeaderException, RsData 아님 → 25강)
+    else 헤더 길이 오류
+        V-->>H: ConstraintViolationException
+        H-->>C: 400 · 400-1 "authorization-Size-..."
+    end
+    V->>PC: 검증 통과
+    PC->>PC: "Bearer " 제거 → apiKey
+    PC->>MS: findByApiKey(apiKey)
     alt 없는 apiKey
-        Ctrl-->>H: throw ServiceException("401-1", ...)
+        PC-->>H: throw ServiceException("401-1")
         H-->>C: 401 · 401-1 "존재하지 않는 apiKey 입니다."
     end
-    MS-->>Ctrl: Member(actor)
-    Ctrl->>PS: write(actor, title, content)
-    PS-->>Ctrl: Post
-    Ctrl->>A: return RsData("201-1", ..., PostDto)
-    A-->>C: 201 · 201-1 "N번 글이 작성되었습니다."
+    PC-->>C: 201 · 201-1 (ResponseAspect 가 상태코드 설정)
 ```
 
 포인트는 **성공과 실패가 서로 다른 길로 상태코드를 정한다**는 것입니다.
 
 - **성공**: 컨트롤러가 `RsData` 를 *반환* → [`ResponseAspect`](src/main/java/com/back/global/aspect/ResponseAspect.java) 가 resultCode 앞자리로 상태코드를 설정
 - **실패**: 컨트롤러가 예외를 *던짐* → 반환값이 없으니 Aspect 는 동작하지 않음 → [`GlobalExceptionHandler`](src/main/java/com/back/global/globalExceptionHandler/GlobalExceptionHandler.java) 가 직접 설정
+- **헤더 누락**: 컨트롤러에 들어가기도 전에 실패하고 처리기도 없음 → 스프링 기본 응답 (25강에서 처리)
 
 ### 응답 양식: RsData 와 resultCode
 
@@ -134,10 +150,13 @@ public Object handleResponse(ProceedingJoinPoint joinPoint) throws Throwable {
 
 | resultCode | HTTP | 의미 |
 |---|---|---|
-| `201-1` | 201 | 글 작성 성공 |
-| `400-1` | 400 | 요청 형식/검증 오류 (body, 파라미터) |
-| `401-1` | 401 | 인증 실패 — 존재하지 않는 apiKey |
+| `200-1` | 200 | 로그인 성공 (data 에 apiKey) |
+| `201-1` | 201 | 글 작성 / 회원가입 성공 |
+| `400-1` | 400 | 요청 형식/검증 오류 (body, 파라미터, 헤더 길이) |
+| `401-1` | 401 | 인증 실패 — 존재하지 않는 apiKey / 존재하지 않는 아이디(로그인) |
+| `401-2` | 401 | 로그인 비밀번호 불일치 |
 | `404-1` | 404 | 데이터 없음 (없는 글 번호 등) |
+| `409-1` | 409 | 회원가입 — 이미 존재하는 아이디 |
 
 ---
 
@@ -162,10 +181,78 @@ public Object handleResponse(ProceedingJoinPoint joinPoint) throws Throwable {
 | 4 | user2 | 유저2 | 1234 |
 | 5 | user3 | 유저3 | 1234 |
 
-### 2. 회원의 apiKey 확인 (H2 콘솔)
+### 2. 회원가입 · 로그인으로 apiKey 받기 (Swagger UI)
 
-apiKey 는 회원이 만들어질 때 `UUID.randomUUID()` 로 **랜덤 발급**됩니다. 아직 로그인 API 가 없으므로(18강~)
-지금은 DB 에서 직접 확인합니다.
+**회원가입** `POST /api/v1/members` → Try it out → `{ "username": "...", "password": "1234", "nickname": "..." }`
+
+![Swagger UI: 회원가입 201](docs/images/swagger-join-201.png)
+
+같은 username 으로 한 번 더 Execute 하면 409:
+
+![Swagger UI: 회원가입 409 중복](docs/images/swagger-join-409.png)
+
+**로그인** `POST /api/v1/members/login` → `{ "username": "user1", "password": "1234" }` → 응답의 `data.apiKey` 가 신분증입니다.
+
+![Swagger UI: 로그인 200, data.apiKey](docs/images/swagger-login-200.png)
+
+> **Swagger UI 로는 글 작성(Authorization 헤더)을 테스트할 수 없습니다.**
+> OpenAPI 규칙상 Swagger UI 는 이름이 `Authorization` 인 헤더 파라미터를 보내지 않습니다
+> (인증은 `securityScheme` 으로 따로 설정해야 함 — 강의 범위 밖). 글 작성은 Postman/curl 로 확인하세요.
+
+### 3. Postman 으로 글 작성
+
+저장소에 컬렉션이 들어 있습니다: [`postman/auth.postman_collection.json`](postman/auth.postman_collection.json)
+
+1. Postman → **Import** → 위 파일
+2. `회원/로그인` **Send** → Post-response 스크립트가 응답의 apiKey 를 콜렉션 변수 `apiKey` 에 저장 (22강)
+3. `글/작성` **Send** → **Authorization 탭**이 `Bearer Token` · `{{apiKey}}` 로 설정되어 있어
+   `Authorization: Bearer <apiKey>` 헤더가 자동으로 붙습니다 (24강) → `201`, `authorName: "유저1"`
+4. 로그인 body 를 `user2` 로 바꿔 다시 로그인 → 이후 `글/작성` 은 `유저2` 가 작성
+
+직접 만든다면: 글 작성 요청의 **Headers 탭이 아니라 Authorization 탭** → Type `Bearer Token` → Token `{{apiKey}}`.
+
+**Postman CLI 로 컬렉션 전체 실행** (`./gradlew bootRun` 상태에서)
+
+```bash
+postman collection run postman/auth.postman_collection.json
+```
+
+![Postman CLI: 가입 → 로그인(apiKey 교체) → Bearer 로 글 작성 → 쿼리스트링 apiKey 는 400](docs/images/postman-cli-run-bearer.png)
+
+### 4. curl 로 확인
+
+```bash
+# 1) 로그인 → apiKey
+curl -s -X POST localhost:8080/api/v1/members/login \
+  -H 'Content-Type: application/json' -d '{"username":"user1","password":"1234"}'
+
+# 2) Authorization: Bearer <apiKey> 로 글 작성 → 201
+curl -s -X POST localhost:8080/api/v1/posts \
+  -H 'Content-Type: application/json' -H 'Authorization: Bearer <위에서 받은 apiKey>' \
+  -d '{"title":"제목","content":"내용"}'
+
+# 3) 형식 오류 → 400-1
+curl -s -X POST localhost:8080/api/v1/posts \
+  -H 'Content-Type: application/json' -H 'Authorization: Bearer abc' -d '{"title":"제목","content":"내용"}'
+
+# 4) 헤더 누락 → 400 (스프링 기본 오류 JSON, 25강에서 RsData 로 처리)
+curl -s -X POST localhost:8080/api/v1/posts \
+  -H 'Content-Type: application/json' -d '{"title":"제목","content":"내용"}'
+```
+
+![curl 실행 결과](docs/images/curl-bearer.png)
+
+| 상황 | HTTP | resultCode | 어디서 걸리나 |
+|---|---|---|---|
+| 성공 | 201 | `201-1` | 컨트롤러 반환 → `ResponseAspect` |
+| 헤더 길이 오류 | 400 | `400-1` | `@Size` → `ConstraintViolationException` |
+| 없는 apiKey | 401 | `401-1` | `ServiceException` → `GlobalExceptionHandler` |
+| title 누락 | 400 | `400-1` | `@Valid` body → `MethodArgumentNotValidException` |
+| 헤더 누락 | 400 | — | `MissingRequestHeaderException` → 처리기 없음 (25강) |
+
+### 5. (참고) H2 콘솔에서 apiKey 직접 보기
+
+로그인 API 가 생기기 전(008 단계)에 쓰던 방법입니다. DB 에 무엇이 저장되는지 보는 용도로 남겨 둡니다.
 
 **① 접속** — JDBC URL `jdbc:h2:./db_dev`, User Name `sa`, Password 비움 → **Connect**
 
@@ -182,80 +269,6 @@ SELECT ID, USERNAME, NICKNAME, API_KEY FROM MEMBER;
 > - dev 프로필은 **파일 DB**(`./db_dev.mv.db`)를 씁니다. 샘플 데이터는 회원이 없을 때만 만들어지므로 재시작해도 apiKey 는 그대로입니다.
 > - `db_dev.mv.db` 를 지우고 다시 실행하면 **새 apiKey** 가 발급됩니다. (스크린샷의 키는 제 로컬 값이라 여러분과 다릅니다)
 > - 프로젝트를 여러 위치(IDE, 다른 폴더)에서 실행하면 `./db_dev` 도 위치마다 따로 생깁니다. 키가 안 맞으면 실행 위치를 확인하세요.
-
-### 3. Swagger UI 로 글 작성
-
-`POST /api/v1/posts` → **Try it out** → `apiKey` 에 user1 의 키, body 에 JSON → **Execute**
-
-![Swagger UI: apiKey 파라미터와 요청 본문 입력](docs/images/swagger-write-request.png)
-
-**성공 (201)** — `authorId: 3`, `authorName: "유저1"`. apiKey 의 주인이 작성자가 됩니다.
-
-![Swagger UI: 201 응답](docs/images/swagger-write-201.png)
-
-**없는 apiKey (401)** — `00000000-0000-0000-0000-000000000000` 처럼 형식은 맞지만 DB 에 없는 키
-
-![Swagger UI: 401 응답](docs/images/swagger-write-401.png)
-
-> Swagger UI 는 `@Size(min = 30, max = 50)` 를 OpenAPI 의 `minLength/maxLength` 로 읽어서
-> **브라우저에서 먼저 막습니다.** 그래서 짧은 키(400)는 Swagger 로는 서버까지 가지 않습니다 → curl/Postman 으로 확인하세요.
-
-### 4. Postman 으로 글 작성
-
-1. 오른쪽 위 **No Environment** → **Environments** → **+** → 이름 `local`
-2. 변수 추가 후 저장, 오른쪽 위에서 `local` 선택
-
-   | Variable | Value |
-   |---|---|
-   | `baseURL` | `http://localhost:8080` |
-   | `user1ApiKey` | H2 콘솔에서 확인한 user1 의 API_KEY |
-   | `user2ApiKey` | user2 의 API_KEY |
-
-3. 요청 만들기
-   - `POST {{baseURL}}/api/v1/posts`
-   - **Params** 탭: `apiKey` = `{{user1ApiKey}}` (URL 에 `?apiKey=...` 가 자동으로 붙음)
-   - **Body** → raw → JSON: `{ "title": "제목", "content": "내용" }`
-4. **Send** → `201`, `authorName: "유저1"`
-5. `{{user2ApiKey}}` 로 바꿔 보내면 `authorName: "유저2"` — **같은 API, 다른 신분증 → 다른 작성자**
-
-**Tests** 탭에 붙여 두면 매번 눈으로 확인하지 않아도 됩니다.
-
-```js
-// 응답 상태코드와 RsData 양식을 자동으로 검증한다.
-pm.test("201 Created", () => pm.response.to.have.status(201));
-pm.test("resultCode 201-1", () => pm.expect(pm.response.json().resultCode).to.eql("201-1"));
-pm.test("작성자 = apiKey 주인", () => pm.expect(pm.response.json().data.authorName).to.eql("유저1"));
-```
-
-> 컬렉션의 "작성 - without title" 같은 **body 오류 테스트에도 apiKey 를 넣어야** 합니다.
-> 빠지면 body 오류보다 apiKey 누락(400 `apiKey-NotBlank-...`)이 먼저 걸립니다.
-
-### 5. curl 로 실패 케이스 확인
-
-```bash
-# apiKey 누락 → 400
-curl -s -X POST 'http://localhost:8080/api/v1/posts' \
-  -H 'Content-Type: application/json' -d '{"title":"제목","content":"내용"}'
-# {"resultCode":"400-1","msg":"apiKey-NotBlank-must not be blank","data":null}
-
-# 너무 짧은 apiKey → 400 (DB 조회 전에 @Size 에서 걸러짐)
-curl -s -X POST 'http://localhost:8080/api/v1/posts?apiKey=abc' \
-  -H 'Content-Type: application/json' -d '{"title":"제목","content":"내용"}'
-# {"resultCode":"400-1","msg":"apiKey-Size-size must be between 30 and 50","data":null}
-
-# 형식은 맞지만 없는 apiKey → 401
-curl -s -X POST 'http://localhost:8080/api/v1/posts?apiKey=00000000-0000-0000-0000-000000000000' \
-  -H 'Content-Type: application/json' -d '{"title":"제목","content":"내용"}'
-# {"resultCode":"401-1","msg":"존재하지 않는 apiKey 입니다.","data":null}
-```
-
-| 상황 | HTTP | resultCode | 어디서 걸리나 |
-|---|---|---|---|
-| 성공 | 201 | `201-1` | 컨트롤러 반환 → `ResponseAspect` |
-| apiKey 누락 | 400 | `400-1` | `@NotBlank` → `ConstraintViolationException` |
-| apiKey 길이 오류 | 400 | `400-1` | `@Size` → `ConstraintViolationException` |
-| 없는 apiKey | 401 | `401-1` | `ServiceException` → `GlobalExceptionHandler` |
-| title 누락 | 400 | `400-1` | `@Valid` body → `MethodArgumentNotValidException` |
 
 ---
 
@@ -302,6 +315,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`014`](https://github.com/zoek1211/auth/tree/014) | 로그인 API, 성공 시 apiKey 반환 | 20강 | [`020`](https://github.com/jhs512/p-14181-2/tree/020), [`020-2`](https://github.com/jhs512/p-14181-2/tree/020-2) | [#10](https://github.com/zoek1211/auth/issues/10) |
 | [`015`](https://github.com/zoek1211/auth/tree/015) | Postman 컬렉션: 콜렉션 변수 apiKey, 로그인 시 자동 갱신 | 21~22강 | - | [#11](https://github.com/zoek1211/auth/issues/11) |
 | [`016`](https://github.com/zoek1211/auth/tree/016) | apiKey 를 Authorization: Bearer 헤더로 + Postman Bearer Token | 23~24강 | [`023`](https://github.com/jhs512/p-14181-2/tree/023) | [#12](https://github.com/zoek1211/auth/issues/12) |
+| [`017`](https://github.com/zoek1211/auth/tree/017) | 정리: V2 강의 코드와 다른 점, 계획 체크, README 개요 · 스크린샷 | - | - | - |
 
 ---
 
@@ -779,7 +793,18 @@ void t13() throws Exception {
 - **400 과 401 의 경계**: 형식이 틀리면 400(요청이 잘못됨), 형식은 맞는데 주인이 없으면 401(누구인지 모름).
 - **username unique**: 같은 username 이 둘이면 `findByUsername` 이 결과 두 개로 깨집니다. DB 가 막아주는 게 가장 확실합니다.
 
-실행 화면은 [직접 실행해 보기](#직접-실행해-보기)에 있습니다.
+**실행 화면 (008 시점, Swagger UI)** — 이때는 apiKey 를 쿼리스트링으로 받아서 Swagger 의 파라미터 입력칸으로 보낼 수 있었습니다.
+apiKey 는 [H2 콘솔](#5-참고-h2-콘솔에서-apikey-직접-보기)에서 직접 확인했습니다. (016 이후로는 헤더라서 Swagger 로 보낼 수 없음)
+
+![Swagger UI (008): apiKey 쿼리 파라미터와 요청 본문](docs/images/swagger-write-request.png)
+
+성공 201 — apiKey 의 주인(user1)이 작성자:
+
+![Swagger UI (008): 201 응답](docs/images/swagger-write-201.png)
+
+없는 apiKey → 401:
+
+![Swagger UI (008): 401 응답](docs/images/swagger-write-401.png)
 
 > **남은 문제 (17강)**: apiKey 는 username/password 와 달리 사람이 외워서 쓰기 어렵습니다.
 > 후속 강의에서 username/password 로 **로그인**하면 apiKey 를 받는 구조로 개선합니다.
@@ -864,6 +889,12 @@ public record MemberDto(int id, LocalDateTime createDate, LocalDateTime modifyDa
     }
 }
 ```
+
+**실행 화면 (Swagger UI)** — 가입 성공 201, 같은 username 으로 다시 가입하면 409
+
+![Swagger UI: 회원가입 201](docs/images/swagger-join-201.png)
+
+![Swagger UI: 회원가입 409](docs/images/swagger-join-409.png)
 
 **코드 읽기**
 - **409 Conflict**: 요청 형식은 맞지만(400 아님) **서버에 이미 있는 데이터와 충돌**합니다.
@@ -992,6 +1023,10 @@ String apiKey = JsonPath.read(loginResBody, "$.data.apiKey");
 mvc.perform(post("/api/v1/posts").param("apiKey", apiKey)...)
         .andExpect(jsonPath("$.data.authorName").value("무명")); // 방금 가입한 회원이 작성자
 ```
+
+**실행 화면 (Swagger UI)** — 로그인 200, `data.item` 은 공개 정보, `data.apiKey` 는 신분증
+
+![Swagger UI: 로그인 200](docs/images/swagger-login-200.png)
 
 **코드 읽기**
 - **006~007 단계와 비교**: 그때는 **글을 쓸 때마다** username/password 를 보냈습니다. 이제는 **로그인할 때 한 번만** 보내고,
@@ -1170,6 +1205,28 @@ Postman 이 `Authorization: Bearer <값>` 헤더를 알아서 만들어 줍니�
 - `./gradlew test` — 34개 통과
 - 실제 서버 + curl, Postman CLI (requests 6 · assertions 7 · failed 0)
 
+## 017 · 정리: V2 강의 코드와 다른 점
+
+> 변경분: [`016...017`](https://github.com/zoek1211/auth/compare/016...017)
+
+강사 저장소 [`023`](https://github.com/jhs512/p-14181-2/tree/023) 과 이 저장소 [`016`](https://github.com/zoek1211/auth/tree/016) 을 주석을 빼고 비교했습니다.
+**운영 코드(회원 컨트롤러·DTO·서비스, 글 작성)는 같습니다.** URL, 헤더 처리, resultCode, msg, DTO 필드 모두 일치합니다.
+
+| 구분 | 강사 코드 (`023`) | 이 저장소 (`016`) |
+|---|---|---|
+| 커밋 단위 | `018`, `018-2`, `019`, `020`, `020-2`, `023` (테스트 커밋 / 구현 커밋 분리) | 의미 단위 5개 (`012`~`016`), 각 커밋에 테스트 포함 |
+| Swagger | 회원 API 에 `@Operation` 없음 | `@Operation(summary = "회원가입" / "로그인")` 추가 |
+| 회원 테스트 | 가입 성공, 로그인 성공 | + 중복 가입 409(회원 수 불변), 검증 실패 400, 로그인 401-1/401-2(data 없음), 응답에 username/password/apiKey 미노출, **가입 → 로그인 → 글 작성** 전체 흐름 |
+| 서비스 테스트 | 없음 | `MemberServiceTest.t7` — 컨트롤러 없이 서비스 직접 호출해도 409-1 (규칙이 서비스에 있음을 고정) |
+| 글 작성 테스트 | 성공 케이스에 헤더 추가 | + 헤더 누락 400(`MissingRequestHeaderException`), 형식 오류 `authorization-Size-...`, 쿼리스트링 apiKey 거부, `Bearer ` 없이도 통과(한계 고정) |
+| Postman | 강의 화면에서 GUI 로 설정 | [`postman/auth.postman_collection.json`](postman/auth.postman_collection.json) 커밋, Postman CLI 로 실행 검증 |
+| 주석 | 거의 없음 | 강의 번호와 이유를 담은 공부용 주석 |
+
+**계획 체크**: [`tasks/plan-v2.md`](tasks/plan-v2.md) 모두 완료 (push 는 요청 시)
+
+**범위 밖 (후속 강의)**: 헤더 누락 `MissingRequestHeaderException` RsData 처리(25강), 인증 로직 공통화(Rq 등),
+댓글 작성 인증, 수정·삭제 인가, 비밀번호 암호화, 쿠키·JWT·Spring Security
+
 ---
 
 ## 자주 헷갈리는 점
@@ -1187,8 +1244,31 @@ Aspect 는 `joinPoint.proceed()` 가 **값을 반환한 다음**에 상태코드
 그래서 `GlobalExceptionHandler` 에서 `HttpServletResponse` 로 직접 설정합니다.
 
 **Q. apiKey 를 쿼리스트링에 넣어도 안전한가요?**
-학습 단계의 단순화입니다. 실무에서는 URL 이 서버 로그·브라우저 기록에 남기 때문에 보통 **헤더**(`Authorization`, `X-API-KEY`)나 쿠키로 보냅니다.
-이 저장소 범위 밖(쿠키·JWT 는 후속 강의)입니다.
+아니요. URL 은 서버 접근 로그·브라우저 기록·프록시 로그에 남습니다. 그래서 [016](#016--authorization-bearer-헤더)에서
+표준 위치인 **`Authorization` 헤더**로 옮겼습니다. 단, 헤더도 **HTTPS 가 아니면** 네트워크에서 그대로 보입니다.
+
+**Q. `@RequestHeader` 가 없으면 왜 RsData 가 아닌 오류가 나오나요?**
+헤더 누락은 컨트롤러 메서드가 실행되기 **전**, 파라미터를 채우는 단계에서 `MissingRequestHeaderException` 으로 실패합니다.
+`GlobalExceptionHandler` 에 이 예외 처리기가 아직 없어서 스프링 기본 오류 응답이 나갑니다 (dev 에서는 스택트레이스까지). 25강에서 처리합니다.
+
+**Q. `Authorization` 헤더를 `authorization` 으로 보내도 되나요?**
+됩니다. HTTP 헤더 이름은 **대소문자를 구분하지 않습니다.** `@RequestHeader("Authorization")` 도 대소문자 무관하게 찾습니다.
+
+**Q. `Bearer ` 를 안 붙이고 apiKey 만 보내도 되던데요?**
+`authorization.replace("Bearer ", "")` 는 접두어가 없으면 아무것도 바꾸지 않기 때문입니다 (`ApiV1PostControllerTest.t15` 로 고정).
+엄격하게 하려면 `startsWith("Bearer ")` 를 확인하고 아니면 401 을 주면 됩니다. 강의 계약을 따르기 위해 지금은 그대로 둡니다.
+
+**Q. Swagger UI 에서 글 작성이 안 돼요.**
+Swagger UI 는 OpenAPI 규칙상 이름이 `Authorization` 인 헤더 파라미터를 보내지 않습니다. 인증 헤더는 `securityScheme`(Authorize 버튼)으로
+설정해야 하는데 강의 범위 밖입니다. Postman/curl 로 테스트하세요.
+
+**Q. 로그인 응답의 apiKey 를 왜 MemberDto 에 넣지 않았나요?**
+MemberDto 는 남에게 보여주는 곳(예: 작성자 정보)에도 쓰이는 "공개용" 모양입니다. 신분증을 거기 넣으면 남의 apiKey 가 새어 나갑니다.
+그래서 로그인 응답에서만 `{ item, apiKey }` 로 **따로** 줍니다.
+
+**Q. 서버는 기억력이 없다면서 "로그인 상태"는 어떻게 유지되나요?**
+서버는 여전히 아무것도 기억하지 않습니다. **클라이언트가 apiKey 를 저장해 두고 매 요청마다 보내는 것**이 로그인 상태입니다.
+Postman 에서는 콜렉션 변수가, 브라우저에서는 쿠키(2부)가 이 역할을 합니다.
 
 **Q. 회원의 apiKey 가 Postman 에 적어둔 것과 다르게 바뀌었어요.**
-`db_dev.mv.db` 를 지웠거나, 다른 폴더에서 실행해 다른 DB 파일을 쓰고 있는 경우입니다. [H2 콘솔](#2-회원의-apikey-확인-h2-콘솔)에서 다시 확인하세요.
+`db_dev.mv.db` 를 지웠거나, 다른 폴더에서 실행해 다른 DB 파일을 쓰고 있는 경우입니다. 다시 로그인하면(콜렉션의 `회원/로그인`) 자동으로 갱신됩니다.
