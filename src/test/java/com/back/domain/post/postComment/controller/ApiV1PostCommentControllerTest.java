@@ -1,5 +1,7 @@
 package com.back.domain.post.postComment.controller;
 
+import com.back.domain.member.member.entity.Member;
+import com.back.domain.member.member.service.MemberService;
 import com.back.domain.post.post.entity.Post;
 import com.back.domain.post.post.service.PostService;
 import com.back.domain.post.postComment.entity.PostComment;
@@ -17,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -30,6 +33,13 @@ public class ApiV1PostCommentControllerTest {
     private MockMvc mvc;
     @Autowired
     private PostService postService;
+    @Autowired
+    private MemberService memberService;
+
+    // 테스트용: 샘플 회원의 apiKey (실행할 때마다 새 UUID 라 하드코딩할 수 없다)
+    private String apiKeyOf(String username) {
+        return memberService.findByUsername(username).get().getApiKey();
+    }
 
     @Test
     @DisplayName("댓글 단건조회")
@@ -143,10 +153,14 @@ public class ApiV1PostCommentControllerTest {
     @DisplayName("댓글 작성")
     void t5() throws Exception {
         int postId = 1;
+        // 29강: 헤더 apiKey 의 주인이 작성자가 된다.
+        Member actor = memberService.findByUsername("user1").get();
+        String actorApiKey = actor.getApiKey();
 
         ResultActions resultActions = mvc
                 .perform(
                         post("/api/v1/posts/%d/comments".formatted(postId))
+                                .header("Authorization", "Bearer " + actorApiKey)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -172,5 +186,81 @@ public class ApiV1PostCommentControllerTest {
                 .andExpect(jsonPath("$.data.authorName").value(postComment.getAuthor().getName()))
                 .andExpect(jsonPath("$.data.postId").value(postComment.getPost().getId()))
                 .andExpect(jsonPath("$.data.content").value("내용"));
+    }
+
+    // ===== 댓글 작성 인증 (29강) =====
+
+    @Test
+    @DisplayName("댓글 작성, 작성자 = apiKey 의 주인 (더 이상 user1 고정 아님)")
+    void t6() throws Exception {
+        int postId = 1;
+
+        // user1 이 아닌 회원으로 보내야 "고정값이 아니라 요청자"임을 확인할 수 있다.
+        ResultActions resultActions = mvc
+                .perform(
+                        post("/api/v1/posts/%d/comments".formatted(postId))
+                                .header("Authorization", "Bearer " + apiKeyOf("user3"))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "content": "유저3의 댓글"
+                                        }
+                                        """)
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.authorName").value("유저3"));
+    }
+
+    @Test
+    @DisplayName("댓글 작성, 존재하지 않는 apiKey → 401-1, 댓글은 생기지 않는다")
+    void t7() throws Exception {
+        int postId = 1;
+        int commentCountBefore = postService.findById(postId).get().getComments().size();
+
+        ResultActions resultActions = mvc
+                .perform(
+                        post("/api/v1/posts/%d/comments".formatted(postId))
+                                .header("Authorization", "Bearer 00000000-0000-0000-0000-000000000000")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "content": "내용"
+                                        }
+                                        """)
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(handler().methodName("write"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-1"));
+
+        assertThat(postService.findById(postId).get().getComments()).hasSize(commentCountBefore);
+    }
+
+    @Test
+    @DisplayName("댓글 작성, 형식이 맞지 않는 Authorization → 400-1 (@Validated 가 있어야 동작)")
+    void t8() throws Exception {
+        ResultActions resultActions = mvc
+                .perform(
+                        post("/api/v1/posts/1/comments")
+                                .header("Authorization", "Bearer short-key")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "content": "내용"
+                                        }
+                                        """)
+                )
+                .andDo(print());
+
+        // 컨트롤러에 @Validated 가 없으면 @Size 가 무시되고 DB 조회까지 가서 401-1 이 된다. (강사 029 의 동작)
+        resultActions
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"))
+                .andExpect(jsonPath("$.msg").value("authorization-Size-size must be between 30 and 50"));
     }
 }

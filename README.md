@@ -48,6 +48,7 @@
 - [020 · Postman: 인증정보 상속 (콜렉션 → 폴더 → 요청)](#020--postman-인증정보-상속-콜렉션--폴더--요청)
 - [021 · 글 수정: 인증 + 인가(작성자 본인만)](#021--글-수정-인증--인가작성자-본인만)
 - [022 · 글 삭제: 인증 + 인가](#022--글-삭제-인증--인가)
+- [023 · 댓글 작성: 작성자 = 요청자](#023--댓글-작성-작성자--요청자)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -325,6 +326,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`020`](https://github.com/zoek1211/auth/tree/020) | Postman: 콜렉션 수준 Bearer, 폴더·요청은 상속 | 26강 | - | [#14](https://github.com/zoek1211/auth/issues/14) |
 | [`021`](https://github.com/zoek1211/auth/tree/021) | 글 수정: 인증 + 인가(작성자 본인만, 403-1) | 27강 | [`027`](https://github.com/jhs512/p-14181-2/tree/027) | [#15](https://github.com/zoek1211/auth/issues/15) |
 | [`022`](https://github.com/zoek1211/auth/tree/022) | 글 삭제: 인증 + 인가(403-1) | 28강 | [`028`](https://github.com/jhs512/p-14181-2/tree/028) | [#16](https://github.com/zoek1211/auth/issues/16) |
+| [`023`](https://github.com/zoek1211/auth/tree/023) | 댓글 작성: 인증, 작성자 = 요청자 (user1 고정 제거) | 29강 | [`029`](https://github.com/jhs512/p-14181-2/tree/029) | [#17](https://github.com/zoek1211/auth/issues/17) |
 
 ---
 
@@ -1486,6 +1488,57 @@ pm.collectionVariables.set("lastPostId", pm.response.json().data.id);
 **확인**
 - `./gradlew test` — 37개 통과
 - 실제 서버 + curl, Postman CLI 두 번 연속 실행 (requests 10 · assertions 11 · failed 0)
+
+## 023 · 댓글 작성: 작성자 = 요청자
+
+> 변경분: [`022...023`](https://github.com/zoek1211/auth/compare/022...023) · 강의 29강
+
+5강부터 남아 있던 임시 코드 `memberService.findByUsername("user1")` — **누가 보내든 댓글 작성자는 user1** — 을 없앱니다.
+글 작성과 같은 방식으로 헤더 apiKey 의 주인을 작성자로 합니다.
+
+**바꾼 점**
+- [`ApiV1PostCommentController`](https://github.com/zoek1211/auth/blob/023/src/main/java/com/back/domain/post/postComment/controller/ApiV1PostCommentController.java)
+  - `write`: `@RequestHeader("Authorization")` + apiKey → 회원 (401-1)
+  - 클래스에 `@Validated` 추가 (강사 코드에는 없음 — 아래 "코드 읽기")
+- [`ApiV1PostCommentControllerTest`](https://github.com/zoek1211/auth/blob/023/src/test/java/com/back/domain/post/postComment/controller/ApiV1PostCommentControllerTest.java)
+  - t5 댓글 작성: user1 의 apiKey 를 헤더로
+  - (강의에 없음) t6 **user3** 으로 작성 → `authorName` = 유저3 (user1 고정이 아님을 확인), t7 없는 apiKey → 401-1 + 댓글 수 그대로, t8 형식 오류 → 400-1
+- Postman: `댓글` 폴더 + `댓글/작성` (만든 댓글 번호를 `lastCommentId` 에 저장)
+
+**핵심 코드**
+
+```java
+// ApiV1PostCommentController.write (023)
+public RsData<PostCommentDto> write(
+        @PathVariable int postId,
+        @Valid @RequestBody PostCommentWriteReqBody reqBody,
+        @NotBlank @Size(min = 30, max = 50) @RequestHeader("Authorization") String authorization
+) {
+    // Before (5강~): Member actor = memberService.findByUsername("user1").get();
+    // After  (29강): 헤더 apiKey 의 주인이 작성자 (네 번째 복붙)
+    String apiKey = authorization.replace("Bearer ", "");
+    Member actor = memberService.findByApiKey(apiKey)
+            .orElseThrow(() -> new ServiceException("401-1", "존재하지 않는 apiKey 입니다."));
+
+    Post post = postService.findById(postId).get();
+    PostComment postComment = postService.writeComment(actor, post, reqBody.content);
+    // ...
+}
+```
+
+**실행 확인 — curl** (user3 으로 로그인 → 작성자 유저3, 헤더 없으면 400-1)
+
+![curl: user3 의 apiKey 로 댓글 작성 → authorName 유저3, 헤더 없이 → 400-1](docs/images/curl-comment-write.png)
+
+**코드 읽기**
+- **왜 `@Validated` 를 붙였나?** 파라미터에 직접 붙인 `@NotBlank @Size` 는 클래스에 `@Validated` 가 있어야 동작합니다(9강).
+  강사 `029` 의 댓글 컨트롤러에는 없어서, `"Bearer short-key"` 를 보내면 검증 없이 DB 조회까지 가서 401-1 이 됩니다.
+  여기서는 글 컨트롤러와 같게 400-1 이 나도록 붙였습니다 (t8 이 이 차이를 고정).
+- **테스트를 user3 으로 하는 이유**: user1 로만 테스트하면 "user1 고정 코드"가 남아 있어도 통과합니다. 다른 회원으로 보내야 진짜로 바뀌었는지 알 수 있습니다.
+
+**확인**
+- `./gradlew test` — 40개 통과
+- 실제 서버 + curl, Postman CLI (requests 11 · assertions 12 · failed 0)
 
 ---
 

@@ -19,6 +19,11 @@
       "key": "lastPostId",
       "value": "",
       "description": "글/작성 이 방금 만든 글 번호 (28강 삭제 요청에서 사용)"
+    },
+    {
+      "key": "lastCommentId",
+      "value": "",
+      "description": "댓글/작성 이 방금 만든 댓글 번호 (30강 수정·삭제 요청에서 사용)"
     }
   ],
   "item": [
@@ -505,6 +510,66 @@
               ]
             },
             "description": "28강: 3번 글 작성자는 user2 → 403. 권한 체크가 삭제보다 먼저라 글은 남아 있다."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "댓글",
+      "description": "29강~: 댓글 작성·수정·삭제. 인증은 콜렉션 Bearer 를 상속(26강).",
+      "item": [
+        {
+          "name": "작성",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created, 작성자 = 로그인한 회원(유저1)\", () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"201-1\");",
+                  "  pm.expect(pm.response.json().data.authorName).to.eql(\"유저1\");",
+                  "});",
+                  "",
+                  "// 30강: 방금 쓴 댓글 번호 저장 → 뒤의 수정·삭제 요청에서 사용",
+                  "pm.collectionVariables.set(\"lastCommentId\", pm.response.json().data.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/posts/1/comments",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "posts",
+                "1",
+                "comments"
+              ]
+            },
+            "description": "29강: 작성자 = 헤더 apiKey 의 주인(로그인한 user1). 더 이상 user1 고정 코드가 아니다.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"content\": \"댓글 내용\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "response": []
         }
