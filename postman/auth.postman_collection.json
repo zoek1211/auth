@@ -1,0 +1,231 @@
+{
+  "info": {
+    "name": "auth",
+    "description": "slog 14181 학습 저장소 API 컬렉션.\n\n- 콜렉션 변수 `apiKey` 를 모든 인증 요청이 함께 쓴다. (21강)\n- `회원/로그인` 이 성공하면 Post-response 스크립트가 `apiKey` 를 자동으로 갱신한다. (22강)\n\n실행: `./gradlew bootRun` 후 Postman 에서 Import, 또는 `postman collection run postman/auth.postman_collection.json`",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseURL",
+      "value": "http://localhost:8080",
+      "description": "서버 주소"
+    },
+    {
+      "key": "apiKey",
+      "value": "",
+      "description": "현재 로그인한 회원의 apiKey. 로그인 요청이 성공할 때마다 자동으로 바뀐다. (22강)"
+    }
+  ],
+  "item": [
+    {
+      "name": "회원",
+      "item": [
+        {
+          "name": "회원가입",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 실행할 때마다 다른 username 을 만든다. (같은 username 으로 두 번 가입하면 409-1)",
+                  "pm.collectionVariables.set(\"joinUsername\", \"user\" + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created, resultCode 201-1\", () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"201-1\");",
+                  "});",
+                  "",
+                  "// 최소공개원칙: 가입 응답에도 apiKey 는 없다. (받으려면 로그인)",
+                  "pm.test(\"가입 응답에 apiKey 없음\", () => {",
+                  "  pm.expect(pm.response.json().data).to.not.have.property(\"apiKey\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"{{joinUsername}}\",\n    \"password\": \"1234\",\n    \"nickname\": \"무명\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseURL}}/api/v1/members",
+              "host": ["{{baseURL}}"],
+              "path": ["api", "v1", "members"]
+            },
+            "description": "18강. 성공 201-1, 이미 있는 username 409-1"
+          }
+        },
+        {
+          "name": "로그인",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 22강: 로그인이 성공하면 응답의 apiKey 를 콜렉션 변수에 저장한다.",
+                  "// → 이후 모든 요청의 {{apiKey}} 가 방금 로그인한 회원의 신분증으로 바뀐다.",
+                  "",
+                  "// ✅ 200(OK)이 아니면 바로 종료(early return) — 실패한 로그인으로 기존 apiKey 를 지우지 않기 위해",
+                  "if (pm.response.code !== 200) {",
+                  "  console.log(`응답 코드가 200이 아님: ${pm.response.code}`);",
+                  "  return;",
+                  "}",
+                  "",
+                  "// ✅ 200일 때만 apiKey 추출 (?. : 중간 값이 없어도 에러 대신 undefined)",
+                  "const apiKey = pm.response.json()?.data?.apiKey;",
+                  "",
+                  "if (!apiKey) {",
+                  "  console.warn(\"apiKey가 응답에 없습니다.\");",
+                  "  return;",
+                  "}",
+                  "",
+                  "// ✅ 컬렉션 변수 저장",
+                  "pm.collectionVariables.set(\"apiKey\", apiKey);",
+                  "console.log(`apiKey 교체 : ${apiKey}`);",
+                  "",
+                  "pm.test(\"200 OK, resultCode 200-1, apiKey 저장됨\", () => {",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"200-1\");",
+                  "  pm.expect(pm.collectionVariables.get(\"apiKey\")).to.eql(apiKey);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"username\": \"user1\",\n    \"password\": \"1234\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseURL}}/api/v1/members/login",
+              "host": ["{{baseURL}}"],
+              "path": ["api", "v1", "members", "login"]
+            },
+            "description": "20강. 성공 200-1 + data.apiKey, 실패 401-1 / 401-2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "글",
+      "item": [
+        {
+          "name": "다건 조회",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK, 배열\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/posts",
+              "host": ["{{baseURL}}"],
+              "path": ["api", "v1", "posts"]
+            }
+          }
+        },
+        {
+          "name": "작성",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created, 작성자 = 로그인한 회원(유저1)\", () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"201-1\");",
+                  "  pm.expect(pm.response.json().data.authorName).to.eql(\"유저1\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"title\": \"제목\",\n    \"content\": \"내용\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseURL}}/api/v1/posts?apiKey={{apiKey}}",
+              "host": ["{{baseURL}}"],
+              "path": ["api", "v1", "posts"],
+              "query": [
+                {
+                  "key": "apiKey",
+                  "value": "{{apiKey}}",
+                  "description": "21강: 콜렉션 변수. 로그인하면 자동으로 바뀐다(22강)."
+                }
+              ]
+            },
+            "description": "15강 계약: 쿼리스트링 apiKey. 성공 201-1, 없는 apiKey 401-1"
+          }
+        },
+        {
+          "name": "작성 - 없는 apiKey",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401, resultCode 401-1\", () => {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"401-1\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"title\": \"제목\",\n    \"content\": \"내용\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseURL}}/api/v1/posts?apiKey=00000000-0000-0000-0000-000000000000",
+              "host": ["{{baseURL}}"],
+              "path": ["api", "v1", "posts"],
+              "query": [
+                { "key": "apiKey", "value": "00000000-0000-0000-0000-000000000000" }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -33,6 +33,7 @@
 - [012 · 회원가입 API](#012--회원가입-api)
 - [013 · 중복 체크를 서비스로 (리팩토링)](#013--중복-체크를-서비스로-리팩토링)
 - [014 · 로그인 API — apiKey 발급](#014--로그인-api--apikey-발급)
+- [015 · Postman 콜렉션 변수 apiKey 자동 갱신](#015--postman-콜렉션-변수-apikey-자동-갱신)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -298,6 +299,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`012`](https://github.com/zoek1211/auth/tree/012) | 회원가입 API + MemberDto | 18강 | [`018`](https://github.com/jhs512/p-14181-2/tree/018), [`018-2`](https://github.com/jhs512/p-14181-2/tree/018-2) | [#8](https://github.com/zoek1211/auth/issues/8) |
 | [`013`](https://github.com/zoek1211/auth/tree/013) | username 중복 체크를 서비스로 이동 (리팩토링) | 19강 | [`019`](https://github.com/jhs512/p-14181-2/tree/019) | [#9](https://github.com/zoek1211/auth/issues/9) |
 | [`014`](https://github.com/zoek1211/auth/tree/014) | 로그인 API, 성공 시 apiKey 반환 | 20강 | [`020`](https://github.com/jhs512/p-14181-2/tree/020), [`020-2`](https://github.com/jhs512/p-14181-2/tree/020-2) | [#10](https://github.com/zoek1211/auth/issues/10) |
+| [`015`](https://github.com/zoek1211/auth/tree/015) | Postman 컬렉션: 콜렉션 변수 apiKey, 로그인 시 자동 갱신 | 21~22강 | - | [#11](https://github.com/zoek1211/auth/issues/11) |
 
 ---
 
@@ -1000,6 +1002,72 @@ mvc.perform(post("/api/v1/posts").param("apiKey", apiKey)...)
 > **남은 문제 (21강)**: 로그인 응답의 apiKey 를 Postman 의 **모든 요청에 손으로 복사**해 넣어야 합니다.
 
 **확인**: `./gradlew test` — 33개 통과
+
+## 015 · Postman 콜렉션 변수 apiKey 자동 갱신
+
+> 변경분: [`014...015`](https://github.com/zoek1211/auth/compare/014...015) · 강의 21~22강
+
+21·22강은 Postman 설정 강의라 서버 코드는 바뀌지 않습니다.
+이 저장소에서는 설정을 **컬렉션 파일로 커밋**해서 누구나 Import 해서 같은 환경을 재현할 수 있게 했습니다.
+
+| 강의 | 문제 | 해결 |
+|---|---|---|
+| 21강 | 요청마다 apiKey 를 손으로 붙여 넣는다 | 콜렉션 변수 `apiKey` 를 만들고 모든 요청에서 `?apiKey={{apiKey}}` 로 참조 |
+| 22강 | 다른 회원으로 바꾸려면 로그인 응답의 apiKey 를 변수에 손으로 복사 | 로그인 요청의 **Post-response 스크립트**가 성공 시 자동으로 변수 갱신 |
+
+**바꾼 점**
+- [`postman/auth.postman_collection.json`](https://github.com/zoek1211/auth/blob/015/postman/auth.postman_collection.json) (신규)
+  - 콜렉션 변수 `baseURL`, `apiKey`
+  - `회원/회원가입` (실행마다 다른 username), `회원/로그인` (+ apiKey 저장 스크립트)
+  - `글/다건 조회`, `글/작성` (`?apiKey={{apiKey}}`), `글/작성 - 없는 apiKey`
+  - 요청마다 Tests(상태코드, resultCode, 작성자) 포함
+
+**핵심 코드** — `로그인` 요청의 Post-response 스크립트 (22강)
+
+```js
+// ✅ 200(OK)이 아니면 바로 종료 — 실패한 로그인이 기존 apiKey 를 지우지 않게
+if (pm.response.code !== 200) {
+  console.log(`응답 코드가 200이 아님: ${pm.response.code}`);
+  return;
+}
+
+// ✅ 200일 때만 apiKey 추출 (?. : 중간 값이 없어도 에러 대신 undefined)
+const apiKey = pm.response.json()?.data?.apiKey;
+
+if (!apiKey) {
+  console.warn("apiKey가 응답에 없습니다.");
+  return;
+}
+
+// ✅ 콜렉션 변수 저장 → 이후 모든 요청의 {{apiKey}} 가 이 값으로 바뀐다.
+pm.collectionVariables.set("apiKey", apiKey);
+console.log(`apiKey 교체 : ${apiKey}`);
+```
+
+**사용법**
+1. Postman → **Import** → `postman/auth.postman_collection.json`
+2. `회원/로그인` 실행 → 콘솔에 `apiKey 교체 : ...` → 컬렉션 **Variables** 탭에서 `apiKey` 값 확인
+3. `글/작성` 실행 → 작성자 = 로그인한 회원. 로그인 body 를 `user2` 로 바꿔 다시 로그인하면 이후 글은 `유저2` 가 작성
+
+**Postman CLI 로 전체 실행** (`./gradlew bootRun` 상태에서) — 로그인 → apiKey 자동 저장 → 그 키로 글 작성까지 한 번에 확인됩니다.
+
+```bash
+postman collection run postman/auth.postman_collection.json
+```
+
+![Postman CLI 컬렉션 실행: 로그인 후 apiKey 교체, 쿼리스트링 apiKey 로 글 작성](docs/images/postman-cli-run-query.png)
+
+**코드 읽기**
+- **콜렉션 변수 vs 환경 변수**: 콜렉션 변수는 그 컬렉션 안에서만 쓰이고 파일에 같이 저장됩니다.
+  환경 변수는 local/dev/prod 처럼 **서버를 바꿀 때** 씁니다. 여기서 `apiKey` 는 "이 컬렉션의 현재 로그인 상태"라 콜렉션 변수가 맞습니다.
+- **early return**: 로그인 실패(401) 응답에는 `data` 가 없습니다. 확인 없이 저장하면 `apiKey` 가 `undefined` 로 덮여
+  이후 요청이 전부 400 이 됩니다.
+- **서버 입장에서는 아무것도 바뀌지 않았다**: 서버는 여전히 기억력이 없고, 매 요청의 apiKey 만 봅니다.
+  "로그인 상태 유지"는 전적으로 **클라이언트(Postman)가 apiKey 를 저장해 두는 것**입니다. 브라우저라면 이 역할을 쿠키가 합니다(2부).
+
+> **남은 문제 (23강)**: 인증정보가 **쿼리스트링**(URL)에 있습니다. URL 은 서버 접근 로그·브라우저 기록·프록시 로그에 그대로 남습니다.
+
+**확인**: Postman CLI — requests 5 · assertions 6 · failed 0
 
 ---
 
