@@ -1,37 +1,46 @@
 package com.back.global.rq;
 
+import com.back.domain.member.member.entity.Member;
+import com.back.domain.member.member.service.MemberService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.aop.scope.ScopedObject;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.support.ScopeNotActiveException;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+
+import java.lang.reflect.Proxy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * {@link Rq} 의 @RequestScope 동작을 확인하는 테스트. (31~32강)
+ * {@link Rq} 가 싱글톤이어도 요청별로 올바르게 동작하는지 확인하는 테스트. (35강)
  *
- * <p>강사는 컨트롤러에서 {@code System.out.println(rq)} 로 확인했지만,
- * 여기서는 "프록시 → 현재 요청의 실제 객체" 연결을 테스트로 고정한다.
+ * <p>V2(025)에서는 같은 4개 테스트가 "@RequestScope 프록시 → 요청마다 다른 실제 Rq" 를 증명했다. (31~32강)
+ * 35강에서 @RequestScope 를 뺐으므로 그 시점 계약에 맞게 고쳤다:
+ * 이제 프록시는 Rq 가 아니라 Rq 안의 {@code req}(HttpServletRequest) 쪽에 있다.
  *
  * <p>MockMvc 없이 "요청 중인 상태"를 만들려고 {@link RequestContextHolder} 에 가짜 요청을 직접 넣는다/뺀다.
- * (스프링 MVC 도 실제 요청을 처리하는 동안 같은 곳에 현재 요청을 넣어 둔다.
- * request 스코프는 거기서 현재 요청을 찾고, 실제 Rq 를 그 요청의 attribute 로 보관한다.)
+ * (스프링 MVC 도 실제 요청을 처리하는 동안 같은 곳에 현재 요청을 넣어 두고,
+ * HttpServletRequest 프록시는 거기서 현재 요청을 찾는다.)
  */
 @ActiveProfiles("test")
 @SpringBootTest
 public class RqTest {
-    // 테스트 클래스도 싱글톤 컨트롤러와 같은 입장: 요청이 없을 때 주입받는다 → 프록시가 들어온다.
     @Autowired
     private Rq rq;
+    @Autowired
+    private ApplicationContext context;
+    @Autowired
+    private MemberService memberService;
 
     @AfterEach
     void clearRequest() {
@@ -39,56 +48,68 @@ public class RqTest {
         RequestContextHolder.resetRequestAttributes();
     }
 
-    /** 가짜 HTTP 요청 하나를 "현재 요청"으로 설정한다. */
-    private void startRequest() {
-        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
-    }
+    /** {@code Authorization: Bearer <username 의 apiKey>} 헤더를 가진 가짜 요청을 만든다. (아직 현재 요청으로 설정하지 않음) */
+    private RequestAttributes requestOf(String username) {
+        Member member = memberService.findByUsername(username).get();
 
-    /** 프록시가 지금 연결해 주는 실제 Rq 객체. (ScopedObject = 스코프 프록시가 구현하는 인터페이스) */
-    private Object currentTarget() {
-        return ((ScopedObject) rq).getTargetObject();
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer " + member.getApiKey());
+
+        return new ServletRequestAttributes(request);
     }
 
     @Test
-    @DisplayName("주입된 rq 는 실제 Rq 가 아니라 Rq 를 상속한 CGLIB 프록시다")
+    @DisplayName("주입된 rq 는 프록시가 아닌 실제 Rq, 대신 rq 안의 req 가 프록시다 (35강)")
     void t1() {
-        assertThat(AopUtils.isCglibProxy(rq)).isTrue();
-        assertThat(rq).isInstanceOf(Rq.class);           // 상속했으므로 Rq 타입으로 쓸 수 있다
-        assertThat(rq.getClass()).isNotEqualTo(Rq.class); // 하지만 클래스는 Rq$$SpringCGLIB$$0 같은 것
+        // V2: Rq$$SpringCGLIB$$0 (스코프 프록시) → 이제 진짜 Rq
+        assertThat(AopUtils.isAopProxy(rq)).isFalse();
+        assertThat(rq.getClass()).isEqualTo(Rq.class);
+
+        // HttpServletRequest 는 인터페이스라 JDK 동적 프록시가 주입된다. 이게 "마법의 카드키".
+        Object req = ReflectionTestUtils.getField(rq, "req");
+        assertThat(Proxy.isProxyClass(req.getClass())).isTrue();
     }
 
     @Test
-    @DisplayName("같은 요청 안에서는 rq 를 여러 번 써도 같은 실제 객체 (32강)")
+    @DisplayName("요청이 달라도 Rq 객체는 하나 (싱글톤)")
     void t2() {
-        startRequest();
+        RequestContextHolder.setRequestAttributes(requestOf("user1"));
+        Rq inRequest1 = context.getBean(Rq.class);
 
-        Object first = currentTarget();
-        Object second = currentTarget();
+        RequestContextHolder.setRequestAttributes(requestOf("user2")); // 새 요청
+        Rq inRequest2 = context.getBean(Rq.class);
 
-        assertThat(first).isSameAs(second);
-        assertThat(first.getClass()).isEqualTo(Rq.class); // 이쪽이 진짜 Rq
+        // V2 에서는 isNotSameAs 였다. (요청마다 실제 Rq 가 새로 생김)
+        assertThat(inRequest1).isSameAs(inRequest2).isSameAs(rq);
     }
 
     @Test
-    @DisplayName("요청이 다르면 실제 객체도 다르다 (F5 두 번 = 요청 2개)")
+    @DisplayName("Rq 는 하나여도 getActor() 는 그 순간의 요청 헤더를 읽는다 → 요청끼리 섞이지 않는다")
     void t3() {
-        startRequest();
-        Object inRequest1 = currentTarget();
+        RequestAttributes request1 = requestOf("user1");
+        RequestAttributes request2 = requestOf("user2");
 
-        startRequest(); // 새 요청
-        Object inRequest2 = currentTarget();
+        // 같은 rq 로 요청을 번갈아 처리 (서버 스레드가 요청 1, 2, 1 을 차례로 맡는 상황)
+        RequestContextHolder.setRequestAttributes(request1);
+        assertThat(rq.getActor().getUsername()).isEqualTo("user1");
 
-        assertThat(inRequest1).isNotSameAs(inRequest2);
+        RequestContextHolder.setRequestAttributes(request2);
+        assertThat(rq.getActor().getUsername()).isEqualTo("user2");
+
+        RequestContextHolder.setRequestAttributes(request1);
+        assertThat(rq.getActor().getUsername()).isEqualTo("user1");
     }
 
     @Test
-    @DisplayName("요청 밖에서 rq 를 쓰면 예외 (초기 데이터, 스케줄러 등에서는 Rq 를 쓸 수 없다)")
+    @DisplayName("요청 밖에서 rq.getActor() 를 쓰면 예외 (초기 데이터, 스케줄러 등에서는 Rq 를 쓸 수 없다)")
     void t4() {
         // 주의: @SpringBootTest(웹 환경 MOCK)는 테스트 메서드마다 가짜 요청을 미리 넣어 준다.
         // (ServletTestExecutionListener) → 그대로 두면 "요청 중"이라 예외가 안 난다. 직접 지워서 요청 밖을 만든다.
         RequestContextHolder.resetRequestAttributes();
 
-        assertThatThrownBy(this::currentTarget)
-                .isInstanceOf(ScopeNotActiveException.class);
+        // V2 는 Rq 프록시가 ScopeNotActiveException 을 냈다.
+        // 이제 Rq 는 있지만, req 프록시가 연결할 현재 요청이 없다 → IllegalStateException("No thread-bound request found")
+        assertThatThrownBy(rq::getActor)
+                .isInstanceOf(IllegalStateException.class);
     }
 }

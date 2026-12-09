@@ -6,7 +6,6 @@ import com.back.global.exception.ServiceException;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
-import org.springframework.web.context.annotation.RequestScope;
 
 /**
  * Rq = Request 의 줄임말. 컨트롤러들이 공통으로 쓰는 "현재 요청" 관련 기능을 모아둔 곳. (31강)
@@ -17,32 +16,27 @@ import org.springframework.web.context.annotation.RequestScope;
  * <p>34강: Rq 는 비즈니스 로직(서비스)이 아니라 <b>컨트롤러 수준의 중복</b>(요청에서 무언가 꺼내기)을 모으는 역할이다.
  * 그래서 서비스가 아니라 global/rq 에 두고, 컨트롤러에서만 쓴다.
  *
- * <h3>왜 @RequestScope 인가?</h3>
+ * <h3>왜 싱글톤이어도 되나? (35강)</h3>
+ * 31~34강(이 저장소 025~026)에서는 {@code @RequestScope} 로 요청마다 Rq 를 새로 만들었다.
+ * 하지만 Rq 는 요청별 값을 <b>필드에 저장하지 않는다.</b> 필드는 {@code memberService}(원래 싱글톤)와 {@code req} 뿐이다.
  * <ul>
- *   <li>기본 스코프(싱글톤) 빈은 앱 전체에 1개 → 모든 요청이 공유한다. "현재 요청"의 정보를 필드에 담으면 요청끼리 섞인다.</li>
- *   <li>@RequestScope 빈은 <b>HTTP 요청마다 새로 생기고 요청이 끝나면 버려진다.</b> → 요청별 상태를 안전하게 가질 수 있다.</li>
+ *   <li>싱글톤 빈에 주입되는 {@link HttpServletRequest} 는 실제 요청 객체가 아니라 스프링이 만든 <b>프록시</b>다.</li>
+ *   <li>프록시의 메서드({@code req.getHeader(...)})를 부르면, 그 순간 이 스레드가 처리 중인 <b>현재 요청</b>으로 호출을 넘긴다.</li>
+ *   <li>→ Rq 가 1개여도 요청 A 처리 중에는 A 의 헤더, 요청 B 처리 중에는 B 의 헤더를 읽는다. (강의의 "마법의 카드키")</li>
  * </ul>
+ * 오히려 요청마다 Rq 객체를 만들고 버리는 비용이 없어진다.
  *
- * <h3>싱글톤 컨트롤러에 요청마다 다른 Rq 를 어떻게 주입하나? (32강)</h3>
- * 컨트롤러는 앱 시작 시 1번 만들어지는데, 그때는 아직 요청이 없다.
- * 그래서 스프링은 진짜 Rq 대신 <b>프록시(대리 객체)</b>를 주입한다.
- * 프록시의 메서드를 호출하면 그 순간의 "현재 요청"에 붙은 실제 Rq 를 찾아(없으면 만들어) 호출을 넘긴다.
- * <ul>
- *   <li>같은 요청 안에서 rq 를 여러 번 써도 실제 Rq 는 1개 (매번 새로 생기지 않는다)</li>
- *   <li>요청이 다르면 실제 Rq 도 다르다 (F5 두 번 = 요청 2개 = Rq 2개)</li>
- *   <li>요청 밖(앱 시작 시 초기 데이터, 테스트 메서드 본문 등)에서 쓰면 예외</li>
- * </ul>
- * 이 동작은 {@code RqTest} 가 증명한다. (강사는 31강에서 println 으로 확인)
+ * <p><b>주의</b>: Rq 에 요청별 값(예: {@code private Member actor;} 캐시)을 필드로 두는 순간 요청끼리 섞인다.
+ * 그런 필드가 필요해지면 그때는 다시 {@code @RequestScope} 를 붙여야 한다.
+ *
+ * <p>이 동작은 {@code RqTest} 가 증명한다.
  */
-@Component
-// = @Scope(value = "request", proxyMode = ScopedProxyMode.TARGET_CLASS)
-// TARGET_CLASS: 인터페이스가 없으므로 Rq 를 상속한 CGLIB 프록시를 만든다.
-@RequestScope
+@Component // 기본 스코프 = 싱글톤 (35강에서 @RequestScope 제거)
 @RequiredArgsConstructor
 public class Rq {
     private final MemberService memberService;
-    // 현재 요청. 이것도 실제로는 프록시가 주입되어 "지금 처리 중인 요청"으로 연결된다.
-    // (Rq 자체가 요청마다 만들어지므로 여기서는 생성될 때의 그 요청이라고 생각해도 된다)
+    // 싱글톤에 주입되는 것은 "현재 요청으로 연결해 주는" 프록시. (WebApplicationContextUtils 가 등록해 둔 규칙)
+    // 그래서 Rq 가 앱 전체에 1개여도 req.getHeader(...) 는 호출 시점의 요청을 읽는다. (35강)
     private final HttpServletRequest req;
 
     /**

@@ -53,6 +53,7 @@
 - [025 · Rq: @RequestScope 빈과 프록시](#025--rq-requestscope-빈과-프록시)
 - [026 · 인증 로직을 Rq.getActor() 로 모으기](#026--인증-로직을-rqgetactor-로-모으기)
 - [027 · 정리: V2 Part B 강의 코드와 다른 점](#027--정리-v2-part-b-강의-코드와-다른-점)
+- [029 · Rq 를 싱글톤으로 (@RequestScope 제거)](#029--rq-를-싱글톤으로-requestscope-제거)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -356,6 +357,8 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`025`](https://github.com/zoek1211/auth/tree/025) | Rq @RequestScope 빈 + 프록시 동작 테스트(RqTest) | 31~32강 | [`031`](https://github.com/jhs512/p-14181-2/tree/031), [`032`](https://github.com/jhs512/p-14181-2/tree/032) | [#19](https://github.com/zoek1211/auth/issues/19) |
 | [`026`](https://github.com/zoek1211/auth/tree/026) | 인증 로직을 Rq.getActor() 로 모으기 (401-1/2/3) | 33~34강 | [`033`](https://github.com/jhs512/p-14181-2/tree/033) | [#20](https://github.com/zoek1211/auth/issues/20) |
 | [`027`](https://github.com/zoek1211/auth/tree/027) | 정리: V2 Part B 강의 코드와 다른 점, 계획 체크, README 개요·흐름도·Q&A | - | - | - |
+| [`028`](https://github.com/zoek1211/auth/tree/028) | V3 스펙·계획 (35~52강) | - | - | - |
+| [`029`](https://github.com/zoek1211/auth/tree/029) | Rq 에서 @RequestScope 제거 (싱글톤), RqTest 새 계약 | 34~35강 | [`035`](https://github.com/jhs512/p-14181-2/tree/035) | [#21](https://github.com/zoek1211/auth/issues/21) |
 
 ---
 
@@ -1871,6 +1874,92 @@ public RsData<Void> delete(@PathVariable int id) {
 
 **범위 밖 (후속 강의)**: `Rq` 의 `@RequestScope` 제거(35강), 권한 체크를 엔티티 메서드로 이동·삭제 403-2(36강~),
 없는 글/댓글 id 의 응답 개선, 비밀번호 암호화, 쿠키·JWT·Spring Security
+
+## 029 · Rq 를 싱글톤으로 (@RequestScope 제거)
+
+> 변경분: [`028...029`](https://github.com/zoek1211/auth/compare/028...029) · 강의 34~35강 · V3 시작 ([`SPEC-V3.md`](https://github.com/zoek1211/auth/blob/028/SPEC-V3.md), [`tasks/plan-v3.md`](https://github.com/zoek1211/auth/blob/028/tasks/plan-v3.md))
+
+025 에서 "요청마다 Rq 를 새로 만든다"(`@RequestScope`)고 했는데, 지금 `Rq` 의 필드는 `memberService` 와 `req` 뿐입니다.
+요청마다 달라지는 값을 **필드에 저장하지 않으니** 요청마다 새로 만들 이유가 없습니다. (35강)
+
+**그럼 `req` 는 어떻게 요청마다 달라지나?** — 싱글톤 빈에 주입되는 `HttpServletRequest` 자체가 프록시이기 때문입니다.
+
+| | 025~028 (`@RequestScope`) | 029~ (싱글톤) |
+|---|---|---|
+| 컨트롤러에 주입되는 `rq` | **Rq 프록시** (CGLIB) | 진짜 `Rq` 1개 |
+| `Rq` 객체 수 | 요청마다 1개 생성·소멸 | 앱 전체에 1개 |
+| `rq.req` | (요청마다 새 Rq 라 그 요청) | **HttpServletRequest 프록시** (JDK 동적 프록시) |
+| 요청 밖에서 `rq.getActor()` | `ScopeNotActiveException` | `IllegalStateException` (연결할 요청 없음) |
+
+프록시가 **Rq 바깥**에 있느냐 **Rq 안쪽(`req`)** 에 있느냐의 차이일 뿐, "호출 순간의 현재 요청으로 연결"하는 원리는 같습니다.
+
+**바꾼 점**
+- [`Rq`](https://github.com/zoek1211/auth/blob/029/src/main/java/com/back/global/rq/Rq.java) — `@RequestScope` 제거, Javadoc 에 "왜 싱글톤이어도 되나 / 언제 다시 @RequestScope 가 필요한가"
+- [`RqTest`](https://github.com/zoek1211/auth/blob/029/src/test/java/com/back/global/rq/RqTest.java) — 같은 4개 테스트를 35강 계약으로 수정 (삭제 없음)
+  - t1 `rq` 는 프록시 아님, 대신 `rq.req` 가 프록시 / t2 요청이 달라도 Rq 는 같은 객체 / **t3 요청 1·2·1 을 번갈아도 getActor() 가 섞이지 않음** / t4 요청 밖 → `IllegalStateException`
+
+**핵심 코드**
+
+```java
+// Rq (029)
+@Component            // 기본 스코프 = 싱글톤 (35강에서 @RequestScope 제거)
+@RequiredArgsConstructor
+public class Rq {
+    private final MemberService memberService;
+    // 싱글톤에 주입되는 것은 "현재 요청으로 연결해 주는" 프록시.
+    // 그래서 Rq 가 앱 전체에 1개여도 req.getHeader(...) 는 호출 시점의 요청을 읽는다.
+    private final HttpServletRequest req;
+    ...
+}
+```
+
+```java
+// RqTest.t3 (029) — 서버 스레드가 요청 1, 2, 1 을 차례로 맡는 상황
+RequestContextHolder.setRequestAttributes(request1);   // Authorization: Bearer <user1 키>
+assertThat(rq.getActor().getUsername()).isEqualTo("user1");
+
+RequestContextHolder.setRequestAttributes(request2);   // Authorization: Bearer <user2 키>
+assertThat(rq.getActor().getUsername()).isEqualTo("user2");
+
+RequestContextHolder.setRequestAttributes(request1);
+assertThat(rq.getActor().getUsername()).isEqualTo("user1");   // 같은 rq 인데 결과가 요청을 따라간다
+```
+
+**싱글톤 Rq + req 프록시 흐름** (35강, 강의의 "호텔 직원과 마법의 카드키")
+
+```mermaid
+sequenceDiagram
+    participant A as 요청 A
+    participant B as 요청 B
+    participant Rq as Rq (싱글톤 1개)
+    participant P as req 프록시 (마법의 카드키)
+    participant RA as HttpServletRequest A
+    participant RB as HttpServletRequest B
+    A->>Rq: getActor()
+    Rq->>P: req.getHeader("Authorization")
+    P->>RA: 지금 스레드의 요청 = A
+    RA-->>Rq: A 의 헤더
+    B->>Rq: getActor()
+    Rq->>P: req.getHeader("Authorization")
+    P->>RB: 지금 스레드의 요청 = B
+    RB-->>Rq: B 의 헤더
+```
+
+**실행 확인**
+
+![RqTest 4개 통과: rq 는 실제 객체이고 req 가 프록시, 싱글톤, 요청을 번갈아도 섞이지 않음, 요청 밖 예외](docs/images/rqtest-singleton.png)
+
+**코드 읽기**
+- **누가 req 프록시를 만드나?** 웹 애플리케이션 컨텍스트가 뜰 때 `WebApplicationContextUtils` 가 "`ServletRequest` 타입을 주입해 달라고 하면 *현재 요청*을 찾아 주는 ObjectFactory" 를 등록합니다.
+  싱글톤에 주입할 때는 그 ObjectFactory 를 감싼 **JDK 동적 프록시**를 넣습니다. (`HttpServletRequest` 는 인터페이스라 CGLIB 이 아니라 JDK 프록시) → t1 의 `Proxy.isProxyClass(...)`
+- **현재 요청은 어디서 찾나?** 025 와 같은 `RequestContextHolder`(스레드별 저장소). 스프링 MVC 가 요청을 처리하는 동안 넣어 두고, 응답 후 지웁니다.
+  그래서 요청 밖(t4)에서는 "No thread-bound request found" 예외가 납니다.
+- **싱글톤 Rq 의 규칙**: 요청별 값을 필드에 두지 않는다. 예를 들어 `getActor()` 결과를 `private Member actor;` 에 캐시하면 요청 A 의 회원이 요청 B 에 보입니다.
+  그런 필드가 필요해지면 그때 다시 `@RequestScope`. (35강 노트: "request 를 읽기만 함 → 싱글톤 가능, 요청별 값을 필드에 저장함 → @RequestScope 권장")
+- **34강**: Rq 는 컨트롤러 수준의 중복(요청에서 꺼내기)을 모으는 곳 → 서비스가 아니라 `global/rq`. (이 원칙은 그대로)
+
+**확인**
+- `./gradlew test` — 47개 통과 (RqTest 4개를 새 계약으로 수정)
 
 ---
 
