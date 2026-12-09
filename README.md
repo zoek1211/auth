@@ -63,6 +63,7 @@
 - [035 · 로그인 성공 시 apiKey 쿠키 (Rq.setCookie)](#035--로그인-성공-시-apikey-쿠키-rqsetcookie)
 - [036 · 쿠키에 Path=/, HttpOnly](#036--쿠키에-path-httponly)
 - [037 · 인증 시 헤더가 없으면 apiKey 쿠키 사용](#037--인증-시-헤더가-없으면-apikey-쿠키-사용)
+- [038 · getActor 리팩토링: Rq.getHeader / Rq.getCookieValue](#038--getactor-리팩토링-rqgetheader--rqgetcookievalue)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -376,6 +377,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`035`](https://github.com/zoek1211/auth/tree/035) | 로그인 성공 시 apiKey 쿠키 생성, Rq.setCookie (41~47강 이론은 README) | 41~48강 | [`048`](https://github.com/jhs512/p-14181-2/tree/048), [`048-2`](https://github.com/jhs512/p-14181-2/tree/048-2), [`048-3`](https://github.com/jhs512/p-14181-2/tree/048-3) | [#27](https://github.com/zoek1211/auth/issues/27) |
 | [`036`](https://github.com/zoek1211/auth/tree/036) | 쿠키 Path=/, HttpOnly (50강: 모든 요청에 쿠키 동행) | 49~50강 | [`049`](https://github.com/jhs512/p-14181-2/tree/049), [`049-2`](https://github.com/jhs512/p-14181-2/tree/049-2) | [#28](https://github.com/zoek1211/auth/issues/28) |
 | [`037`](https://github.com/zoek1211/auth/tree/037) | 인증 시 Authorization 헤더가 없으면 apiKey 쿠키 사용 (헤더 우선) | 51강 | [`051`](https://github.com/jhs512/p-14181-2/tree/051), [`051-2`](https://github.com/jhs512/p-14181-2/tree/051-2) | [#29](https://github.com/zoek1211/auth/issues/29) |
+| [`038`](https://github.com/zoek1211/auth/tree/038) | getActor 리팩토링: Rq.getHeader / getCookieValue (Optional) | 52강 | [`052`](https://github.com/jhs512/p-14181-2/tree/052), [`052-2`](https://github.com/jhs512/p-14181-2/tree/052-2), [`052-3`](https://github.com/jhs512/p-14181-2/tree/052-3) | [#30](https://github.com/zoek1211/auth/issues/30) |
 
 ---
 
@@ -2496,6 +2498,80 @@ Postman 은 브라우저처럼 쿠키 저장소를 가져서, 51강을 구현하
 
 **확인**
 - `./gradlew test` — 68개 통과 (회원 5 + 글 1 추가)
+- Postman CLI 2회 연속 — requests 19 · assertions 20 · failed 0
+
+## 038 · getActor 리팩토링: Rq.getHeader / Rq.getCookieValue
+
+> 변경분: [`037...038`](https://github.com/zoek1211/auth/compare/037...038) · 강의 52강
+
+037 의 `getActor` 에는 "인증 규칙"과 "요청에서 값 꺼내기(null 처리, 쿠키 배열 뒤지기)"가 섞여 있습니다.
+꺼내기를 두 개의 작은 메서드로 빼서 `getActor` 에는 규칙만 남깁니다. **동작은 그대로**입니다.
+
+| 강사 커밋 | 내용 | 이 저장소 |
+|---|---|---|
+| `052` | `req.getCookies()` null 체크를 `Optional` 로 | `getCookieValue` 안에 |
+| `052-2` | 쿠키 탐색을 `Rq.getCookieValue(name, default)` 로 | 〃 |
+| `052-3` | 헤더 null·빈 값 처리를 `Rq.getHeader(name, default)` 로 | `getHeader` |
+
+**바꾼 점**
+- [`Rq`](https://github.com/zoek1211/auth/blob/038/src/main/java/com/back/global/rq/Rq.java) — `getHeader`, `getCookieValue` (private), `getActor` 가 둘을 사용
+- [`RqTest`](https://github.com/zoek1211/auth/blob/038/src/test/java/com/back/global/rq/RqTest.java) — **리팩토링 안전망** 2개 추가 (037 코드에서 먼저 통과 확인 → 리팩토링 → 다시 통과)
+  - t5 쿠키가 하나도 없는 요청(`getCookies() == null`) → NPE(500) 가 아니라 401-1
+  - t6 다른 이름 쿠키만 / `apiKey` 빈 값 → 401-1, 같은 이름 쿠키가 여러 개면 첫 번째
+
+**핵심 코드**
+
+```java
+// Rq.getActor (038) — 꺼내기는 위임하고 규칙만 남았다
+String headerAuthorization = getHeader("Authorization", "");     // null·빈 값 → ""
+
+if (!headerAuthorization.isBlank()) {
+    if (!headerAuthorization.startsWith("Bearer "))
+        throw new ServiceException("401-2", "Authorization 헤더가 Bearer 형식이 아닙니다.");
+    apiKey = headerAuthorization.substring("Bearer ".length()).trim();
+} else {
+    apiKey = getCookieValue("apiKey", "");                         // 037 의 null 체크 + for 루프 11줄 → 1줄
+}
+
+if (apiKey.isBlank())
+    throw new ServiceException("401-1", "로그인 후 이용해주세요.");
+```
+
+```java
+// Rq (038)
+private String getHeader(String name, String defaultValue) {
+    return Optional
+            .ofNullable(req.getHeader(name))               // 없으면 null → Optional.empty
+            .filter(headerValue -> !headerValue.isBlank())
+            .orElse(defaultValue);
+}
+
+private String getCookieValue(String name, String defaultValue) {
+    return Arrays
+            .stream(Optional.ofNullable(req.getCookies()).orElse(new Cookie[0]))   // null → 빈 배열
+            .filter(cookie -> name.equals(cookie.getName()))
+            .map(Cookie::getValue)
+            .filter(value -> value != null && !value.isBlank())
+            .findFirst()
+            .orElse(defaultValue);
+}
+```
+
+**실행 확인**
+
+![RqTest 6개 통과: 싱글톤·프록시 4개 + 쿠키 없음(null)·다른 이름·빈 값·중복 쿠키](docs/images/rqtest-refactor.png)
+
+**코드 읽기**
+- **리팩토링 순서**: ① 지금 동작을 고정하는 테스트(t5·t6)를 **먼저** 037 코드에서 통과시키고 ② 코드를 바꾸고 ③ 같은 테스트가 다시 통과하는지 봅니다.
+  컨트롤러 테스트들은 "헤더 있음/없음, 쿠키 있음"은 다루지만 "쿠키 배열이 null" 같은 경계는 다루지 않아서 Rq 에 직접 추가했습니다.
+- **`Optional.ofNullable(x).orElse(기본값)`**: "없을 수도 있는 값"을 다루는 자바의 표준 방법. 호출하는 쪽에서 `!= null` 검사가 사라집니다.
+  `getActor` 의 `headerAuthorization != null && !headerAuthorization.isBlank()` 가 `!headerAuthorization.isBlank()` 하나로 줄었습니다.
+- **`name.equals(cookie.getName())` 순서**: 상수(파라미터)를 앞에 두면 `cookie.getName()` 이 null 이어도 NPE 가 나지 않습니다. (`"apiKey".equals(...)` 습관과 같은 이유)
+- **왜 private?** 강사 코드와 같습니다. 지금은 `getActor` 만 씁니다. 다른 곳에서 필요해지면(예: 로그아웃에서 쿠키 읽기) 그때 공개합니다.
+- 이것으로 `Rq` 가 하는 일: **현재 요청에서 actor 꺼내기**(헤더 → 쿠키) + **응답에 쿠키 심기**. 둘 다 컨트롤러 수준의 공통 기능입니다. (34강)
+
+**확인**
+- `./gradlew test` — 70개 통과 (RqTest 2개 추가)
 - Postman CLI 2회 연속 — requests 19 · assertions 20 · failed 0
 
 ---

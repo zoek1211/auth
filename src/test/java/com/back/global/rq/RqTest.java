@@ -2,6 +2,8 @@ package com.back.global.rq;
 
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
+import com.back.global.exception.ServiceException;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -111,5 +113,36 @@ public class RqTest {
         // 이제 Rq 는 있지만, req 프록시가 연결할 현재 요청이 없다 → IllegalStateException("No thread-bound request found")
         assertThatThrownBy(rq::getActor)
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    // ===== 52강 리팩토링 안전망: getHeader / getCookieValue 로 옮기기 전후에 같은 결과 =====
+
+    @Test
+    @DisplayName("헤더도 쿠키도 없는 요청 (getCookies() == null) → NPE 가 아니라 401-1")
+    void t5() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        // 쿠키를 하나도 안 넣은 요청: 서블릿 API 는 빈 배열이 아니라 null 을 준다. 이걸 못 다루면 NPE → 500
+        assertThat(request.getCookies()).isNull();
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+        assertThatThrownBy(rq::getActor)
+                .isInstanceOf(ServiceException.class)
+                .hasMessageStartingWith("401-1");
+    }
+
+    @Test
+    @DisplayName("다른 이름의 쿠키만 있거나 apiKey 쿠키가 빈 값이면 401-1, 같은 이름이 여러 개면 첫 번째")
+    void t6() {
+        Member user1 = memberService.findByUsername("user1").get();
+
+        MockHttpServletRequest onlyOther = new MockHttpServletRequest();
+        onlyOther.setCookies(new Cookie("JSESSIONID", "abc"), new Cookie("apiKey", " "));
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(onlyOther));
+        assertThatThrownBy(rq::getActor).hasMessageStartingWith("401-1");
+
+        MockHttpServletRequest duplicated = new MockHttpServletRequest();
+        duplicated.setCookies(new Cookie("apiKey", user1.getApiKey()), new Cookie("apiKey", "wrong-api-key"));
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(duplicated));
+        assertThat(rq.getActor().getUsername()).isEqualTo("user1");
     }
 }

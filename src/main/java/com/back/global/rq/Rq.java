@@ -9,6 +9,9 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.util.Arrays;
+import java.util.Optional;
+
 /**
  * Rq = Request 의 줄임말. 컨트롤러들이 공통으로 쓰는 "현재 요청" 관련 기능을 모아둔 곳. (31강)
  *
@@ -65,11 +68,11 @@ public class Rq {
     public Member getActor() {
         String apiKey;
 
-        // @RequestHeader 대신 요청 객체에서 직접 꺼낸다. 없으면 예외(400)가 아니라 null. (33강)
-        String headerAuthorization = req.getHeader("Authorization");
+        // 52강: null·빈 값 처리는 getHeader 가 맡는다. 여기서는 "있다/없다"만 본다.
+        String headerAuthorization = getHeader("Authorization", "");
 
-        if (headerAuthorization != null && !headerAuthorization.isBlank()) {
-            // ① 헤더가 있으면 헤더로 인증. 형식이 틀리면 쿠키로 넘어가지 않고 바로 401-2.
+        if (!headerAuthorization.isBlank()) {
+            // ① 헤더가 있으면 헤더만. 형식이 틀리면 쿠키로 넘어가지 않고 401-2.
             //    (클라이언트가 헤더를 보냈다면 그게 의도한 인증 정보다. 몰래 쿠키로 바꿔 인증하면 오류를 숨기게 된다)
             if (!headerAuthorization.startsWith("Bearer "))
                 throw new ServiceException("401-2", "Authorization 헤더가 Bearer 형식이 아닙니다.");
@@ -77,30 +80,46 @@ public class Rq {
             // "Bearer " 뒤만 잘라낸다. (replace 는 문자열 중간의 "Bearer " 까지 지워버릴 수 있다)
             apiKey = headerAuthorization.substring("Bearer ".length()).trim();
         } else {
-            // ② 헤더가 없으면 쿠키로 인증. (51강)
-            apiKey = "";
-
-            // 주의: 요청에 쿠키가 하나도 없으면 빈 배열이 아니라 null 이 온다. → 52강에서 Optional 로 정리
-            Cookie[] cookies = req.getCookies();
-
-            if (cookies != null) {
-                for (Cookie cookie : cookies) {
-                    if ("apiKey".equals(cookie.getName())) {
-                        apiKey = cookie.getValue();
-                        break;
-                    }
-                }
-            }
+            // ② 헤더가 없으면 쿠키 (51강). 037 의 null 체크 + for 루프 → getCookieValue 한 줄 (52강)
+            apiKey = getCookieValue("apiKey", "");
         }
 
-        // 헤더도 쿠키도 없으면 여기로 온다. (37강 메시지: 인증 수단이 둘이 됐으니 "헤더가 없다"는 말은 맞지 않는다)
-        // "Bearer " 만 있고 키가 비어 있어도 마찬가지 → 33강에서는 401-3 이었다.
-        if (apiKey == null || apiKey.isBlank())
+        // 헤더도 쿠키도 없으면 여기로 온다. "Bearer " 만 있고 키가 비어 있어도 마찬가지.
+        if (apiKey.isBlank())
             throw new ServiceException("401-1", "로그인 후 이용해주세요.");
 
         return memberService
                 .findByApiKey(apiKey)
                 .orElseThrow(() -> new ServiceException("401-3", "API 키가 유효하지 않습니다."));
+    }
+
+    /**
+     * 요청 헤더 값. 없거나 빈 값이면 {@code defaultValue}. (52강)
+     *
+     * <p>{@code req.getHeader} 는 헤더가 없으면 null 을 돌려준다. 호출하는 쪽이 매번 null 체크를 하지 않도록
+     * "없음"을 기본값 하나로 통일한다. (getActor 에서 {@code != null && !isBlank()} 두 조건이 {@code !isBlank()} 하나로)
+     */
+    private String getHeader(String name, String defaultValue) {
+        return Optional
+                .ofNullable(req.getHeader(name))          // null 일 수 있는 값을 감싼다
+                .filter(headerValue -> !headerValue.isBlank()) // 빈 값("  ")도 없는 것으로
+                .orElse(defaultValue);
+    }
+
+    /**
+     * 요청 쿠키 값. 그런 이름의 쿠키가 없거나 빈 값이면 {@code defaultValue}. (52강)
+     *
+     * <p>함정: {@code req.getCookies()} 는 쿠키가 하나도 없으면 <b>빈 배열이 아니라 null</b> 이다. (서블릿 API 의 오래된 약속)
+     * → {@code Optional.ofNullable(...).orElse(new Cookie[0])} 로 "없음"을 빈 배열로 바꿔 스트림이 그대로 흐르게 한다.
+     */
+    private String getCookieValue(String name, String defaultValue) {
+        return Arrays
+                .stream(Optional.ofNullable(req.getCookies()).orElse(new Cookie[0]))
+                .filter(cookie -> name.equals(cookie.getName())) // name 을 앞에: 쿠키 이름이 null 이어도 NPE 없음
+                .map(Cookie::getValue)
+                .filter(value -> value != null && !value.isBlank())
+                .findFirst()                                      // 같은 이름 쿠키가 여러 개면 첫 번째
+                .orElse(defaultValue);
     }
 
     /**
