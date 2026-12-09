@@ -46,7 +46,7 @@ public class Rq {
      * 실패하면 {@link ServiceException} → GlobalExceptionHandler 가 RsData + 401 로 응답.
      *
      * <ul>
-     *   <li>401-1 헤더 없음/빈 값</li>
+     *   <li>401-1 인증 정보(헤더) 없음/빈 값 — "로그인 후 이용해주세요." (37강)</li>
      *   <li>401-2 "Bearer " 로 시작하지 않음</li>
      *   <li>401-3 그런 apiKey 를 가진 회원이 없음</li>
      * </ul>
@@ -59,8 +59,11 @@ public class Rq {
         //   (헤더가 없다 = "누군지 모른다" 이므로 400 보다 401 이 의미상 맞다)
         String headerAuthorization = req.getHeader("Authorization");
 
+        // 37강: 33강의 "Authorization 헤더가 존재하지 않습니다." → 사용자 관점 메시지로.
+        // 클라이언트(사용자)에게 필요한 건 "헤더" 라는 구현 용어가 아니라 "로그인하라" 는 안내다.
+        // (51강에서 쿠키로도 인증하게 되면 "헤더가 없다"는 말은 더더욱 맞지 않는다)
         if (headerAuthorization == null || headerAuthorization.isBlank())
-            throw new ServiceException("401-1", "Authorization 헤더가 존재하지 않습니다.");
+            throw new ServiceException("401-1", "로그인 후 이용해주세요.");
 
         // 016~024 의 replace("Bearer ", "") 는 접두어가 없어도 통과시켰다. 이제 형식을 확인한다.
         if (!headerAuthorization.startsWith("Bearer "))

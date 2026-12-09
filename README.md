@@ -55,6 +55,7 @@
 - [027 · 정리: V2 Part B 강의 코드와 다른 점](#027--정리-v2-part-b-강의-코드와-다른-점)
 - [029 · Rq 를 싱글톤으로 (@RequestScope 제거)](#029--rq-를-싱글톤으로-requestscope-제거)
 - [030 · 권한 체크를 엔티티로 (삭제는 403-2)](#030--권한-체크를-엔티티로-삭제는-403-2)
+- [031 · 401-1 "로그인 후 이용해주세요."](#031--401-1-로그인-후-이용해주세요)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -361,6 +362,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`028`](https://github.com/zoek1211/auth/tree/028) | V3 스펙·계획 (35~52강) | - | - | - |
 | [`029`](https://github.com/zoek1211/auth/tree/029) | Rq 에서 @RequestScope 제거 (싱글톤), RqTest 새 계약 | 34~35강 | [`035`](https://github.com/jhs512/p-14181-2/tree/035) | [#21](https://github.com/zoek1211/auth/issues/21) |
 | [`030`](https://github.com/zoek1211/auth/tree/030) | 권한 체크를 엔티티 메서드로, 삭제는 403-2 | 36강 | [`036`](https://github.com/jhs512/p-14181-2/tree/036) | [#22](https://github.com/zoek1211/auth/issues/22) |
+| [`031`](https://github.com/zoek1211/auth/tree/031) | 인증 정보 없음 → 401-1 "로그인 후 이용해주세요." | 37강 | [`037`](https://github.com/jhs512/p-14181-2/tree/037) | [#23](https://github.com/zoek1211/auth/issues/23) |
 
 ---
 
@@ -2039,6 +2041,46 @@ assertThatThrownBy(() -> post.checkActorCanDelete(other))
 **확인**
 - `./gradlew test` — 52개 통과 (PostTest 3 + PostCommentTest 2 추가)
 - Postman CLI — requests 16 · assertions 17 · failed 0
+
+## 031 · 401-1 "로그인 후 이용해주세요."
+
+> 변경분: [`030...031`](https://github.com/zoek1211/auth/compare/030...031) · 강의 37강
+
+인증 정보가 없을 때의 메시지를 **구현 용어**에서 **사용자 안내**로 바꿉니다.
+
+| | resultCode | msg |
+|---|---|---|
+| 026~030 (33강) | `401-1` | `Authorization 헤더가 존재하지 않습니다.` |
+| 031~ (37강) | `401-1` | `로그인 후 이용해주세요.` |
+
+클라이언트(사용자)가 알아야 할 것은 "헤더"가 아니라 "로그인하라"는 것입니다.
+그리고 051(51강)부터는 헤더가 없어도 **쿠키**로 인증할 수 있으므로 "헤더가 없다"는 말은 더 이상 정확하지도 않습니다.
+
+**바꾼 점**
+- [`Rq.getActor`](https://github.com/zoek1211/auth/blob/031/src/main/java/com/back/global/rq/Rq.java) — 401-1 메시지
+- [`ApiV1PostControllerTest`](https://github.com/zoek1211/auth/blob/031/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java) — t11(글 작성) 메시지 기대값 변경, t14(쿼리스트링)·t17(글 수정)에도 메시지 검증 추가
+
+**핵심 코드**
+
+```java
+// Rq.getActor (031)
+// 37강: 33강의 "Authorization 헤더가 존재하지 않습니다." → 사용자 관점 메시지로.
+if (headerAuthorization == null || headerAuthorization.isBlank())
+    throw new ServiceException("401-1", "로그인 후 이용해주세요.");
+```
+
+**실행 확인**
+
+![curl: 인증 정보 없이 글 작성 → 401-1 로그인 후 이용해주세요.](docs/images/curl-401-1-login.png)
+
+**코드 읽기**
+- **37강의 요점은 메시지보다 "테스트를 꼼꼼하게"** 입니다.
+  `@Valid`·`@NotBlank` 같은 유효성 검사는 프레임워크가 해 주니 버그 확률이 낮지만, 권한 체크는 개발자가 손으로 짜는 코드라 실수하기 쉽습니다.
+  → 032·033 에서 "인증이 필요한 요청 × (401, 403)" 표를 만들어 빈 칸을 테스트로 채웁니다.
+- 메시지는 바뀌었지만 resultCode(`401-1`)는 그대로입니다. 클라이언트 코드가 분기할 때는 msg 가 아니라 resultCode 를 봐야 하는 이유.
+
+**확인**
+- `./gradlew test` — 52개 통과
 
 ---
 

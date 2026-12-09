@@ -185,7 +185,7 @@ public class ApiV1PostControllerTest {
     }
 
     @Test
-    @DisplayName("글 작성, Authorization 헤더 없음 → 401-1 (33강, 25~30강에는 400-1)")
+    @DisplayName("글 작성, 인증 정보 없음 → 401-1 로그인 후 이용해주세요. (37강, 33강에는 \"Authorization 헤더가 존재하지 않습니다.\")")
     void t11() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
@@ -205,11 +205,13 @@ public class ApiV1PostControllerTest {
         // - 25~30강: GlobalExceptionHandler 가 400-1 "Authorization-NotBlank-..." 로 변환
         // - 33강~ : @RequestHeader 를 쓰지 않고 Rq 가 직접 헤더를 읽는다 → 없으면 401-1
         //           (헤더가 없다 = 누군지 모른다 → 400 보다 401 이 의미에 맞다)
+        // - 37강~ : 메시지를 사용자 관점으로. 51강부터는 헤더뿐 아니라 쿠키로도 인증하므로 "헤더"를 말하지 않는다.
         resultActions
+                .andExpect(handler().handlerType(ApiV1PostController.class))
                 .andExpect(handler().methodName("write"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-1"))
-                .andExpect(jsonPath("$.msg").value("Authorization 헤더가 존재하지 않습니다."));
+                .andExpect(jsonPath("$.msg").value("로그인 후 이용해주세요."));
     }
 
     @Test
@@ -292,7 +294,8 @@ public class ApiV1PostControllerTest {
         // apiKey 파라미터는 무시되고, Authorization 헤더가 없으므로 401-1 (33강, 25~30강에는 400-1)
         resultActions
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.resultCode").value("401-1"));
+                .andExpect(jsonPath("$.resultCode").value("401-1"))
+                .andExpect(jsonPath("$.msg").value("로그인 후 이용해주세요.")); // 37강
 
         assertThat(postService.count()).isEqualTo(postCountBefore);
     }
@@ -406,7 +409,8 @@ public class ApiV1PostControllerTest {
         resultActions
                 .andExpect(handler().methodName("modify"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.resultCode").value("401-1"));
+                .andExpect(jsonPath("$.resultCode").value("401-1"))
+                .andExpect(jsonPath("$.msg").value("로그인 후 이용해주세요.")); // 37강
     }
 
     @Test
