@@ -543,9 +543,10 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"403 Forbidden, resultCode 403-1\", () => {",
+                  "// 36강: 삭제 권한 없음은 403-2 (수정 403-1 과 뒷자리로 구분, 권한 체크는 엔티티 메서드)",
+                  "pm.test(\"403 Forbidden, resultCode 403-2\", () => {",
                   "  pm.response.to.have.status(403);",
-                  "  pm.expect(pm.response.json().resultCode).to.eql(\"403-1\");",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"403-2\");",
                   "  pm.expect(pm.response.json().msg).to.eql(\"글 삭제 권한이 없습니다.\");",
                   "});"
                 ]
@@ -741,9 +742,10 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"403 Forbidden, resultCode 403-1\", () => {",
+                  "// 36강: 삭제 권한 없음은 403-2 (수정 403-1 과 뒷자리로 구분, 권한 체크는 엔티티 메서드)",
+                  "pm.test(\"403 Forbidden, resultCode 403-2\", () => {",
                   "  pm.response.to.have.status(403);",
-                  "  pm.expect(pm.response.json().resultCode).to.eql(\"403-1\");",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"403-2\");",
                   "});"
                 ]
               }

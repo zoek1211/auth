@@ -5,7 +5,6 @@ import com.back.domain.post.post.entity.Post;
 import com.back.domain.post.post.service.PostService;
 import com.back.domain.post.postComment.dto.PostCommentDto;
 import com.back.domain.post.postComment.entity.PostComment;
-import com.back.global.exception.ServiceException;
 import com.back.global.rq.Rq;
 import com.back.global.rsData.RsData;
 import io.swagger.v3.oas.annotations.Operation;
@@ -78,11 +77,9 @@ public class ApiV1PostCommentController {
         Post post = postService.findById(postId).get();
         PostComment postComment = post.findCommentById(id).get();
 
-        // ② 인가 → 403. 비교 대상은 "글" 작성자가 아니라 "댓글" 작성자다.
+        // ② 인가 → 403-2. 비교 대상은 "글" 작성자가 아니라 "댓글" 작성자 → 댓글 엔티티가 판단 (36강)
         // (내 글에 달린 남의 댓글이라도 지울 수 없다 — 이 강의의 규칙)
-        // PostComment.author 도 LAZY → 프록시일 수 있으므로 id 로 비교 (27강)
-        if (actor.getId() != postComment.getAuthor().getId())
-            throw new ServiceException("403-1", "댓글 삭제 권한이 없습니다.");
+        postComment.checkActorCanDelete(actor);
 
         postService.deleteComment(post, postComment);
 
@@ -114,9 +111,8 @@ public class ApiV1PostCommentController {
         Post post = postService.findById(postId).get();
         PostComment postComment = post.findCommentById(id).get();
 
-        // ② 인가 → 403. 댓글 작성자 본인만 수정 가능 (30강)
-        if (actor.getId() != postComment.getAuthor().getId())
-            throw new ServiceException("403-1", "댓글 수정 권한이 없습니다.");
+        // ② 인가 → 403-1. 댓글 작성자 본인만 수정 가능 (30강, 36강에서 엔티티로 이동)
+        postComment.checkActorCanModify(actor);
 
         postService.modifyComment(postComment, reqBody.content);
 

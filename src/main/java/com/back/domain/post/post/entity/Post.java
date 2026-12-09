@@ -2,6 +2,7 @@ package com.back.domain.post.post.entity;
 
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.post.postComment.entity.PostComment;
+import com.back.global.exception.ServiceException;
 import com.back.global.jpa.entity.BaseEntity;
 import jakarta.persistence.Entity;
 import jakarta.persistence.ManyToOne;
@@ -68,5 +69,35 @@ public class Post extends BaseEntity {
         if (postComment == null) return false;
 
         return comments.remove(postComment);
+    }
+
+    /**
+     * actor 가 이 글을 수정할 수 있는지 확인한다. 안 되면 403-1. (36강)
+     *
+     * <p>27~33강에서는 컨트롤러가 직접 비교했다. "누가 이 글을 고칠 수 있나"는 글의 규칙이므로 글이 답한다.
+     * 컨트롤러는 {@code post.checkActorCanModify(actor)} 한 줄로 "누가 무엇을 하려 한다"만 말한다.
+     * (비즈니스 로직을 담을 수 있는 곳 = 서비스, 엔티티 — 36강)
+     *
+     * @throws ServiceException 403-1 작성자가 아님
+     */
+    public void checkActorCanModify(Member actor) {
+        // author 는 LAZY → Hibernate 프록시일 수 있어 객체 비교 대신 id 비교. (27강)
+        // 프록시도 getId() 는 DB 조회 없이 돌려준다. int 끼리라 != 로 비교.
+        if (author.getId() != actor.getId())
+            throw new ServiceException("403-1", "글 수정 권한이 없습니다.");
+    }
+
+    /**
+     * actor 가 이 글을 삭제할 수 있는지 확인한다. 안 되면 403-2. (36강)
+     *
+     * <p>지금 규칙은 수정과 같지만(작성자 본인만) 메서드를 나눠 둔다.
+     * 나중에 "관리자는 삭제만 가능" 같은 규칙이 생기면 여기만 바꾸면 된다.
+     * resultCode 뒷자리로 수정(1)과 삭제(2)를 구분한다.
+     *
+     * @throws ServiceException 403-2 작성자가 아님
+     */
+    public void checkActorCanDelete(Member actor) {
+        if (author.getId() != actor.getId())
+            throw new ServiceException("403-2", "글 삭제 권한이 없습니다.");
     }
 }

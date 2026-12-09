@@ -310,7 +310,7 @@ public class ApiV1PostCommentControllerTest {
     }
 
     @Test
-    @DisplayName("댓글 삭제, 댓글 작성자가 아니면 403-1 이고 댓글은 남아 있다 (글 작성자여도)")
+    @DisplayName("댓글 삭제, 댓글 작성자가 아니면 403-2 이고 댓글은 남아 있다 (글 작성자여도, 36강 전에는 403-1)")
     void t10() throws Exception {
         int postId = 1;
         int id = 3; // 작성자 user2
@@ -325,7 +325,7 @@ public class ApiV1PostCommentControllerTest {
         resultActions
                 .andExpect(handler().methodName("delete"))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.resultCode").value("403-1"))
+                .andExpect(jsonPath("$.resultCode").value("403-2")) // 36강
                 .andExpect(jsonPath("$.msg").value("댓글 삭제 권한이 없습니다."));
 
         assertThat(postService.findById(postId).get().findCommentById(id)).isPresent();

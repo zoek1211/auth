@@ -439,7 +439,7 @@ public class ApiV1PostControllerTest {
     // ===== 글 삭제 인가 (28강) =====
 
     @Test
-    @DisplayName("글 삭제, 작성자가 아니면 403-1 이고 글은 남아 있다")
+    @DisplayName("글 삭제, 작성자가 아니면 403-2 이고 글은 남아 있다 (36강, 그 전에는 403-1)")
     void t18() throws Exception {
         int id = 1; // 1번 글 작성자 = user1
 
@@ -453,7 +453,8 @@ public class ApiV1PostControllerTest {
         resultActions
                 .andExpect(handler().methodName("delete"))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.resultCode").value("403-1"))
+                // 36강: 수정(403-1)과 삭제(403-2)를 resultCode 뒷자리로 구분
+                .andExpect(jsonPath("$.resultCode").value("403-2"))
                 .andExpect(jsonPath("$.msg").value("글 삭제 권한이 없습니다."));
 
         assertThat(postService.findById(id)).isPresent();

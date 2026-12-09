@@ -54,6 +54,7 @@
 - [026 · 인증 로직을 Rq.getActor() 로 모으기](#026--인증-로직을-rqgetactor-로-모으기)
 - [027 · 정리: V2 Part B 강의 코드와 다른 점](#027--정리-v2-part-b-강의-코드와-다른-점)
 - [029 · Rq 를 싱글톤으로 (@RequestScope 제거)](#029--rq-를-싱글톤으로-requestscope-제거)
+- [030 · 권한 체크를 엔티티로 (삭제는 403-2)](#030--권한-체크를-엔티티로-삭제는-403-2)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -359,6 +360,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`027`](https://github.com/zoek1211/auth/tree/027) | 정리: V2 Part B 강의 코드와 다른 점, 계획 체크, README 개요·흐름도·Q&A | - | - | - |
 | [`028`](https://github.com/zoek1211/auth/tree/028) | V3 스펙·계획 (35~52강) | - | - | - |
 | [`029`](https://github.com/zoek1211/auth/tree/029) | Rq 에서 @RequestScope 제거 (싱글톤), RqTest 새 계약 | 34~35강 | [`035`](https://github.com/jhs512/p-14181-2/tree/035) | [#21](https://github.com/zoek1211/auth/issues/21) |
+| [`030`](https://github.com/zoek1211/auth/tree/030) | 권한 체크를 엔티티 메서드로, 삭제는 403-2 | 36강 | [`036`](https://github.com/jhs512/p-14181-2/tree/036) | [#22](https://github.com/zoek1211/auth/issues/22) |
 
 ---
 
@@ -1960,6 +1962,83 @@ sequenceDiagram
 
 **확인**
 - `./gradlew test` — 47개 통과 (RqTest 4개를 새 계약으로 수정)
+
+## 030 · 권한 체크를 엔티티로 (삭제는 403-2)
+
+> 변경분: [`029...030`](https://github.com/zoek1211/auth/compare/029...030) · 강의 36강
+
+021~024 에서 글·댓글 컨트롤러 4곳에 `if (actor.getId() != xxx.getAuthor().getId()) throw ...` 가 들어갔습니다.
+인증(누구냐)은 026 에서 `Rq` 로 모았지만, **인가(해도 되냐)** 는 아직 컨트롤러에 흩어져 있습니다.
+
+"이 회원이 이 글을 수정할 수 있나?"는 **글의 규칙**입니다. 글이 가장 잘 압니다. → 엔티티 메서드로 옮깁니다.
+
+| 구분 | 질문 | 담당 (V3) |
+|---|---|---|
+| 인증 (Authentication) | 너 누구야? (신분증이 위조되지 않았나) | `Rq.getActor()` → 401 |
+| 인가 (Authorization) | 너 이거 할 수 있어? | `post.checkActorCanModify(actor)` → 403 |
+
+**바꾼 점**
+- [`Post`](https://github.com/zoek1211/auth/blob/030/src/main/java/com/back/domain/post/post/entity/Post.java), [`PostComment`](https://github.com/zoek1211/auth/blob/030/src/main/java/com/back/domain/post/postComment/entity/PostComment.java) — `checkActorCanModify(actor)` → `403-1`, `checkActorCanDelete(actor)` → **`403-2`**
+- [`ApiV1PostController`](https://github.com/zoek1211/auth/blob/030/src/main/java/com/back/domain/post/post/controller/ApiV1PostController.java), [`ApiV1PostCommentController`](https://github.com/zoek1211/auth/blob/030/src/main/java/com/back/domain/post/postComment/controller/ApiV1PostCommentController.java) — 비교 코드 4곳 → 엔티티 메서드 호출 한 줄, `ServiceException` import 제거
+- 테스트
+  - 글 t18, 댓글 t10: 삭제 403 기대값 `403-1` → `403-2` (그 시점 계약으로 수정)
+  - [`PostTest`](https://github.com/zoek1211/auth/blob/030/src/test/java/com/back/domain/post/post/entity/PostTest.java), [`PostCommentTest`](https://github.com/zoek1211/auth/blob/030/src/test/java/com/back/domain/post/postComment/entity/PostCommentTest.java) (신규, 강의에 없음) — **스프링 없이** `new` 로 만든 엔티티로 권한 규칙 테스트
+- Postman: `삭제 - 남의 글/댓글 (403)` 의 기대값 `403-2`
+
+**핵심 코드**
+
+```diff
+  // ApiV1PostController.modify (029 → 030)
+  Member actor = rq.getActor();                  // ① 인증 → 401
+  Post post = postService.findById(id).get();
+
+- if (actor.getId() != post.getAuthor().getId())
+-     throw new ServiceException("403-1", "글 수정 권한이 없습니다.");
++ post.checkActorCanModify(actor);             // ② 인가 → 403. 판단은 글이 한다
+```
+
+```java
+// Post (030)
+public void checkActorCanModify(Member actor) {
+    // author 는 LAZY → Hibernate 프록시일 수 있어 객체 비교 대신 id 비교. (27강)
+    if (author.getId() != actor.getId())
+        throw new ServiceException("403-1", "글 수정 권한이 없습니다.");
+}
+
+public void checkActorCanDelete(Member actor) {
+    if (author.getId() != actor.getId())
+        throw new ServiceException("403-2", "글 삭제 권한이 없습니다.");   // 뒷자리 2 = 삭제
+}
+```
+
+```java
+// PostTest (030) — @SpringBootTest 가 아니다. DB·MockMvc 없이 규칙만 확인
+private final Member author = memberOf(1, "user1");     // id 는 리플렉션으로 (JPA 가 채우는 값)
+private final Member other  = memberOf(2, "user2");
+private final Post post = new Post(author, "제목", "내용");
+
+assertThatThrownBy(() -> post.checkActorCanDelete(other))
+        .isInstanceOf(ServiceException.class)
+        .hasMessageStartingWith("403-2");
+```
+
+**실행 확인** — bootRun + curl (user1 의 apiKey, 3번 글·1번 글의 3번 댓글 작성자 = user2)
+
+![curl: 남의 글 수정 403-1, 남의 글 삭제 403-2, 남의 댓글 삭제 403-2](docs/images/curl-403-2.png)
+
+**코드 읽기**
+- **비즈니스 로직을 담을 수 있는 곳 = 서비스, 엔티티** (36강). 권한 규칙은 글 하나의 상태(작성자)만 보면 되므로 엔티티가 자연스럽습니다.
+  여러 엔티티·리포지터리가 필요한 규칙이었다면 서비스가 맞았을 겁니다.
+- **수정과 삭제를 왜 굳이 두 메서드로?** 지금은 규칙이 같지만, "관리자는 삭제만 가능" 같은 요구가 생기면 한쪽만 바뀝니다.
+  resultCode 도 `403-1`/`403-2` 로 나눠 클라이언트가 구분할 수 있게 합니다. (V2 의 "글 삭제에도 403-1"은 강사 코드에서 복붙 실수로 메시지까지 "수정"이었는데, 36강에서 함께 정리됩니다)
+- **엔티티가 `ServiceException`(global 패키지)을 알아도 되나?** 강의는 그렇게 합니다. 엔티티가 HTTP 를 아는 건 아니고 "resultCode 를 가진 실패"를 던질 뿐이라
+  GlobalExceptionHandler 가 403 으로 바꿔 줍니다.
+- **단위 테스트가 쉬워졌다**: 컨트롤러에 있을 때는 MockMvc + DB + 로그인 키가 있어야 규칙을 확인할 수 있었습니다. 이제 `new Post(...)` 로 끝.
+  `BaseEntity.id` 에 setter 가 없어서 테스트에서만 `ReflectionTestUtils.setField` 로 넣습니다.
+
+**확인**
+- `./gradlew test` — 52개 통과 (PostTest 3 + PostCommentTest 2 추가)
+- Postman CLI — requests 16 · assertions 17 · failed 0
 
 ---
 

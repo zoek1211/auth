@@ -4,7 +4,6 @@ import com.back.domain.member.member.entity.Member;
 import com.back.domain.post.post.dto.PostDto;
 import com.back.domain.post.post.entity.Post;
 import com.back.domain.post.post.service.PostService;
-import com.back.global.exception.ServiceException;
 import com.back.global.rq.Rq;
 import com.back.global.rsData.RsData;
 import io.swagger.v3.oas.annotations.Operation;
@@ -66,11 +65,8 @@ public class ApiV1PostController {
 
         Post post = postService.findById(id).get();
 
-        // ② 인가 → 403. 작성자 본인만 삭제할 수 있다. (id 비교 이유는 modify 주석 참고)
-        // 강사 코드(028)는 여기 메시지도 "글 수정 권한이 없습니다." 로 복붙돼 있다. 이 저장소는 "삭제" 로 고쳐 쓴다.
-        // (강사도 36강에서 "글 삭제 권한이 없습니다." 로 고친다)
-        if (actor.getId() != post.getAuthor().getId())
-            throw new ServiceException("403-1", "글 삭제 권한이 없습니다.");
+        // ② 인가 → 403-2. 판단은 글(엔티티)이 한다. (36강, 그 전에는 여기서 id 를 직접 비교)
+        post.checkActorCanDelete(actor);
 
         postService.delete(post);
 
@@ -139,16 +135,11 @@ public class ApiV1PostController {
 
         Post post = postService.findById(id).get();
 
-        // ② 인가(Authorization): 너 이거 해도 돼? → 실패하면 403
+        // ② 인가(Authorization): 너 이거 해도 돼? → 실패하면 403-1
         // 인증된 회원이라도 "남의 글"은 고칠 수 없다. 작성자 본인만.
-        //
-        // 왜 객체(actor != post.getAuthor())가 아니라 id 로 비교하나?
-        // - author 는 @ManyToOne(fetch = LAZY) → post.getAuthor() 는 실제 Member 가 아니라
-        //   Hibernate 프록시(Member 를 상속한 가짜 객체)일 수 있다. == 는 다른 객체라 false 가 될 수 있다.
-        // - 프록시도 getId() 는 DB 조회 없이 바로 돌려준다. → id 비교가 안전하고 싸다.
-        // - int 끼리라 != 로 비교 (Integer 였다면 equals 를 써야 한다)
-        if (actor.getId() != post.getAuthor().getId())
-            throw new ServiceException("403-1", "글 수정 권한이 없습니다.");
+        // 27~33강에는 여기서 actor.getId() != post.getAuthor().getId() 를 직접 비교했다.
+        // 36강: "누가 이 글을 고칠 수 있나"는 글의 규칙 → 엔티티 메서드로. (id 로 비교하는 이유도 그쪽 주석에)
+        post.checkActorCanModify(actor);
 
         postService.modify(post, reqBody.title, reqBody.content);
 
