@@ -32,7 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "ApiV1MemberController", description = "API 회원 컨트롤러")
 public class ApiV1MemberController {
     private final MemberService memberService;
-    private final Rq rq; // 40강: 내 정보(me)에서 "지금 요청한 회원"을 꺼낼 때
+    private final Rq rq; // 40강: 내 정보(me)에서 "지금 요청한 회원"을 꺼낼 때, 48강: 로그인 시 쿠키 생성
 
 
     // 가입 요청 바디. 세 값 모두 필수이고 길이 제한을 둔다.
@@ -114,6 +114,11 @@ public class ApiV1MemberController {
 
         if (!member.getPassword().equals(reqBody.password())) // 평문 비교 (암호화는 후속 강의)
             throw new ServiceException("401-2", "비밀번호가 일치하지 않습니다.");
+
+        // 48강: apiKey 를 응답 본문뿐 아니라 쿠키로도 준다. → 브라우저가 저장했다가 이후 요청마다 자동으로 보낸다.
+        // 브라우저 클라이언트는 apiKey 를 로컬 스토리지에 직접 저장할 필요가 없어진다. (41~47강: 로컬 스토리지는 XSS 에 약하다)
+        // 본문의 apiKey 는 그대로 둔다 → 쿠키를 못 쓰는 앱 클라이언트는 지금처럼 Authorization 헤더로 보낸다. (47강)
+        rq.setCookie("apiKey", member.getApiKey());
 
         return new RsData<>(
                 "200-1", // 새로 만든 데이터가 없으므로 201 이 아니라 200

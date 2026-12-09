@@ -3,6 +3,7 @@ package com.back.domain.member.member.controller;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
 import com.jayway.jsonpath.JsonPath;
+import jakarta.servlet.http.Cookie;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -131,7 +132,7 @@ public class ApiV1MemberControllerTest {
     }
 
     @Test
-    @DisplayName("로그인 → 200-1, 응답에 회원 정보(item)와 apiKey (20강)")
+    @DisplayName("로그인 → 200-1, 응답에 회원 정보(item)와 apiKey (20강) + apiKey 쿠키 (48강)")
     void t4() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
@@ -159,11 +160,25 @@ public class ApiV1MemberControllerTest {
                 .andExpect(jsonPath("$.data.item.modifyDate").value(Matchers.startsWith(member.getModifyDate().toString().substring(0, 20))))
                 .andExpect(jsonPath("$.data.item.name").value("유저1"))
                 .andExpect(jsonPath("$.data.item.apiKey").doesNotExist()) // 신분증은 item 이 아니라 바깥 apiKey 로만
-                .andExpect(jsonPath("$.data.apiKey").value(member.getApiKey()));
+                .andExpect(jsonPath("$.data.apiKey").value(member.getApiKey()))
+                // 48강: 응답에 apiKey 쿠키 (Set-Cookie 헤더)
+                .andExpect(
+                        result -> {
+                            Cookie apiKeyCookie = result.getResponse().getCookie("apiKey");
+                            assertThat(apiKeyCookie).isNotNull();
+                            assertThat(apiKeyCookie.getValue()).isEqualTo(member.getApiKey());
+
+                            // 남은 문제 (49강에서 해결): Path·HttpOnly 를 지정하지 않았다.
+                            // - Path 없음 → 브라우저는 요청 URL 의 디렉터리(/api/v1/members)를 경로로 삼는다 → /api/v1/posts 로는 안 간다
+                            // - HttpOnly 아님 → 자바스크립트(document.cookie)로 읽힌다 → XSS 에 탈취될 수 있다
+                            assertThat(apiKeyCookie.getPath()).isNull();
+                            assertThat(apiKeyCookie.isHttpOnly()).isFalse();
+                        }
+                );
     }
 
     @Test
-    @DisplayName("로그인, 존재하지 않는 username → 401-1")
+    @DisplayName("로그인, 존재하지 않는 username → 401-1, 쿠키 없음")
     void t5() throws Exception {
         mvc
                 .perform(
@@ -180,11 +195,12 @@ public class ApiV1MemberControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-1"))
                 .andExpect(jsonPath("$.msg").value("존재하지 않는 아이디입니다."))
-                .andExpect(jsonPath("$.data").doesNotExist()); // 실패하면 apiKey 를 절대 주지 않는다.
+                .andExpect(jsonPath("$.data").doesNotExist()) // 실패하면 apiKey 를 절대 주지 않는다.
+                .andExpect(cookie().doesNotExist("apiKey")); // 48강: 쿠키도 마찬가지
     }
 
     @Test
-    @DisplayName("로그인, 비밀번호 불일치 → 401-2")
+    @DisplayName("로그인, 비밀번호 불일치 → 401-2, 쿠키 없음")
     void t6() throws Exception {
         mvc
                 .perform(
@@ -201,7 +217,8 @@ public class ApiV1MemberControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-2"))
                 .andExpect(jsonPath("$.msg").value("비밀번호가 일치하지 않습니다."))
-                .andExpect(jsonPath("$.data").doesNotExist());
+                .andExpect(jsonPath("$.data").doesNotExist())
+                .andExpect(cookie().doesNotExist("apiKey")); // 48강: 비밀번호가 틀리면 쿠키도 없다
     }
 
     @Test

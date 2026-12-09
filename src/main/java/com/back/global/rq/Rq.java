@@ -3,7 +3,9 @@ package com.back.global.rq;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
 import com.back.global.exception.ServiceException;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -18,7 +20,7 @@ import org.springframework.stereotype.Component;
  *
  * <h3>왜 싱글톤이어도 되나? (35강)</h3>
  * 31~34강(이 저장소 025~026)에서는 {@code @RequestScope} 로 요청마다 Rq 를 새로 만들었다.
- * 하지만 Rq 는 요청별 값을 <b>필드에 저장하지 않는다.</b> 필드는 {@code memberService}(원래 싱글톤)와 {@code req} 뿐이다.
+ * 하지만 Rq 는 요청별 값을 <b>필드에 저장하지 않는다.</b> 필드는 {@code memberService}(원래 싱글톤)와 {@code req}, {@code resp}(48강, 둘 다 프록시) 뿐이다.
  * <ul>
  *   <li>싱글톤 빈에 주입되는 {@link HttpServletRequest} 는 실제 요청 객체가 아니라 스프링이 만든 <b>프록시</b>다.</li>
  *   <li>프록시의 메서드({@code req.getHeader(...)})를 부르면, 그 순간 이 스레드가 처리 중인 <b>현재 요청</b>으로 호출을 넘긴다.</li>
@@ -38,6 +40,9 @@ public class Rq {
     // 싱글톤에 주입되는 것은 "현재 요청으로 연결해 주는" 프록시. (WebApplicationContextUtils 가 등록해 둔 규칙)
     // 그래서 Rq 가 앱 전체에 1개여도 req.getHeader(...) 는 호출 시점의 요청을 읽는다. (35강)
     private final HttpServletRequest req;
+    // 48강: 요청마다 HttpServletRequest(받은 편지)와 HttpServletResponse(보낼 편지)가 한 쌍으로 생긴다.
+    // 응답도 req 와 같은 원리로 "현재 요청의 응답"으로 연결되는 프록시가 주입된다. (그래서 Rq 는 여전히 싱글톤이어도 된다)
+    private final HttpServletResponse resp;
 
     /**
      * 현재 요청을 보낸 회원(actor)을 돌려준다. (33강)
@@ -75,5 +80,22 @@ public class Rq {
         return memberService
                 .findByApiKey(apiKey)
                 .orElseThrow(() -> new ServiceException("401-3", "API 키가 유효하지 않습니다."));
+    }
+
+    /**
+     * 응답에 쿠키를 추가한다. → 응답 헤더 {@code Set-Cookie: name=value} (48강)
+     *
+     * <p>브라우저는 Set-Cookie 를 받으면 쿠키를 저장해 두고, 이후 같은 서버로 가는 요청에 {@code Cookie} 헤더로 <b>자동으로</b> 실어 보낸다. (44강)
+     * 로컬 스토리지와 달리 <b>서버가</b> 클라이언트 저장소에 값을 넣을 수 있는 유일한 방법.
+     *
+     * <p>48강은 컨트롤러에서 {@code new Cookie(...)} + {@code resp.addCookie(...)} 를 직접 쓴 뒤 Rq 로 옮긴다.
+     * (쿠키 만들기 = 컨트롤러 수준의 보일러플레이트 → Rq 의 역할, 34강) 이 저장소는 처음부터 Rq 에 둔다.
+     *
+     * <p>남은 문제: Path·HttpOnly 를 지정하지 않았다. → 49강
+     */
+    public void setCookie(String name, String value) {
+        Cookie cookie = new Cookie(name, value);
+
+        resp.addCookie(cookie);
     }
 }
