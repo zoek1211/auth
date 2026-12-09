@@ -69,7 +69,7 @@ Part B
 ### Checkpoint: Part B Complete
 - [x] SPEC-V2 Success Criteria 7~12
 - [x] README 단계별 섹션 + 스크린샷, 강사 코드와 다른 점 표
-- [ ] push 는 요청 시
+- [x] push
 
 ## Risks and Mitigations
 

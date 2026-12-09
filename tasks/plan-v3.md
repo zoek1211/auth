@@ -32,31 +32,31 @@ Part B
 ## Task List
 
 ### Part A — Phase 1: Rq · 엔티티 권한
-- [ ] #21 Rq 에서 @RequestScope 제거, RqTest 새 계약 (34~35강) — S
-- [ ] #22 권한 체크를 엔티티로, 삭제 403-2 (36강) — M
+- [x] #21 Rq 에서 @RequestScope 제거, RqTest 새 계약 (34~35강) — S
+- [x] #22 권한 체크를 엔티티로, 삭제 403-2 (36강) — M
 
 ### Part A — Phase 2: 권한 테스트 보강
-- [ ] #23 401-1 "로그인 후 이용해주세요." (37강) — S
-- [ ] #24 글 권한 메시지에 번호 + 글 테스트 보강 (38강) — S
-- [ ] #25 댓글 권한 메시지에 번호 + 댓글 테스트 보강 (39강) — S
+- [x] #23 401-1 "로그인 후 이용해주세요." (37강) — S
+- [x] #24 글 권한 메시지에 번호 + 글 테스트 보강 (38강) — S
+- [x] #25 댓글 권한 메시지에 번호 + 댓글 테스트 보강 (39강) — S
 
 ### Part A — Phase 3: 내 정보
-- [ ] #26 GET /api/v1/members/me (40강) — S
+- [x] #26 GET /api/v1/members/me (40강) — S
 
 ### Checkpoint: Part A Complete
-- [ ] SPEC-V3 Success Criteria 1~6
+- [x] SPEC-V3 Success Criteria 1~6
 
 ### Part B — Phase 4: 쿠키 발급
-- [ ] #27 로그인 시 apiKey 쿠키, Rq.setCookie (41~48강) — M
-- [ ] #28 쿠키 Path=/, HttpOnly (49~50강) — S
+- [x] #27 로그인 시 apiKey 쿠키, Rq.setCookie (41~48강) — M
+- [x] #28 쿠키 Path=/, HttpOnly (49~50강) — S
 
 ### Part B — Phase 5: 쿠키 인증
-- [ ] #29 인증 시 쿠키도 확인 (51강) — M
-- [ ] #30 getActor 리팩토링: getHeader / getCookieValue (52강) — S
+- [x] #29 인증 시 쿠키도 확인 (51강) — M
+- [x] #30 getActor 리팩토링: getHeader / getCookieValue (52강) — S
 
 ### Checkpoint: Part B Complete
-- [ ] SPEC-V3 Success Criteria 7~11
-- [ ] README 단계별 섹션 + 스크린샷, 41~47강 이론, 강사 코드와 다른 점 표
+- [x] SPEC-V3 Success Criteria 7~11
+- [x] README 단계별 섹션 + 스크린샷, 41~47강 이론, 강사 코드와 다른 점 표
 - [ ] push 는 요청 시
 
 ## Risks and Mitigations

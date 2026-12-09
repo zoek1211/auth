@@ -137,7 +137,7 @@ public class ApiV1PostCommentController {
             @PathVariable int postId,
             @Valid @RequestBody PostCommentWriteReqBody reqBody
     ) {
-        // 댓글 작성자 = 요청자 (29강). 5강부터의 "user1 고정" 임시 코드는 029 에서 없어졌다.
+        // 댓글 작성자 = 요청자 (29강). 5강부터의 "user1 고정" 임시 코드는 이 저장소 023(29강)에서 없어졌다.
         // 헤더 해석·회원 조회·401 은 Rq 가 담당 (33강)
         Member actor = rq.getActor();
 
