@@ -56,6 +56,7 @@
 - [029 · Rq 를 싱글톤으로 (@RequestScope 제거)](#029--rq-를-싱글톤으로-requestscope-제거)
 - [030 · 권한 체크를 엔티티로 (삭제는 403-2)](#030--권한-체크를-엔티티로-삭제는-403-2)
 - [031 · 401-1 "로그인 후 이용해주세요."](#031--401-1-로그인-후-이용해주세요)
+- [032 · 글 권한 메시지에 글 번호 + 글 인증·인가 테스트 보강](#032--글-권한-메시지에-글-번호--글-인증인가-테스트-보강)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -363,6 +364,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`029`](https://github.com/zoek1211/auth/tree/029) | Rq 에서 @RequestScope 제거 (싱글톤), RqTest 새 계약 | 34~35강 | [`035`](https://github.com/jhs512/p-14181-2/tree/035) | [#21](https://github.com/zoek1211/auth/issues/21) |
 | [`030`](https://github.com/zoek1211/auth/tree/030) | 권한 체크를 엔티티 메서드로, 삭제는 403-2 | 36강 | [`036`](https://github.com/jhs512/p-14181-2/tree/036) | [#22](https://github.com/zoek1211/auth/issues/22) |
 | [`031`](https://github.com/zoek1211/auth/tree/031) | 인증 정보 없음 → 401-1 "로그인 후 이용해주세요." | 37강 | [`037`](https://github.com/jhs512/p-14181-2/tree/037) | [#23](https://github.com/zoek1211/auth/issues/23) |
+| [`032`](https://github.com/zoek1211/auth/tree/032) | 글 403 메시지에 글 번호, 글 인증·인가 테스트 보강 | 38강 | [`038`](https://github.com/jhs512/p-14181-2/tree/038), [`038-2`](https://github.com/jhs512/p-14181-2/tree/038-2), [`038-3`](https://github.com/jhs512/p-14181-2/tree/038-3) | [#24](https://github.com/zoek1211/auth/issues/24) |
 
 ---
 
@@ -2081,6 +2083,61 @@ if (headerAuthorization == null || headerAuthorization.isBlank())
 
 **확인**
 - `./gradlew test` — 52개 통과
+
+## 032 · 글 권한 메시지에 글 번호 + 글 인증·인가 테스트 보강
+
+> 변경분: [`031...032`](https://github.com/zoek1211/auth/compare/031...032) · 강의 38강
+
+37강의 교훈("권한 체크는 사람이 짜므로 꼼꼼하게 테스트")을 글 API 에 적용합니다.
+먼저 **인증이 필요한 요청 × 실패 유형** 표를 그리고, 빈 칸을 테스트로 채웁니다.
+
+| | 401-1 인증 없음 | 401-2 형식 | 401-3 없는 키 | 403 남의 글 |
+|---|---|---|---|---|
+| 글 작성 | t11 | t15 | t12, t13 | - |
+| 글 수정 | t17 | (Rq 공통) | **t20 (신규)** | t16 |
+| 글 삭제 | **t19 (신규)** | (Rq 공통) | **t21 (신규)** | t18 |
+
+그리고 403 메시지에 **글 번호**를 넣습니다. (`글 수정 권한이 없습니다.` → `1번 글 수정 권한이 없습니다.`)
+
+**바꾼 점**
+- [`Post`](https://github.com/zoek1211/auth/blob/032/src/main/java/com/back/domain/post/post/entity/Post.java) — `checkActorCanModify/Delete` 메시지에 `getId()`
+- [`ApiV1PostControllerTest`](https://github.com/zoek1211/auth/blob/032/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java)
+  - t16·t18 메시지 기대값 `"%d번 글 ... 권한이 없습니다.".formatted(id)` (강사 038-2·038-3 의 "without permission")
+  - t19 글 삭제 인증 없음 401-1 / t20 글 수정 없는 키 401-3 / t21 글 삭제 없는 키 401-3 — 모두 **DB 불변**까지 확인
+
+**핵심 코드**
+
+```java
+// Post (032)
+public void checkActorCanModify(Member actor) {
+    if (author.getId() != actor.getId())
+        // 38강: 메시지에 글 번호 → 어느 글이 거부됐는지 바로 보인다.
+        throw new ServiceException("403-1", "%d번 글 수정 권한이 없습니다.".formatted(getId()));
+}
+```
+
+```java
+// ApiV1PostControllerTest.t19 (032) — 인증 없이 삭제 → 401-1, 그리고 글이 남아 있는지까지
+mvc.perform(delete("/api/v1/posts/" + id))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.resultCode").value("401-1"))
+        .andExpect(jsonPath("$.msg").value("로그인 후 이용해주세요."));
+
+assertThat(postService.findById(id)).isPresent();
+```
+
+**실행 확인**
+
+![글 API 인증·인가 테스트 10개 통과](docs/images/test-post-auth.png)
+
+**코드 읽기**
+- **왜 401-2 는 요청마다 확인하지 않나?** "Bearer 형식인가"는 `Rq.getActor()` **한 곳**에서 판단합니다. 작성에서 한 번 확인하면 수정·삭제도 같은 코드를 탑니다.
+  반대로 "이 컨트롤러가 `rq.getActor()` 를 부르는가"는 **요청마다 다른 코드**라 401-1/401-3 은 각각 확인합니다. (누가 삭제에서 인증 호출을 빼먹으면 t19 가 잡는다)
+- **응답만 보지 않고 DB 도 본다**: 403/401 이 나와도 권한 체크 **전에** 수정·삭제가 일어났다면 사고입니다. 그래서 테스트마다 `findById` 로 그대로인지 확인합니다.
+- 강사 테스트는 `user3` 로 1번 글을 건드립니다. 이 저장소는 V2 에서 이미 `user2` 로 같은 상황(t16·t18)을 만들었으므로 그 테스트를 새 계약으로 고쳤습니다.
+
+**확인**
+- `./gradlew test` — 55개 통과 (글 테스트 3개 추가)
 
 ---
 

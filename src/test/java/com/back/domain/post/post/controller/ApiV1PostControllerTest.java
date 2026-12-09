@@ -359,7 +359,7 @@ public class ApiV1PostControllerTest {
     // ===== 글 수정 인가 (27강) =====
 
     @Test
-    @DisplayName("글 수정, 작성자가 아니면 403-1 이고 글은 바뀌지 않는다")
+    @DisplayName("글 수정, without permission → 403-1 {id}번 글 수정 권한이 없습니다. 글은 바뀌지 않는다 (38강)")
     void t16() throws Exception {
         int id = 1; // 1번 글 작성자 = user1 (BaseInitData)
 
@@ -383,14 +383,14 @@ public class ApiV1PostControllerTest {
                 .andExpect(handler().methodName("modify"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.resultCode").value("403-1"))
-                .andExpect(jsonPath("$.msg").value("글 수정 권한이 없습니다."));
+                .andExpect(jsonPath("$.msg").value("%d번 글 수정 권한이 없습니다.".formatted(id))); // 38강: 글 번호 포함
 
         // 권한 체크가 수정보다 먼저 → 제목이 그대로다.
         assertThat(postService.findById(id).get().getTitle()).isEqualTo("제목 1");
     }
 
     @Test
-    @DisplayName("글 수정, Authorization 헤더 없음 → 401-1 (33강)")
+    @DisplayName("글 수정, 인증 정보 없음 → 401-1 (33강)")
     void t17() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
@@ -443,7 +443,7 @@ public class ApiV1PostControllerTest {
     // ===== 글 삭제 인가 (28강) =====
 
     @Test
-    @DisplayName("글 삭제, 작성자가 아니면 403-2 이고 글은 남아 있다 (36강, 그 전에는 403-1)")
+    @DisplayName("글 삭제, without permission → 403-2 {id}번 글 삭제 권한이 없습니다. 글은 남아 있다 (36·38강)")
     void t18() throws Exception {
         int id = 1; // 1번 글 작성자 = user1
 
@@ -459,7 +459,7 @@ public class ApiV1PostControllerTest {
                 .andExpect(status().isForbidden())
                 // 36강: 수정(403-1)과 삭제(403-2)를 resultCode 뒷자리로 구분
                 .andExpect(jsonPath("$.resultCode").value("403-2"))
-                .andExpect(jsonPath("$.msg").value("글 삭제 권한이 없습니다."));
+                .andExpect(jsonPath("$.msg").value("%d번 글 삭제 권한이 없습니다.".formatted(id))); // 38강
 
         assertThat(postService.findById(id)).isPresent();
     }
@@ -539,5 +539,84 @@ public class ApiV1PostControllerTest {
                     .andExpect(jsonPath("$[%d].title".formatted(i)).value(post.getTitle()))
                     .andExpect(jsonPath("$[%d].content".formatted(i)).value(post.getContent()));
         }
+    }
+
+    // ===== 인증·인가 테스트 보강 (37~38강: 권한 체크는 사람이 짜므로 꼼꼼하게) =====
+    //
+    //          | 401-1 인증 없음 | 401-2 형식 | 401-3 없는 키 | 403 남의 글
+    //  글 작성  | t11            | t15        | t12, t13     | -
+    //  글 수정  | t17            | (Rq 공통)   | t20          | t16
+    //  글 삭제  | t19            | (Rq 공통)   | t21          | t18
+    //
+    // 401-2 는 Rq.getActor() 한 곳에서 판단하므로 작성에서 한 번 확인하면 충분하다.
+    // 반대로 "컨트롤러가 rq.getActor() 를 부르는가"는 요청마다 다르므로 401-1/401-3 은 요청마다 확인한다.
+
+    @Test
+    @DisplayName("글 삭제, 인증 정보 없음 → 401-1, 글은 남아 있다")
+    void t19() throws Exception {
+        int id = 1;
+
+        ResultActions resultActions = mvc
+                .perform(
+                        delete("/api/v1/posts/" + id)
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(handler().methodName("delete"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-1"))
+                .andExpect(jsonPath("$.msg").value("로그인 후 이용해주세요."));
+
+        assertThat(postService.findById(id)).isPresent();
+    }
+
+    @Test
+    @DisplayName("글 수정, 존재하지 않는 apiKey → 401-3, 글은 바뀌지 않는다")
+    void t20() throws Exception {
+        int id = 1;
+
+        ResultActions resultActions = mvc
+                .perform(
+                        put("/api/v1/posts/" + id)
+                                .header("Authorization", "Bearer wrong-api-key") // 강사 038 의 값
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "title": "제목 new",
+                                            "content": "내용 new"
+                                        }
+                                        """)
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(handler().methodName("modify"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-3"))
+                .andExpect(jsonPath("$.msg").value("API 키가 유효하지 않습니다."));
+
+        assertThat(postService.findById(id).get().getTitle()).isEqualTo("제목 1");
+    }
+
+    @Test
+    @DisplayName("글 삭제, 존재하지 않는 apiKey → 401-3, 글은 남아 있다")
+    void t21() throws Exception {
+        int id = 1;
+
+        ResultActions resultActions = mvc
+                .perform(
+                        delete("/api/v1/posts/" + id)
+                                .header("Authorization", "Bearer wrong-api-key")
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(handler().methodName("delete"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-3"))
+                .andExpect(jsonPath("$.msg").value("API 키가 유효하지 않습니다."));
+
+        assertThat(postService.findById(id)).isPresent();
     }
 }

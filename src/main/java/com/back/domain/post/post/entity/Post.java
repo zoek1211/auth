@@ -84,7 +84,8 @@ public class Post extends BaseEntity {
         // author 는 LAZY → Hibernate 프록시일 수 있어 객체 비교 대신 id 비교. (27강)
         // 프록시도 getId() 는 DB 조회 없이 돌려준다. int 끼리라 != 로 비교.
         if (author.getId() != actor.getId())
-            throw new ServiceException("403-1", "글 수정 권한이 없습니다.");
+            // 38강: 메시지에 글 번호 → 여러 글을 다루는 화면/로그에서 어느 글이 거부됐는지 바로 보인다.
+            throw new ServiceException("403-1", "%d번 글 수정 권한이 없습니다.".formatted(getId()));
     }
 
     /**
@@ -98,6 +99,6 @@ public class Post extends BaseEntity {
      */
     public void checkActorCanDelete(Member actor) {
         if (author.getId() != actor.getId())
-            throw new ServiceException("403-2", "글 삭제 권한이 없습니다.");
+            throw new ServiceException("403-2", "%d번 글 삭제 권한이 없습니다.".formatted(getId()));
     }
 }
