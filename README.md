@@ -62,6 +62,7 @@
 - [2부 · HTTP ONLY 쿠키 — 왜 쿠키인가 (41~47강)](#2부--http-only-쿠키--왜-쿠키인가-4147강)
 - [035 · 로그인 성공 시 apiKey 쿠키 (Rq.setCookie)](#035--로그인-성공-시-apikey-쿠키-rqsetcookie)
 - [036 · 쿠키에 Path=/, HttpOnly](#036--쿠키에-path-httponly)
+- [037 · 인증 시 헤더가 없으면 apiKey 쿠키 사용](#037--인증-시-헤더가-없으면-apikey-쿠키-사용)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -374,6 +375,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`034`](https://github.com/zoek1211/auth/tree/034) | 내 정보 API GET /api/v1/members/me | 40강 | [`040`](https://github.com/jhs512/p-14181-2/tree/040), [`040-2`](https://github.com/jhs512/p-14181-2/tree/040-2) | [#26](https://github.com/zoek1211/auth/issues/26) |
 | [`035`](https://github.com/zoek1211/auth/tree/035) | 로그인 성공 시 apiKey 쿠키 생성, Rq.setCookie (41~47강 이론은 README) | 41~48강 | [`048`](https://github.com/jhs512/p-14181-2/tree/048), [`048-2`](https://github.com/jhs512/p-14181-2/tree/048-2), [`048-3`](https://github.com/jhs512/p-14181-2/tree/048-3) | [#27](https://github.com/zoek1211/auth/issues/27) |
 | [`036`](https://github.com/zoek1211/auth/tree/036) | 쿠키 Path=/, HttpOnly (50강: 모든 요청에 쿠키 동행) | 49~50강 | [`049`](https://github.com/jhs512/p-14181-2/tree/049), [`049-2`](https://github.com/jhs512/p-14181-2/tree/049-2) | [#28](https://github.com/zoek1211/auth/issues/28) |
+| [`037`](https://github.com/zoek1211/auth/tree/037) | 인증 시 Authorization 헤더가 없으면 apiKey 쿠키 사용 (헤더 우선) | 51강 | [`051`](https://github.com/jhs512/p-14181-2/tree/051), [`051-2`](https://github.com/jhs512/p-14181-2/tree/051-2) | [#29](https://github.com/zoek1211/auth/issues/29) |
 
 ---
 
@@ -2411,6 +2413,90 @@ resp.addCookie(cookie);
 **확인**
 - `./gradlew test` — 62개 통과
 - Postman CLI — requests 18 · assertions 19 · failed 0
+
+## 037 · 인증 시 헤더가 없으면 apiKey 쿠키 사용
+
+> 변경분: [`036...037`](https://github.com/zoek1211/auth/compare/036...037) · 강의 51강
+
+036 에서 쿠키는 이미 모든 요청에 실려 오고 있습니다. 서버가 그걸 **읽기만** 하면 됩니다.
+`Rq.getActor()` 한 곳만 바꾸면, 인증을 쓰는 7개 API(글·댓글 작성·수정·삭제, 내 정보)가 모두 쿠키로 동작합니다.
+
+```mermaid
+flowchart TD
+    A[getActor] --> B{Authorization 헤더 있음?}
+    B -- 예 --> C{Bearer 로 시작?}
+    C -- 아니오 --> E2[401-2]
+    C -- 예 --> K[apiKey = Bearer 뒤]
+    B -- 아니오 --> D[apiKey = apiKey 쿠키 값 or 빈 문자열]
+    K --> F{apiKey 비었음?}
+    D --> F
+    F -- 예 --> E1[401-1 로그인 후 이용해주세요.]
+    F -- 아니오 --> G{그 키의 회원?}
+    G -- 없음 --> E3[401-3]
+    G -- 있음 --> OK[actor]
+```
+
+**바꾼 점**
+- [`Rq.getActor`](https://github.com/zoek1211/auth/blob/037/src/main/java/com/back/global/rq/Rq.java) — 헤더가 있으면 헤더(형식 오류는 401-2), 없으면 `req.getCookies()` 에서 `apiKey`. 둘 다 없으면 401-1
+- [`ApiV1MemberControllerTest`](https://github.com/zoek1211/auth/blob/037/src/test/java/com/back/domain/member/member/controller/ApiV1MemberControllerTest.java)
+  - t10 쿠키만으로 내 정보 200 (강사 051 의 t4) / t11 쿠키 키가 틀리면 401-3
+  - t12 **헤더·쿠키 둘 다 → 헤더 우선** / t13 헤더 형식이 틀리면 쿠키가 맞아도 401-2
+  - t14 로그인 응답의 쿠키를 그대로 다음 요청에 (브라우저 흐름)
+- [`ApiV1PostControllerTest.t22`](https://github.com/zoek1211/auth/blob/037/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java) — 쿠키만으로 글 작성, 작성자 = 쿠키 주인
+- Postman
+  - `회원 / 내 정보 - 쿠키로 인증 (51강)` 추가 (Authorization 헤더 없음 → 쿠키로 200)
+  - `내 정보 - 인증 없음`, `작성 - 쿼리스트링 apiKey` 는 Pre-request 에서 `pm.cookies.jar().unset(...)` 으로 쿠키를 지운 뒤 전송
+
+**핵심 코드**
+
+```java
+// Rq.getActor (037)
+String apiKey;
+String headerAuthorization = req.getHeader("Authorization");
+
+if (headerAuthorization != null && !headerAuthorization.isBlank()) {
+    // ① 헤더가 있으면 헤더만. 형식이 틀리면 쿠키로 넘어가지 않는다
+    if (!headerAuthorization.startsWith("Bearer "))
+        throw new ServiceException("401-2", "Authorization 헤더가 Bearer 형식이 아닙니다.");
+    apiKey = headerAuthorization.substring("Bearer ".length()).trim();
+} else {
+    // ② 헤더가 없으면 쿠키 (51강)
+    apiKey = "";
+    Cookie[] cookies = req.getCookies();     // 쿠키가 하나도 없으면 null! → 052 에서 Optional 로 정리
+    if (cookies != null) {
+        for (Cookie cookie : cookies) {
+            if ("apiKey".equals(cookie.getName())) {
+                apiKey = cookie.getValue();
+                break;
+            }
+        }
+    }
+}
+
+if (apiKey == null || apiKey.isBlank())
+    throw new ServiceException("401-1", "로그인 후 이용해주세요.");
+```
+
+**실행 확인**
+
+![브라우저 콘솔: 로그인 전 401-1, 로그인 후 document.cookie 는 비어 있지만 헤더 없이 내 정보 200·글 작성 201](docs/images/browser-cookie-auth.png)
+
+Postman 은 브라우저처럼 쿠키 저장소를 가져서, 51강을 구현하자마자 "인증 없음" 확인 요청 두 개가 **쿠키로 인증돼 버렸습니다**. (50강 "어떠한 요청이라도 apiKey 쿠키가 동행")
+
+![Postman CLI 수정 전: 인증 없음 요청이 200/201 로 통과해 실패 2](docs/images/postman-cli-cookie-leak.png)
+
+![Postman CLI 수정 후: 쿠키로 인증 요청 추가, 인증 없음 요청은 쿠키를 지우고 401-1 — requests 19 · assertions 20 · failed 0](docs/images/postman-cli-cookie-auth.png)
+
+**코드 읽기**
+- **헤더 우선인 이유**: 헤더를 보낸 클라이언트는 그걸로 인증하려는 것입니다. 헤더가 틀렸는데 쿠키로 몰래 성공시키면 클라이언트 버그가 가려집니다. 그래서 t13 은 401-2.
+- **`req.getCookies()` 는 null 을 돌려줄 수 있다**: 쿠키가 하나도 없는 요청(curl, 앱)에서 `for (Cookie c : null)` 은 NPE. 서블릿 API 의 오래된 약속입니다. → 052 에서 `Optional` 로.
+- **`Bearer ` 만 있고 키가 빈 경우**: 033 에서는 빈 문자열로 회원을 찾아 401-3 이었는데, 이제 "비었으면 401-1" 검사를 헤더·쿠키 공통으로 하므로 401-1 이 됩니다. (강사 코드와 같음)
+- **컨트롤러는 한 줄도 안 바뀌었다**: 026 에서 인증을 `Rq` 로 모아 둔 보람. `t22`(글 작성)도, `me` 도, 댓글도 그대로 쿠키를 지원합니다.
+- **이제 웹 클라이언트는 apiKey 를 만질 일이 없다**: 로그인 → 브라우저가 HttpOnly 쿠키 저장 → 이후 `fetch` 에 자동 동행. 자바스크립트가 apiKey 를 모르니 XSS 로 빼낼 수도 없습니다. (첫 스크린샷)
+
+**확인**
+- `./gradlew test` — 68개 통과 (회원 5 + 글 1 추가)
+- Postman CLI 2회 연속 — requests 19 · assertions 20 · failed 0
 
 ---
 

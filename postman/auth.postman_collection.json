@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "auth",
-    "description": "slog 14181 학습 저장소 API 컬렉션.\n\n- 콜렉션 변수 `apiKey` 를 모든 인증 요청이 함께 쓴다. (21강)\n- `회원/로그인` 이 성공하면 Post-response 스크립트가 `apiKey` 를 자동으로 갱신한다. (22강)\n- 인증이 필요한 요청은 Authorization 탭 → Bearer Token → `{{apiKey}}` (24강)\n- 26강: Bearer Token 을 **콜렉션 수준**에 한 번만 설정한다. 폴더·요청은 `Inherit auth from parent` 로 상속받는다.\n  - 우선순위: 요청 > 폴더 > 콜렉션 (가까운 쪽이 이긴다)\n  - `회원` 폴더: No Auth (가입·로그인은 apiKey 가 필요 없다)\n  - `작성 - 없는 apiKey`: 요청 수준에서 다른 토큰으로 덮어쓴다\n\n실행: `./gradlew bootRun` 후 Postman 에서 Import, 또는 `postman collection run postman/auth.postman_collection.json`\n- 33강: 인증은 Rq.getActor() — 401-1 헤더 없음 / 401-2 Bearer 아님 / 401-3 없는 apiKey",
+    "description": "slog 14181 학습 저장소 API 컬렉션.\n\n- 콜렉션 변수 `apiKey` 를 모든 인증 요청이 함께 쓴다. (21강)\n- `회원/로그인` 이 성공하면 Post-response 스크립트가 `apiKey` 를 자동으로 갱신한다. (22강)\n- 인증이 필요한 요청은 Authorization 탭 → Bearer Token → `{{apiKey}}` (24강)\n- 26강: Bearer Token 을 **콜렉션 수준**에 한 번만 설정한다. 폴더·요청은 `Inherit auth from parent` 로 상속받는다.\n  - 우선순위: 요청 > 폴더 > 콜렉션 (가까운 쪽이 이긴다)\n  - `회원` 폴더: No Auth (가입·로그인은 apiKey 가 필요 없다)\n  - `작성 - 없는 apiKey`: 요청 수준에서 다른 토큰으로 덮어쓴다\n\n실행: `./gradlew bootRun` 후 Postman 에서 Import, 또는 `postman collection run postman/auth.postman_collection.json`\n- 33강: 인증은 Rq.getActor() — 401-1 헤더 없음 / 401-2 Bearer 아님 / 401-3 없는 apiKey\n- 51강: 로그인 응답의 apiKey 쿠키(HttpOnly)로도 인증된다. Postman 쿠키 저장소가 자동으로 보내므로 \"인증 없음\" 확인 요청은 Pre-request 에서 쿠키를 지운다.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -201,8 +201,59 @@
           "response": []
         },
         {
+          "name": "내 정보 - 쿠키로 인증 (51강)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 51강: 헤더 없이 쿠키만으로 인증. (Postman 쿠키 저장소가 로그인 응답의 Set-Cookie 를 기억했다가 자동으로 보낸다)",
+                  "pm.test(\"Authorization 헤더 없음, 쿠키로 200-1\", () => {",
+                  "  pm.expect(pm.request.headers.has(\"Authorization\")).to.be.false;",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.name).to.eql(\"유저1\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/members/me",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "members",
+                "me"
+              ]
+            },
+            "description": "51강. 폴더(No Auth)를 상속하므로 Authorization 헤더가 없다. 로그인 때 받은 apiKey 쿠키(HttpOnly, Path=/)만으로 인증된다."
+          },
+          "response": []
+        },
+        {
           "name": "내 정보 - 인증 없음 (401-1)",
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 50~51강: Postman 은 브라우저처럼 쿠키 저장소를 가진다. 로그인 응답의 apiKey 쿠키(Path=/)가 이 요청에도 자동으로 실려 가서",
+                  "// 서버가 쿠키로 인증해 버린다. \"인증 정보 없음\"을 확인하려면 보내기 전에 쿠키를 지운다.",
+                  "const url = pm.variables.replaceIn(pm.request.url.toString());",
+                  "pm.cookies.jar().unset(url, \"apiKey\", (err) => {",
+                  "  if (err) console.error(err);",
+                  "});"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {
@@ -231,7 +282,7 @@
                 "me"
               ]
             },
-            "description": "40강. 폴더(No Auth)를 상속 → Authorization 헤더 없음 → 401-1 로그인 후 이용해주세요. (37강)"
+            "description": "40강. 폴더(No Auth)를 상속 → Authorization 헤더 없음 → 401-1 로그인 후 이용해주세요. (37강) 51강: 보내기 전에 쿠키 저장소의 apiKey 쿠키를 지운다 (Pre-request)."
           },
           "response": []
         }
@@ -379,6 +430,20 @@
           "name": "작성 - 쿼리스트링 apiKey (401-1)",
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 50~51강: Postman 은 브라우저처럼 쿠키 저장소를 가진다. 로그인 응답의 apiKey 쿠키(Path=/)가 이 요청에도 자동으로 실려 가서",
+                  "// 서버가 쿠키로 인증해 버린다. \"인증 정보 없음\"을 확인하려면 보내기 전에 쿠키를 지운다.",
+                  "const url = pm.variables.replaceIn(pm.request.url.toString());",
+                  "pm.cookies.jar().unset(url, \"apiKey\", (err) => {",
+                  "  if (err) console.error(err);",
+                  "});"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
@@ -425,7 +490,7 @@
                 }
               ]
             },
-            "description": "No Auth 로 상속을 끊는다. 그렇지 않으면 콜렉션의 Bearer 헤더가 붙어서 성공해 버린다. (26강)"
+            "description": "No Auth 로 상속을 끊는다. 그렇지 않으면 콜렉션의 Bearer 헤더가 붙어서 성공해 버린다. (26강) 51강: 보내기 전에 쿠키 저장소의 apiKey 쿠키를 지운다 (Pre-request)."
           }
         },
         {

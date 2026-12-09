@@ -307,4 +307,107 @@ public class ApiV1MemberControllerTest {
                 .andExpect(jsonPath("$.resultCode").value("401-1"))
                 .andExpect(jsonPath("$.msg").value("로그인 후 이용해주세요."));
     }
+
+    // ===== 쿠키 인증 (51강) =====
+
+    @Test
+    @DisplayName("내 정보, with apiKey Cookie → 200-1 (헤더 없이 쿠키만으로 인증, 51강)")
+    void t10() throws Exception {
+        Member actor = memberService.findByUsername("user1").get();
+
+        ResultActions resultActions = mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                // 브라우저가 HttpOnly 쿠키를 자동으로 실어 보내는 상황 (Cookie: apiKey=...)
+                                .cookie(new Cookie("apiKey", actor.getApiKey()))
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(handler().methodName("me"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultCode").value("200-1"))
+                .andExpect(jsonPath("$.msg").value("%s님의 정보입니다.".formatted(actor.getName())))
+                .andExpect(jsonPath("$.data.id").value(actor.getId()))
+                .andExpect(jsonPath("$.data.name").value(actor.getName()));
+    }
+
+    @Test
+    @DisplayName("내 정보, 쿠키의 apiKey 가 틀리면 401-3")
+    void t11() throws Exception {
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .cookie(new Cookie("apiKey", "wrong-api-key"))
+                )
+                .andDo(print())
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-3"))
+                .andExpect(jsonPath("$.msg").value("API 키가 유효하지 않습니다."));
+    }
+
+    @Test
+    @DisplayName("내 정보, 헤더와 쿠키가 둘 다 있으면 헤더가 우선")
+    void t12() throws Exception {
+        Member headerOwner = memberService.findByUsername("user2").get();
+        Member cookieOwner = memberService.findByUsername("user1").get();
+
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .header("Authorization", "Bearer " + headerOwner.getApiKey())
+                                .cookie(new Cookie("apiKey", cookieOwner.getApiKey()))
+                )
+                .andDo(print())
+                .andExpect(status().isOk())
+                // 헤더 주인(user2)으로 인증된다. 쿠키(user1)는 보지 않는다.
+                .andExpect(jsonPath("$.data.id").value(headerOwner.getId()));
+    }
+
+    @Test
+    @DisplayName("내 정보, 헤더 형식이 틀리면 쿠키가 맞아도 401-2 (쿠키로 대신 인증하지 않는다)")
+    void t13() throws Exception {
+        Member actor = memberService.findByUsername("user1").get();
+
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .header("Authorization", actor.getApiKey()) // "Bearer " 없음
+                                .cookie(new Cookie("apiKey", actor.getApiKey()))
+                )
+                .andDo(print())
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-2"));
+    }
+
+    @Test
+    @DisplayName("로그인 응답의 쿠키를 그대로 다음 요청에 → 내 정보 (브라우저 흐름, 강의에 없음)")
+    void t14() throws Exception {
+        // 1) 로그인 → 응답의 Set-Cookie 를 꺼낸다 (브라우저가 저장하는 것)
+        Cookie apiKeyCookie = mvc
+                .perform(
+                        post("/api/v1/members/login")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "username": "user2",
+                                            "password": "1234"
+                                        }
+                                        """)
+                )
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getCookie("apiKey");
+
+        // 2) 클라이언트 코드는 apiKey 를 전혀 다루지 않는다. 받은 쿠키를 그대로 돌려보낼 뿐 (브라우저가 자동으로 하는 일)
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .cookie(apiKeyCookie)
+                )
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("유저2"));
+    }
 }

@@ -5,6 +5,7 @@ import com.back.domain.member.member.service.MemberService;
 import com.back.domain.post.post.entity.Post;
 import com.back.domain.post.post.service.PostService;
 import org.hamcrest.Matchers;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -618,5 +619,35 @@ public class ApiV1PostControllerTest {
                 .andExpect(jsonPath("$.msg").value("API 키가 유효하지 않습니다."));
 
         assertThat(postService.findById(id)).isPresent();
+    }
+
+    // ===== 쿠키 인증 (51강) =====
+
+    @Test
+    @DisplayName("글 작성, 헤더 없이 apiKey 쿠키만으로 → 201-1, 작성자 = 쿠키의 주인 (51강)")
+    void t22() throws Exception {
+        Member actor = memberService.findByUsername("user2").get();
+
+        ResultActions resultActions = mvc
+                .perform(
+                        post("/api/v1/posts")
+                                .cookie(new Cookie("apiKey", actor.getApiKey()))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "title": "제목",
+                                            "content": "내용"
+                                        }
+                                        """)
+                )
+                .andDo(print());
+
+        // 컨트롤러는 그대로 rq.getActor() 한 줄. 인증 수단이 늘어도 Rq 만 바뀌었다. (33강의 약속)
+        resultActions
+                .andExpect(handler().methodName("write"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.resultCode").value("201-1"))
+                .andExpect(jsonPath("$.data.authorId").value(actor.getId()))
+                .andExpect(jsonPath("$.data.authorName").value(actor.getName()));
     }
 }
