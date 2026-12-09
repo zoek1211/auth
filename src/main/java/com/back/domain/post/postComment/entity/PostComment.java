@@ -42,7 +42,8 @@ public class PostComment extends BaseEntity {
     public void checkActorCanModify(Member actor) {
         // author 는 LAZY → 프록시일 수 있으므로 id 로 비교 (27강)
         if (author.getId() != actor.getId())
-            throw new ServiceException("403-1", "댓글 수정 권한이 없습니다.");
+            // 39강: 메시지에 댓글 번호 (글과 같은 규칙, 38강)
+            throw new ServiceException("403-1", "%d번 댓글 수정 권한이 없습니다.".formatted(getId()));
     }
 
     /**
@@ -52,6 +53,6 @@ public class PostComment extends BaseEntity {
      */
     public void checkActorCanDelete(Member actor) {
         if (author.getId() != actor.getId())
-            throw new ServiceException("403-2", "댓글 삭제 권한이 없습니다.");
+            throw new ServiceException("403-2", "%d번 댓글 삭제 권한이 없습니다.".formatted(getId()));
     }
 }

@@ -57,6 +57,7 @@
 - [030 · 권한 체크를 엔티티로 (삭제는 403-2)](#030--권한-체크를-엔티티로-삭제는-403-2)
 - [031 · 401-1 "로그인 후 이용해주세요."](#031--401-1-로그인-후-이용해주세요)
 - [032 · 글 권한 메시지에 글 번호 + 글 인증·인가 테스트 보강](#032--글-권한-메시지에-글-번호--글-인증인가-테스트-보강)
+- [033 · 댓글 권한 메시지에 댓글 번호 + 댓글 인증·인가 테스트 보강](#033--댓글-권한-메시지에-댓글-번호--댓글-인증인가-테스트-보강)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -365,6 +366,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`030`](https://github.com/zoek1211/auth/tree/030) | 권한 체크를 엔티티 메서드로, 삭제는 403-2 | 36강 | [`036`](https://github.com/jhs512/p-14181-2/tree/036) | [#22](https://github.com/zoek1211/auth/issues/22) |
 | [`031`](https://github.com/zoek1211/auth/tree/031) | 인증 정보 없음 → 401-1 "로그인 후 이용해주세요." | 37강 | [`037`](https://github.com/jhs512/p-14181-2/tree/037) | [#23](https://github.com/zoek1211/auth/issues/23) |
 | [`032`](https://github.com/zoek1211/auth/tree/032) | 글 403 메시지에 글 번호, 글 인증·인가 테스트 보강 | 38강 | [`038`](https://github.com/jhs512/p-14181-2/tree/038), [`038-2`](https://github.com/jhs512/p-14181-2/tree/038-2), [`038-3`](https://github.com/jhs512/p-14181-2/tree/038-3) | [#24](https://github.com/zoek1211/auth/issues/24) |
+| [`033`](https://github.com/zoek1211/auth/tree/033) | 댓글 403 메시지에 댓글 번호, 댓글 인증·인가 테스트 보강 | 39강 | [`038-2`](https://github.com/jhs512/p-14181-2/tree/038-2), [`039`](https://github.com/jhs512/p-14181-2/tree/039), [`039-2`](https://github.com/jhs512/p-14181-2/tree/039-2) | [#25](https://github.com/zoek1211/auth/issues/25) |
 
 ---
 
@@ -2138,6 +2140,48 @@ assertThat(postService.findById(id)).isPresent();
 
 **확인**
 - `./gradlew test` — 55개 통과 (글 테스트 3개 추가)
+
+## 033 · 댓글 권한 메시지에 댓글 번호 + 댓글 인증·인가 테스트 보강
+
+> 변경분: [`032...033`](https://github.com/zoek1211/auth/compare/032...033) · 강의 39강
+
+032 와 같은 작업을 댓글 API 에 합니다. 이번에는 빈 칸이 더 많았습니다.
+
+| | 401-1 인증 없음 | 401-2 형식 | 401-3 없는 키 | 403 남의 댓글 |
+|---|---|---|---|---|
+| 댓글 작성 | **t11 (신규)** | t8 | t7 | - |
+| 댓글 수정 | **t12 (신규)** | (Rq 공통) | **t14 (신규)** | t9 |
+| 댓글 삭제 | **t13 (신규)** | (Rq 공통) | **t15 (신규)** | t10 |
+
+**바꾼 점**
+- [`PostComment`](https://github.com/zoek1211/auth/blob/033/src/main/java/com/back/domain/post/postComment/entity/PostComment.java) — `"%d번 댓글 수정/삭제 권한이 없습니다.".formatted(getId())`
+- [`ApiV1PostCommentControllerTest`](https://github.com/zoek1211/auth/blob/033/src/test/java/com/back/domain/post/postComment/controller/ApiV1PostCommentControllerTest.java)
+  - t9·t10 메시지 기대값에 댓글 번호 (강사 039·039-2 의 "without permission")
+  - t11~t13 작성·수정·삭제 인증 없음 401-1 / t14·t15 수정·삭제 없는 키 401-3 — 모두 DB 불변 확인
+
+**핵심 코드**
+
+```java
+// PostComment (033)
+public void checkActorCanDelete(Member actor) {
+    if (author.getId() != actor.getId())
+        throw new ServiceException("403-2", "%d번 댓글 삭제 권한이 없습니다.".formatted(getId()));
+}
+```
+
+**실행 확인** — bootRun + curl: 글·댓글 403 메시지에 대상 번호
+
+![curl: 3번 글 수정 403-1, 3번 글 삭제 403-2, 3번 댓글 수정 403-1, 3번 댓글 삭제 403-2](docs/images/curl-403-numbered.png)
+
+![댓글 API 인증·인가 테스트 9개 통과](docs/images/test-comment-auth.png)
+
+**코드 읽기**
+- **댓글 URL 에는 번호가 두 개** (`/posts/1/comments/3`). 메시지의 번호는 **댓글 번호**(3)입니다. 권한을 판단한 주체가 댓글 엔티티이기 때문.
+- **t11 이 잡는 실수**: 029 이전(V2 의 023)까지 댓글 작성자는 `user1` 고정이었습니다. 그 시절로 돌아가 `rq.getActor()` 호출이 빠지면 인증 없이도 댓글이 써집니다. 이제 테스트가 막습니다.
+- 이것으로 V3 Part A 의 권한 테스트 표가 모두 채워졌습니다. (글 10개 + 댓글 9개 인증·인가 테스트)
+
+**확인**
+- `./gradlew test` — 60개 통과 (댓글 테스트 5개 추가)
 
 ---
 
