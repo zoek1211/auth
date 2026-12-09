@@ -58,6 +58,7 @@
 - [031 · 401-1 "로그인 후 이용해주세요."](#031--401-1-로그인-후-이용해주세요)
 - [032 · 글 권한 메시지에 글 번호 + 글 인증·인가 테스트 보강](#032--글-권한-메시지에-글-번호--글-인증인가-테스트-보강)
 - [033 · 댓글 권한 메시지에 댓글 번호 + 댓글 인증·인가 테스트 보강](#033--댓글-권한-메시지에-댓글-번호--댓글-인증인가-테스트-보강)
+- [034 · 내 정보 API (GET /api/v1/members/me)](#034--내-정보-api-get-apiv1membersme)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -367,6 +368,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`031`](https://github.com/zoek1211/auth/tree/031) | 인증 정보 없음 → 401-1 "로그인 후 이용해주세요." | 37강 | [`037`](https://github.com/jhs512/p-14181-2/tree/037) | [#23](https://github.com/zoek1211/auth/issues/23) |
 | [`032`](https://github.com/zoek1211/auth/tree/032) | 글 403 메시지에 글 번호, 글 인증·인가 테스트 보강 | 38강 | [`038`](https://github.com/jhs512/p-14181-2/tree/038), [`038-2`](https://github.com/jhs512/p-14181-2/tree/038-2), [`038-3`](https://github.com/jhs512/p-14181-2/tree/038-3) | [#24](https://github.com/zoek1211/auth/issues/24) |
 | [`033`](https://github.com/zoek1211/auth/tree/033) | 댓글 403 메시지에 댓글 번호, 댓글 인증·인가 테스트 보강 | 39강 | [`038-2`](https://github.com/jhs512/p-14181-2/tree/038-2), [`039`](https://github.com/jhs512/p-14181-2/tree/039), [`039-2`](https://github.com/jhs512/p-14181-2/tree/039-2) | [#25](https://github.com/zoek1211/auth/issues/25) |
+| [`034`](https://github.com/zoek1211/auth/tree/034) | 내 정보 API GET /api/v1/members/me | 40강 | [`040`](https://github.com/jhs512/p-14181-2/tree/040), [`040-2`](https://github.com/jhs512/p-14181-2/tree/040-2) | [#26](https://github.com/zoek1211/auth/issues/26) |
 
 ---
 
@@ -2182,6 +2184,58 @@ public void checkActorCanDelete(Member actor) {
 
 **확인**
 - `./gradlew test` — 60개 통과 (댓글 테스트 5개 추가)
+
+## 034 · 내 정보 API (GET /api/v1/members/me)
+
+> 변경분: [`033...034`](https://github.com/zoek1211/auth/compare/033...034) · 강의 40강
+
+클라이언트(웹 화면)는 "지금 로그인한 사람이 누구인지" 알아야 합니다. 화면 상단의 "유저1님", 로그인/로그아웃 버튼 전환 등.
+apiKey 만 들고 있는 클라이언트가 그 주인을 물어볼 API 를 만듭니다. 인증은 이미 `Rq.getActor()` 가 다 해 주므로 거의 한 줄입니다.
+
+| 상황 | HTTP | resultCode | msg | data |
+|---|---|---|---|---|
+| 성공 | 200 | `200-1` | `{name}님의 정보입니다.` | `MemberDto` (id, createDate, modifyDate, name) |
+| 인증 정보 없음 | 401 | `401-1` | `로그인 후 이용해주세요.` | null |
+
+**바꾼 점**
+- [`ApiV1MemberController`](https://github.com/zoek1211/auth/blob/034/src/main/java/com/back/domain/member/member/controller/ApiV1MemberController.java) — `Rq` 주입, `me()` 추가
+- [`ApiV1MemberControllerTest`](https://github.com/zoek1211/auth/blob/034/src/test/java/com/back/domain/member/member/controller/ApiV1MemberControllerTest.java) — t8 내 정보 성공(+ apiKey·username 미노출), t9 인증 없음 401-1
+- Postman `회원` 폴더: `내 정보`(요청 수준 Bearer), `내 정보 - 인증 없음 (401-1)`(폴더 No Auth 상속)
+  - 032 에서 깨진 `삭제 - 남의 글 (403)` 의 메시지 기대값도 `3번 글 삭제 권한이 없습니다.` 로 수정 (032 커밋 때 Postman 을 돌리지 않아 놓쳤던 것)
+
+**핵심 코드**
+
+```java
+// ApiV1MemberController.me (034)
+@GetMapping("/me")
+@Transactional(readOnly = true)
+@Operation(summary = "내 정보")
+public RsData<MemberDto> me() {
+    Member actor = rq.getActor();      // 인증은 글·댓글 API 와 똑같이 → 실패하면 401-1/2/3
+
+    return new RsData<>(
+            "200-1",
+            "%s님의 정보입니다.".formatted(actor.getName()),
+            new MemberDto(actor)       // 로그인 응답과 달리 apiKey 는 다시 주지 않는다
+    );
+}
+```
+
+**실행 확인**
+
+![curl: 내 정보 200-1, 인증 없이 401-1](docs/images/curl-me.png)
+
+![Postman CLI 회원 폴더: 가입, 로그인, 내 정보 200, 내 정보 인증 없음 401 — requests 18 · assertions 19 · failed 0](docs/images/postman-cli-me.png)
+
+**코드 읽기**
+- **왜 `/members/{id}` 가 아니라 `/members/me` 인가?** 클라이언트는 자기 id 를 모를 수 있고(가진 건 apiKey 뿐), 남의 id 를 넣어 보는 시도도 막을 필요가 없어집니다. "누구"는 인증 정보가 정합니다.
+- **`Rq` 를 회원 컨트롤러에서도 쓴다**: 033 까지는 글·댓글 컨트롤러만 썼습니다. 인증 로직을 `Rq` 한 곳에 모아 둔 덕분에 새 API 는 `rq.getActor()` 한 줄로 같은 401 규칙을 따릅니다.
+  그리고 51강에서 쿠키 인증이 추가되면 `me` 도 **코드 수정 없이** 쿠키로 동작하게 됩니다.
+- **Postman 인증 상속 복습 (26강)**: `회원` 폴더는 No Auth. `내 정보` 만 요청 수준에서 Bearer 를 지정해 덮어쓰고, `내 정보 - 인증 없음` 은 폴더를 상속해 헤더 없이 갑니다.
+
+**확인**
+- `./gradlew test` — 62개 통과 (회원 테스트 2개 추가)
+- Postman CLI — requests 18 · assertions 19 · failed 0
 
 ---
 

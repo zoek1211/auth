@@ -4,6 +4,7 @@ import com.back.domain.member.member.dto.MemberDto;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
 import com.back.global.exception.ServiceException;
+import com.back.global.rq.Rq;
 import com.back.global.rsData.RsData;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -12,6 +13,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -30,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "ApiV1MemberController", description = "API 회원 컨트롤러")
 public class ApiV1MemberController {
     private final MemberService memberService;
+    private final Rq rq; // 40강: 내 정보(me)에서 "지금 요청한 회원"을 꺼낼 때
 
 
     // 가입 요청 바디. 세 값 모두 필수이고 길이 제한을 둔다.
@@ -119,6 +122,29 @@ public class ApiV1MemberController {
                         new MemberDto(member),
                         member.getApiKey()
                 )
+        );
+    }
+
+
+    /**
+     * 내 정보 = 지금 요청을 보낸 회원. (40강)
+     *
+     * <p>클라이언트(웹 화면 등)가 "지금 로그인한 사람이 누구인지" 확인할 때 쓴다.
+     * 예: 화면 상단에 "유저1님" 표시, 로그인 상태가 아니면 로그인 버튼 표시.
+     *
+     * <p>인증은 글·댓글 API 와 똑같이 {@link Rq#getActor()} — 실패하면 401-1/2/3.
+     * 응답은 {@link MemberDto}: 로그인 응답과 달리 apiKey 를 다시 주지 않는다. (이미 가지고 있으니 요청할 수 있었다)
+     */
+    @GetMapping("/me")
+    @Transactional(readOnly = true)
+    @Operation(summary = "내 정보")
+    public RsData<MemberDto> me() {
+        Member actor = rq.getActor();
+
+        return new RsData<>(
+                "200-1",
+                "%s님의 정보입니다.".formatted(actor.getName()),
+                new MemberDto(actor)
         );
     }
 }

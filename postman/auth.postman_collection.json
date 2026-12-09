@@ -150,6 +150,90 @@
             },
             "description": "20강. 성공 200-1 + data.apiKey, 실패 401-1 / 401-2"
           }
+        },
+        {
+          "name": "내 정보",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 40강: 로그인한 회원(user1)의 정보. apiKey 는 다시 주지 않는다 (최소공개원칙)",
+                  "pm.test(\"200 OK, resultCode 200-1, 이름 = 유저1\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.resultCode).to.eql(\"200-1\");",
+                  "  pm.expect(body.data.name).to.eql(\"유저1\");",
+                  "  pm.expect(body.data.apiKey).to.be.undefined;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/members/me",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "members",
+                "me"
+              ]
+            },
+            "description": "40강. 지금 요청한 회원의 정보 (MemberDto). 회원 폴더는 No Auth 이므로 이 요청만 요청 수준에서 Bearer {{apiKey}} 를 지정한다 (요청 > 폴더 > 콜렉션, 26강).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{apiKey}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "내 정보 - 인증 없음 (401-1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401, resultCode 401-1\", () => {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"401-1\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/members/me",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "members",
+                "me"
+              ]
+            },
+            "description": "40강. 폴더(No Auth)를 상속 → Authorization 헤더 없음 → 401-1 로그인 후 이용해주세요. (37강)"
+          },
+          "response": []
         }
       ],
       "auth": {
@@ -547,7 +631,7 @@
                   "pm.test(\"403 Forbidden, resultCode 403-2\", () => {",
                   "  pm.response.to.have.status(403);",
                   "  pm.expect(pm.response.json().resultCode).to.eql(\"403-2\");",
-                  "  pm.expect(pm.response.json().msg).to.eql(\"글 삭제 권한이 없습니다.\");",
+                  "  pm.expect(pm.response.json().msg).to.eql(\"3번 글 삭제 권한이 없습니다.\"); // 38강: 글 번호 포함",
                   "});"
                 ]
               }
