@@ -61,6 +61,7 @@
 - [034 · 내 정보 API (GET /api/v1/members/me)](#034--내-정보-api-get-apiv1membersme)
 - [2부 · HTTP ONLY 쿠키 — 왜 쿠키인가 (41~47강)](#2부--http-only-쿠키--왜-쿠키인가-4147강)
 - [035 · 로그인 성공 시 apiKey 쿠키 (Rq.setCookie)](#035--로그인-성공-시-apikey-쿠키-rqsetcookie)
+- [036 · 쿠키에 Path=/, HttpOnly](#036--쿠키에-path-httponly)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -372,6 +373,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`033`](https://github.com/zoek1211/auth/tree/033) | 댓글 403 메시지에 댓글 번호, 댓글 인증·인가 테스트 보강 | 39강 | [`038-2`](https://github.com/jhs512/p-14181-2/tree/038-2), [`039`](https://github.com/jhs512/p-14181-2/tree/039), [`039-2`](https://github.com/jhs512/p-14181-2/tree/039-2) | [#25](https://github.com/zoek1211/auth/issues/25) |
 | [`034`](https://github.com/zoek1211/auth/tree/034) | 내 정보 API GET /api/v1/members/me | 40강 | [`040`](https://github.com/jhs512/p-14181-2/tree/040), [`040-2`](https://github.com/jhs512/p-14181-2/tree/040-2) | [#26](https://github.com/zoek1211/auth/issues/26) |
 | [`035`](https://github.com/zoek1211/auth/tree/035) | 로그인 성공 시 apiKey 쿠키 생성, Rq.setCookie (41~47강 이론은 README) | 41~48강 | [`048`](https://github.com/jhs512/p-14181-2/tree/048), [`048-2`](https://github.com/jhs512/p-14181-2/tree/048-2), [`048-3`](https://github.com/jhs512/p-14181-2/tree/048-3) | [#27](https://github.com/zoek1211/auth/issues/27) |
+| [`036`](https://github.com/zoek1211/auth/tree/036) | 쿠키 Path=/, HttpOnly (50강: 모든 요청에 쿠키 동행) | 49~50강 | [`049`](https://github.com/jhs512/p-14181-2/tree/049), [`049-2`](https://github.com/jhs512/p-14181-2/tree/049-2) | [#28](https://github.com/zoek1211/auth/issues/28) |
 
 ---
 
@@ -2355,6 +2357,56 @@ rq.setCookie("apiKey", member.getApiKey());   // 인증에 성공한 뒤에만
 - **남은 문제 ① Path**: Path 를 안 주면 브라우저는 **응답한 URL 의 디렉터리**(`/api/v1/members/`)를 경로로 삼습니다. 그래서 `/api/v1/members/me` 에는 쿠키가 가지만 `/api/v1/posts` 에는 안 갑니다. (스크린샷 3번)
 - **남은 문제 ② HttpOnly**: 아직 `document.cookie` 로 읽힙니다. 로컬 스토리지보다 나아진 게 없습니다. (두 번째 스크린샷)
 - 이 두 문제를 t4 에 `isNull()` / `isFalse()` 로 **그대로 고정**해 두고, 036 에서 기대값을 뒤집습니다.
+
+**확인**
+- `./gradlew test` — 62개 통과
+- Postman CLI — requests 18 · assertions 19 · failed 0
+
+## 036 · 쿠키에 Path=/, HttpOnly
+
+> 변경분: [`035...036`](https://github.com/zoek1211/auth/compare/035...036) · 강의 49~50강
+
+035 의 남은 문제 두 가지를 쿠키 속성 두 줄로 해결합니다.
+
+| 속성 | 035 | 036 | 효과 |
+|---|---|---|---|
+| `Path` | 없음 → `/api/v1/members/` | `/` | 이 사이트의 **모든 요청**에 쿠키가 동행 (50강) |
+| `HttpOnly` | 없음 | 있음 | `document.cookie` 로 못 읽음 → XSS 로 탈취 불가 |
+
+```
+Set-Cookie: apiKey=3c62e609-...; Path=/; HttpOnly
+```
+
+**바꾼 점**
+- [`Rq.setCookie`](https://github.com/zoek1211/auth/blob/036/src/main/java/com/back/global/rq/Rq.java) — `cookie.setPath("/")`, `cookie.setHttpOnly(true)`
+- [`ApiV1MemberControllerTest.t4`](https://github.com/zoek1211/auth/blob/036/src/test/java/com/back/domain/member/member/controller/ApiV1MemberControllerTest.java) — 035 에서 고정해 둔 `path == null`, `httpOnly == false` 를 `"/"`, `true` 로 뒤집음
+
+**핵심 코드**
+
+```java
+// Rq.setCookie (036)
+Cookie cookie = new Cookie(name, value);
+cookie.setPath("/");          // 없으면 응답한 URL 의 디렉터리가 경로 → 다른 API 로는 안 감
+cookie.setHttpOnly(true);     // JS 로 못 읽는다. 브라우저는 여전히 자동으로 보낸다
+resp.addCookie(cookie);
+```
+
+**실행 확인**
+
+![curl: Set-Cookie 에 Path=/; HttpOnly, /me·/posts·/comments 모두 Cookie 헤더 동행](docs/images/curl-set-cookie-httponly.png)
+
+![브라우저 콘솔: document.cookie 는 빈 문자열, 쿠키 저장소에는 httpOnly=true 로 저장](docs/images/browser-cookie-httponly.png)
+
+![Postman CLI 쿠키 저장소: 로그인 때 생성된 apiKey 쿠키가 이후 요청에 쓰임](docs/images/postman-cookie-jar.png)
+
+**코드 읽기**
+- **035 와 비교**: 같은 브라우저 콘솔에서 035 는 `"apiKey=..."`, 036 은 `""`. 쿠키는 그대로 있는데(저장소에 `httpOnly=true`) 자바스크립트만 못 봅니다.
+  42~43강의 XSS 스크립트(`new Image().src = ... + document.cookie`)를 심어도 apiKey 가 빠져나가지 않습니다.
+- **50강 — 이제 어떤 요청이든 apiKey 쿠키가 동행합니다.** 브라우저·curl jar·Postman 모두 로그인 응답의 `Set-Cookie` 를 저장하고, `Path=/` 이므로 글·댓글 요청에도 `Cookie: apiKey=...` 를 붙입니다.
+  하지만 **서버는 아직 쿠키를 읽지 않습니다.** 인증은 여전히 `Authorization` 헤더만 봅니다. → 037
+- **HttpOnly 가 XSS 를 완전히 막는 건 아니다**: 스크립트가 apiKey 를 **훔쳐 가지는** 못하지만, 피해자의 브라우저 안에서 `fetch` 를 부르면 쿠키가 자동으로 붙어 **그 자리에서** 요청을 보낼 수는 있습니다.
+  XSS 자체를 막는 escape·필터링은 여전히 필요하고, 이 저장소 강의 범위 밖입니다.
+- 이 저장소는 `Secure`(HTTPS 에서만 전송), `SameSite`, `Max-Age` 를 아직 지정하지 않습니다. (강의 범위 밖 — SPEC-V3 Out of Scope)
 
 **확인**
 - `./gradlew test` — 62개 통과

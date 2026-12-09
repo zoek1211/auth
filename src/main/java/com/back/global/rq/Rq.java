@@ -91,10 +91,16 @@ public class Rq {
      * <p>48강은 컨트롤러에서 {@code new Cookie(...)} + {@code resp.addCookie(...)} 를 직접 쓴 뒤 Rq 로 옮긴다.
      * (쿠키 만들기 = 컨트롤러 수준의 보일러플레이트 → Rq 의 역할, 34강) 이 저장소는 처음부터 Rq 에 둔다.
      *
-     * <p>남은 문제: Path·HttpOnly 를 지정하지 않았다. → 49강
+     * <p>49강: {@code Path=/}, {@code HttpOnly} 를 붙인다. → {@code Set-Cookie: name=value; Path=/; HttpOnly}
      */
     public void setCookie(String name, String value) {
         Cookie cookie = new Cookie(name, value);
+        // Path 를 안 주면 브라우저는 응답한 URL 의 디렉터리(/api/v1/members/)를 경로로 삼는다.
+        // → /api/v1/posts 같은 다른 API 로는 쿠키가 안 간다. "/" = 이 사이트의 모든 요청에 동행 (50강)
+        cookie.setPath("/");
+        // HttpOnly: 자바스크립트(document.cookie)로 읽을 수 없다. 브라우저는 여전히 자동으로 보낸다.
+        // → XSS 스크립트가 심겨도 apiKey 를 꺼내 갈 수 없다. (46강)
+        cookie.setHttpOnly(true);
 
         resp.addCookie(cookie);
     }

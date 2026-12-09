@@ -132,7 +132,7 @@ public class ApiV1MemberControllerTest {
     }
 
     @Test
-    @DisplayName("로그인 → 200-1, 응답에 회원 정보(item)와 apiKey (20강) + apiKey 쿠키 (48강)")
+    @DisplayName("로그인 → 200-1, 응답에 회원 정보(item)와 apiKey (20강) + apiKey 쿠키 Path=/, HttpOnly (48~49강)")
     void t4() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
@@ -168,11 +168,11 @@ public class ApiV1MemberControllerTest {
                             assertThat(apiKeyCookie).isNotNull();
                             assertThat(apiKeyCookie.getValue()).isEqualTo(member.getApiKey());
 
-                            // 남은 문제 (49강에서 해결): Path·HttpOnly 를 지정하지 않았다.
-                            // - Path 없음 → 브라우저는 요청 URL 의 디렉터리(/api/v1/members)를 경로로 삼는다 → /api/v1/posts 로는 안 간다
-                            // - HttpOnly 아님 → 자바스크립트(document.cookie)로 읽힌다 → XSS 에 탈취될 수 있다
-                            assertThat(apiKeyCookie.getPath()).isNull();
-                            assertThat(apiKeyCookie.isHttpOnly()).isFalse();
+                            // 49강 (48강에는 null / false 였다)
+                            // - Path=/ → 이 사이트의 모든 요청(/api/v1/posts 등)에 쿠키가 동행 (50강)
+                            // - HttpOnly → 자바스크립트(document.cookie)로 못 읽는다 → XSS 로 탈취 불가
+                            assertThat(apiKeyCookie.getPath()).isEqualTo("/");
+                            assertThat(apiKeyCookie.isHttpOnly()).isTrue();
                         }
                 );
     }
