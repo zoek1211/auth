@@ -72,6 +72,8 @@
 - [043 · 로그아웃 (쿠키 삭제)](#043--로그아웃-쿠키-삭제)
 - [044 · Swagger Authorize 버튼 (@SecurityScheme)](#044--swagger-authorize-버튼-securityscheme)
 - [045 · 쿠키 삭제 리팩토링 (setCookie 빈 값 = 삭제)](#045--쿠키-삭제-리팩토링-setcookie-빈-값--삭제)
+- [3부 · Access Token(JWT) — 왜 JWT 인가 (60~63강)](#3부--access-tokenjwt--왜-jwt-인가-6063강)
+- [046 · jjwt + AuthTokenService + JWT 생성](#046--jjwt--authtokenservice--jwt-생성)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -411,6 +413,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`043`](https://github.com/zoek1211/auth/tree/043) | 로그아웃 DELETE /api/v1/members/logout, `Rq.deleteCookie` (56강: Swagger 에서 로그인·로그아웃) | 55~56강 | [`055`](https://github.com/jhs512/p-14181-2/tree/055), [`055-2`](https://github.com/jhs512/p-14181-2/tree/055-2) | [#33](https://github.com/zoek1211/auth/issues/33) |
 | [`044`](https://github.com/zoek1211/auth/tree/044) | Swagger `@SecurityScheme`(bearerAuth) + 컨트롤러 `@SecurityRequirement` → Authorize 버튼 | 57~58강 | [`057`](https://github.com/jhs512/p-14181-2/tree/057), [`057-2`](https://github.com/jhs512/p-14181-2/tree/057-2) | [#34](https://github.com/zoek1211/auth/issues/34) |
 | [`045`](https://github.com/zoek1211/auth/tree/045) | 쿠키 삭제 리팩토링: `setCookie` 빈 값 = 삭제, `deleteCookie` = `setCookie(name, null)` | 59강 | [`059`](https://github.com/jhs512/p-14181-2/tree/059) | [#35](https://github.com/zoek1211/auth/issues/35) |
+| [`046`](https://github.com/zoek1211/auth/tree/046) | jjwt 0.13.0 + 빈 `AuthTokenService` + jjwt 로 JWT 생성 테스트 (60~63강 이론은 README) | 60~65강 | [`064`](https://github.com/jhs512/p-14181-2/tree/064), [`065`](https://github.com/jhs512/p-14181-2/tree/065) | [#36](https://github.com/zoek1211/auth/issues/36) |
 
 ---
 
@@ -2935,6 +2938,86 @@ public void deleteCookie(String name) {
 **확인**
 - `./gradlew test` — 77개 통과 (RqTest t7 추가)
 - Postman CLI — requests 21 · assertions 23 · failed 0 (로그아웃 Set-Cookie 동일)
+
+## 3부 · Access Token(JWT) — 왜 JWT 인가 (60~63강)
+
+60~63강은 설명 강의입니다(코드 변경 없음). 3부의 목표를 먼저 정리합니다.
+
+**지금 구조의 문제 (61~62강)** — 인증이 필요한 요청은 **매번** apiKey 로 회원을 조회합니다. 나쁜 방식은 아니지만, 요청이 많아지면 DB 가 병목이 됩니다.
+
+![인증 요청 3번 → member 조회 SELECT 3번, 글 작성은 SELECT + INSERT](docs/images/sql-apikey-select.png)
+
+**위조지폐 체크 비유 (63강)**
+
+| 방법 | 지폐 | 이 저장소 |
+|---|---|---|
+| 1 (느림) | 일련번호로 한국은행 DB 조회 | **apiKey** — `SELECT ... WHERE api_key = ?` |
+| 2 (빠름) | 전문가가 지폐 상태만 보고 판단 | **accessToken(JWT)** — 시크릿 키로 서명을 확인, DB 불필요 |
+
+**JWT 가 필요한 이유, 3단계 (63강)**
+1. `{id: 1}` 을 토큰으로 준다 → 정보가 부족해서 결국 SELECT 가 필요
+2. `{id: 1, username: "admin", name: "홍", ...}` → SELECT 는 필요 없지만, **클라이언트가 조작했는지 알 수 없다** (`id: 2` 로 바꿔 보내면?)
+3. **JWT = JSON + 서명** → 서버만 아는 시크릿 키로 만든 서명이 붙어서, 한 글자만 바꿔도 서명이 맞지 않는다. 대신 **시크릿 키가 유출되면 끝**이다.
+
+서명은 편지(JSON)에 찍는 **인장**입니다. 내용을 숨기지는 않고, "보낸 사람이 맞고 뜯어 고치지 않았다"를 증명합니다.
+
+**액세스 토큰과 리프레시 토큰 (60강)** — apiKey 는 버리지 않고 **리프레시 토큰** 역할로 계속 씁니다.
+
+| 구분 | 액세스 토큰 (JWT) | 리프레시 토큰 (지금의 apiKey) |
+|---|---|---|
+| 수명 | 짧음 (15분~1시간, 이 저장소 20분 → 051) | 김 (원하는 만큼) |
+| 폐기 | 불가능 (발급하면 만료까지 유효) | 가능 (서버 DB 에서 바꾸면 끝) |
+| 검증 | 시크릿 키로 서명 확인 (Stateless, DB 없음) | DB 조회 |
+| 용도 | API 요청 인증 | 새 액세스 토큰 발급 (이것으로도 인증 가능) |
+
+→ 3부의 순서: JWT 를 **만들고**(046~048) → **읽고**(049~050) → 설정으로 빼고(051) → 로그인 때 **발급**(052) → 인증 때 **먼저 본다**(053)
+
+## 046 · jjwt + AuthTokenService + JWT 생성
+
+> 변경분: [`045...046`](https://github.com/zoek1211/auth/compare/045...046) · 강의 64~65강 · 강사 [`064`](https://github.com/jhs512/p-14181-2/tree/064), [`065`](https://github.com/jhs512/p-14181-2/tree/065)
+
+JWT 라이브러리 **jjwt** 를 추가하고, 빈 `AuthTokenService` 와 테스트를 만들어 jjwt 를 **직접** 써 봅니다. (유틸로 감싸는 것은 047)
+
+**바꾼 점**
+- [`build.gradle.kts`](https://github.com/zoek1211/auth/blob/046/build.gradle.kts) — `jjwt-api` (implementation), `jjwt-impl`·`jjwt-jackson` (runtimeOnly), 0.13.0
+- [`AuthTokenService`](https://github.com/zoek1211/auth/blob/046/src/main/java/com/back/domain/member/member/service/AuthTokenService.java) (신규, 빈 서비스) — 왜 필요한지, 누가 쓰는지 Javadoc
+- [`AuthTokenServiceTest`](https://github.com/zoek1211/auth/blob/046/src/test/java/com/back/domain/member/member/service/AuthTokenServiceTest.java) (신규) — t1 서비스 존재, t2 jjwt 로 `{name: "Paul", age: 23}` JWT 생성 (+ 3조각인지 확인)
+
+**핵심 코드**
+
+```java
+// AuthTokenServiceTest.t2 (046) — JWT 생성에 필요한 것: 서명키, 알고리즘, 클레임, iat, exp (64강)
+SecretKey secretKey = Keys.hmacShaKeyFor(keyBytes);   // 72바이트 → HS512 (256비트 미만이면 WeakKeyException)
+
+Date issuedAt = new Date();
+Date expiration = new Date(issuedAt.getTime() + expireMillis);
+
+String jwt = Jwts.builder()
+        .claims(Map.of("name", "Paul", "age", 23))   // 내용 (payload)
+        .issuedAt(issuedAt)                           // "iat"
+        .expiration(expiration)                       // "exp"
+        .signWith(secretKey)                          // 서명
+        .compact();                                   // "헤더.페이로드.서명"
+```
+
+**실행 확인** — 테스트가 출력한 JWT 를 키 없이 디코딩 (온라인 디코더 대신 로컬 스크립트)
+
+![JWT 3조각, 헤더 alg HS512, 페이로드 age·name·iat·exp 가 키 없이 보인다](docs/images/jwt-decode.png)
+
+**코드 읽기**
+- **의존성 3개인 이유**: 코드는 `jjwt-api` 의 인터페이스(`Jwts`, `Keys`)만 봅니다. 구현(`jjwt-impl`)과 JSON 직렬화(`jjwt-jackson`)는 실행 때만 필요해서 `runtimeOnly` — 구현 클래스를 실수로 import 할 수 없습니다.
+  (참고: `jjwt-jackson` 은 Jackson 2 를 씁니다. Spring Boot 4 의 기본 Jackson 3 와 패키지가 달라 함께 있어도 충돌하지 않습니다)
+- **알고리즘은 키 길이로**: `signWith(key)` 에 알고리즘을 따로 주지 않으면 jjwt 가 키 길이로 고릅니다. 72바이트 = 576비트 ≥ 512 → **HS512** (헤더의 `alg`).
+- **JWT 는 암호화가 아니다 (65강)**: 앞의 두 조각은 Base64URL **인코딩**이라 누구나 읽습니다. 강의는 [jwt.is](https://jwt.is/) 같은 디코더에 붙여 보는데, 같은 일을 로컬에서 했습니다.
+  디코더에 시크릿 키까지 넣으면 "Valid secret" — 이 키로 서명됐고 만료되지 않았다는 뜻입니다. (049 의 `isValid` 가 같은 일을 합니다)
+- **`iat`·`exp` 는 초 단위** 숫자(1970-01-01 기준). 위 토큰은 `exp - iat = 31536000` = 365일.
+- `@Transactional` 은 강사 테스트와 맞췄습니다. 지금은 DB 를 안 쓰지만 068 부터 회원을 조회합니다.
+
+**남은 문제**
+- 테스트 안에 jjwt 빌더 코드가 그대로 있다. 서비스에서 쓰려면 매번 이 코드를 써야 한다 → 047 `Ut.jwt.toString`
+
+**확인**
+- `./gradlew test` — 79개 통과 (AuthTokenServiceTest 2개 추가)
 
 ---
 
