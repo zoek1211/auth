@@ -76,6 +76,7 @@
 - [046 · jjwt + AuthTokenService + JWT 생성](#046--jjwt--authtokenservice--jwt-생성)
 - [047 · Ut.jwt.toString](#047--utjwttostring)
 - [048 · AuthTokenService.genAccessToken](#048--authtokenservicegenaccesstoken)
+- [049 · JWT 검증·payload 추출 (Ut.jwt.isValid / payload)](#049--jwt-검증payload-추출-utjwtisvalid--payload)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -418,6 +419,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`046`](https://github.com/zoek1211/auth/tree/046) | jjwt 0.13.0 + 빈 `AuthTokenService` + jjwt 로 JWT 생성 테스트 (60~63강 이론은 README) | 60~65강 | [`064`](https://github.com/jhs512/p-14181-2/tree/064), [`065`](https://github.com/jhs512/p-14181-2/tree/065) | [#36](https://github.com/zoek1211/auth/issues/36) |
 | [`047`](https://github.com/zoek1211/auth/tree/047) | `Ut.jwt.toString(secret, expireSeconds, body)` — jjwt 빌더를 유틸로 | 66강 | [`066`](https://github.com/jhs512/p-14181-2/tree/066) | [#37](https://github.com/zoek1211/auth/issues/37) |
 | [`048`](https://github.com/zoek1211/auth/tree/048) | `AuthTokenService.genAccessToken(member)` — payload {id, username} | 67~68강 | [`068`](https://github.com/jhs512/p-14181-2/tree/068) | [#38](https://github.com/zoek1211/auth/issues/38) |
+| [`049`](https://github.com/zoek1211/auth/tree/049) | JWT 검증·payload 추출: `Ut.jwt.isValid`, `Ut.jwt.payload` + 위조·조작·만료 테스트 | 69~71강 | [`069`](https://github.com/jhs512/p-14181-2/tree/069), [`070`](https://github.com/jhs512/p-14181-2/tree/070), [`071`](https://github.com/jhs512/p-14181-2/tree/071) | [#39](https://github.com/zoek1211/auth/issues/39) |
 
 ---
 
@@ -3121,6 +3123,81 @@ public String genAccessToken(Member member) {
 
 **확인**
 - `./gradlew test` — 81개 통과 (t4 추가)
+
+## 049 · JWT 검증·payload 추출 (Ut.jwt.isValid / payload)
+
+> 변경분: [`048...049`](https://github.com/zoek1211/auth/compare/048...049) · 강의 69~71강 · 강사 [`069`](https://github.com/jhs512/p-14181-2/tree/069), [`070`](https://github.com/jhs512/p-14181-2/tree/070), [`071`](https://github.com/jhs512/p-14181-2/tree/071)
+
+받은 JWT 가 **우리 키로 서명됐고 만료되지 않았는지** 확인하고(`isValid`), 안의 내용을 꺼냅니다(`payload`).
+69강에서 jjwt 파서를 직접 써 보고, 70·71강에서 `Ut.jwt` 로 감쌉니다. 강사의 태그 3개를 커밋 하나로 묶었습니다.
+
+**바꾼 점**
+- [`Ut.jwt`](https://github.com/zoek1211/auth/blob/049/src/main/java/com/back/standard/util/Ut.java)
+  - `payload(secret, jwtStr)` — 유효하면 클레임을 `Map` 으로, 아니면 `null` (071)
+  - `isValid(secret, jwtStr)` — `payload(...) != null` (070)
+- [`AuthTokenServiceTest`](https://github.com/zoek1211/auth/blob/049/src/test/java/com/back/domain/member/member/service/AuthTokenServiceTest.java)
+  - t2 jjwt 파서로 payload 추출 (069), t3 `isValid`·`payload` (070·071)
+  - **t5 (강의에 없음)** — 다른 키로 서명 / payload 바꿔치기 / 만료 / 형식 오류 / 빈 값 / null → 모두 무효
+
+**핵심 코드**
+
+```java
+// Ut.jwt (049)
+public static boolean isValid(String secret, String jwtStr) {
+    return payload(secret, jwtStr) != null;
+}
+
+public static Map<String, Object> payload(String secret, String jwtStr) {
+    SecretKey secretKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+
+    try {
+        Claims claims = Jwts.parser()
+                .verifyWith(secretKey)        // 이 키로 서명을 다시 계산해 비교
+                .build()
+                .parseSignedClaims(jwtStr)    // 서명 불일치·만료·형식 오류면 JwtException
+                .getPayload();
+
+        return new LinkedHashMap<>(claims);   // jjwt 타입(Claims) 대신 평범한 Map 으로
+    } catch (JwtException | IllegalArgumentException e) {
+        return null;
+    }
+}
+```
+
+```java
+// AuthTokenServiceTest.t5 (049) — payload 만 바꿔치기: 서명은 원래 것 그대로
+String[] parts = jwt.split("\\.");
+String tamperedPayload = Base64.getUrlEncoder().withoutPadding()
+        .encodeToString("{\"id\":1,\"username\":\"admin\"}".getBytes(StandardCharsets.UTF_8));
+String tampered = parts[0] + "." + tamperedPayload + "." + parts[2];
+
+String expired = Ut.jwt.toString(secret, -1, ...);   // 만료시간을 과거로 → sleep 없이 만료 토큰
+
+for (String invalid : new String[]{forged, tampered, expired, "abc.def.ghi", "", null}) {
+    assertThat(Ut.jwt.isValid(secret, invalid)).isFalse();
+    assertThat(Ut.jwt.payload(secret, invalid)).isNull();
+}
+```
+
+**실행 확인**
+
+![AuthTokenServiceTest 5개 통과: payload 추출, isValid, 무효 토큰 6가지](docs/images/authtoken-test-verify.png)
+
+**코드 읽기**
+- **서명 검증 = 다시 계산해서 비교**: 서버는 `헤더.페이로드` 를 자기 시크릿으로 다시 서명해 보고, 토큰의 세 번째 조각과 같은지 봅니다.
+  payload 를 `id: 1` 로 바꾸면 계산 결과가 달라져서 무효 — 이것이 63강 3단계 "JSON + 서명" 의 실체입니다. 서명을 새로 만들려면 시크릿이 필요합니다.
+- **위조 토큰도 공격자의 키로는 유효**합니다(t5 마지막 줄). "누가 서명했나"가 아니라 "**우리 키로** 서명했나"를 보는 것이고, 그래서 시크릿 유출 = 아무 회원으로나 토큰을 만들 수 있음입니다.
+- **만료도 검증에 포함**: `parseSignedClaims` 는 `exp` 가 지났으면 `ExpiredJwtException` 을 던집니다. 만료를 따로 비교하는 코드를 쓰지 않아도 됩니다.
+- **강사 코드와 다른 점** (SPEC-V4 Open Question 4)
+  - `catch (Exception e)` → `catch (JwtException | IllegalArgumentException e)`. jjwt 의 검증 실패와 null·빈 문자열만 "무효"로 보고, 그 밖의 예외(코드 버그)는 숨기지 않습니다. 결과는 같습니다.
+  - 강사는 `isValid` 와 `payload` 가 각자 파싱합니다. 같은 판단을 두 곳에 두면 어긋날 수 있어 `isValid` 가 `payload` 를 부르게 했습니다.
+- **`containsAllEntriesOf`**: 꺼낸 payload 에는 `iat`·`exp` 가 더 있어서 `isEqualTo` 로는 비교할 수 없습니다. "넣은 것은 모두 들어 있다"로 확인합니다.
+
+**남은 문제**
+- `Ut.jwt.payload` 는 범용이라 `iat`·`exp` 까지 다 준다. 회원 인증에 필요한 것은 `{id, username}` 뿐 → 050 `AuthTokenService.payload`
+
+**확인**
+- `./gradlew test` — 82개 통과 (t5 추가, t2·t3 확장)
 
 ---
 

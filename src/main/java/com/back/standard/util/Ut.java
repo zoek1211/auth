@@ -2,12 +2,14 @@ package com.back.standard.util;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ClaimsBuilder;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -55,6 +57,43 @@ public class Ut {
                     .expiration(expiration)
                     .signWith(secretKey)
                     .compact();
+        }
+    
+
+        /**
+         * JWT 가 유효한지: 이 시크릿으로 서명됐고, 만료되지 않았고, 형식이 맞는지. (70강)
+         *
+         * <p>온라인 디코더의 "Valid secret" 과 같은 판단. 내용을 한 글자라도 바꾸면 서명이 맞지 않아 false.
+         */
+        public static boolean isValid(String secret, String jwtStr) {
+            return payload(secret, jwtStr) != null;
+        }
+
+        /**
+         * 유효한 JWT 의 payload(클레임)를 Map 으로 꺼낸다. 유효하지 않으면 null. (71강)
+         *
+         * <p>결과에는 우리가 넣은 값과 함께 {@code iat}, {@code exp} 도 들어 있다.
+         * JSON 숫자는 크기에 맞는 타입으로 돌아온다(작으면 Integer). → 넣을 때 int 로 넣은 이유 (048)
+         *
+         * <p>강사 코드는 {@code catch (Exception e)} 로 모든 예외를 삼킨다. 여기서는 jjwt 의 검증 실패({@link JwtException}:
+         * 서명 불일치·만료·형식 오류)와 null·빈 문자열({@link IllegalArgumentException})만 "무효"로 본다.
+         * 그 밖의 예외(예: 코드 버그로 인한 NPE)는 숨기지 않고 그대로 터지게 둔다.
+         */
+        public static Map<String, Object> payload(String secret, String jwtStr) {
+            SecretKey secretKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+
+            try {
+                Claims claims = Jwts.parser()
+                        .verifyWith(secretKey)   // 이 키로 서명을 다시 계산해 비교 → 다르면 SignatureException
+                        .build()
+                        .parseSignedClaims(jwtStr) // 만료면 ExpiredJwtException, 형식 오류면 MalformedJwtException
+                        .getPayload();
+
+                // Claims 도 Map 이지만 jjwt 타입이다. 밖으로는 평범한 Map 으로 (호출하는 쪽이 jjwt 를 몰라도 되게)
+                return new LinkedHashMap<>(claims);
+            } catch (JwtException | IllegalArgumentException e) {
+                return null;
+            }
         }
     }
 }

@@ -2,6 +2,7 @@ package com.back.domain.member.member.service;
 
 import com.back.domain.member.member.entity.Member;
 import com.back.standard.util.Ut;
+import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.DisplayName;
@@ -13,7 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,7 +47,7 @@ public class AuthTokenServiceTest {
     }
 
     @Test
-    @DisplayName("jjwt 최신 방식으로 JWT 생성, {name=\"Paul\", age=23}")
+    @DisplayName("jjwt 최신 방식으로 JWT 생성, {name=\"Paul\", age=23}, 그리고 payload 추출")
     void t2() {
         // JWT 생성에 필요한 것 (64강): 서명키, 서명 알고리즘, 클레임(담을 데이터), 생성시간(iat), 만료시간(exp)
 
@@ -60,8 +63,13 @@ public class AuthTokenServiceTest {
         Date issuedAt = new Date();
         Date expiration = new Date(issuedAt.getTime() + expireMillis);
 
+        Map<String, Object> payload = Map.of(
+                "name", "Paul",
+                "age", 23
+        );
+
         String jwt = Jwts.builder()
-                .claims(Map.of("name", "Paul", "age", 23)) // 내용 (payload)
+                .claims(payload)                            // 내용 (payload)
                 .issuedAt(issuedAt)                         // 생성날짜 → "iat"
                 .expiration(expiration)                     // 만료날짜 → "exp"
                 .signWith(secretKey)                        // 키로 서명 (알고리즘은 키 길이로 자동 선택)
@@ -72,22 +80,46 @@ public class AuthTokenServiceTest {
         assertThat(jwt.split("\\.")).hasSize(3);
 
         System.out.println("jwt = " + jwt);
+
+        // 69강: 같은 키로 서명을 확인하면서 payload 를 꺼낸다. 서명이 틀리거나 만료면 여기서 예외
+        Claims claims = Jwts.parser()
+                .verifyWith(secretKey)
+                .build()
+                .parseSignedClaims(jwt)
+                .getPayload();
+
+        Map<String, Object> parsedPayload = new LinkedHashMap<>(claims);
+
+        // iat·exp 가 더 들어 있으므로 isEqualTo 가 아니라 "넣은 것은 다 들어 있다"
+        assertThat(parsedPayload)
+                .containsAllEntriesOf(payload);
     }
 
     @Test
-    @DisplayName("Ut.jwt.toString 를 통해서 JWT 생성, {name=\"Paul\", age=23}")
+    @DisplayName("Ut.jwt.toString 를 통해서 JWT 생성, {name=\"Paul\", age=23}, 그리고 jwt 유효성 체크, 그리고 payload 추출")
     void t3() {
+        Map<String, Object> payload = Map.of("name", "Paul", "age", 23);
+
         // 066: t2 의 빌더 코드 10여 줄이 한 줄로
         String jwt = Ut.jwt.toString(
                 secret,
                 expireSeconds,
-                Map.of("name", "Paul", "age", 23)
+                payload
         );
 
         assertThat(jwt).isNotBlank();
         assertThat(jwt.split("\\.")).hasSize(3);
 
-        System.out.println("jwt = " + jwt);
+        // 070
+        assertThat(
+                Ut.jwt.isValid(secret, jwt)
+        )
+                .isTrue();
+
+        // 071
+        Map<String, Object> parsedPayload = Ut.jwt.payload(secret, jwt);
+
+        assertThat(parsedPayload).containsAllEntriesOf(payload);
     }
 
     @Test
@@ -100,5 +132,34 @@ public class AuthTokenServiceTest {
         assertThat(accessToken).isNotBlank();
 
         System.out.println("accessToken = " + accessToken);
+    }
+
+    @Test
+    @DisplayName("유효하지 않은 JWT: 다른 키로 서명 / payload 조작 / 만료 / 형식 오류 / null → isValid false, payload null (강의에 없음)")
+    void t5() {
+        String jwt = Ut.jwt.toString(secret, expireSeconds, Map.of("id", 3, "username", "user1"));
+
+        // 1) 다른 시크릿으로 만든 토큰 = 위조 (공격자가 자기 키로 서명)
+        String otherSecret = "zyxwvutsrqponmlkjihgfedcba0987654321zyxwvutsrqponmlkjihgfedcba0987654321";
+        String forged = Ut.jwt.toString(otherSecret, expireSeconds, Map.of("id", 3, "username", "user1"));
+
+        // 2) 우리 토큰의 payload 만 바꿔치기 (id 3 → 1, 관리자 사칭). 서명은 원래 것 그대로
+        String[] parts = jwt.split("\\.");
+        String tamperedPayload = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("{\"id\":1,\"username\":\"admin\"}".getBytes(StandardCharsets.UTF_8));
+        String tampered = parts[0] + "." + tamperedPayload + "." + parts[2];
+
+        // 3) 만료: 만료시간을 과거(-1초)로 → sleep 없이 "이미 만료된" 토큰
+        String expired = Ut.jwt.toString(secret, -1, Map.of("id", 3, "username", "user1"));
+
+        assertThat(Ut.jwt.isValid(secret, jwt)).isTrue(); // 기준: 원래 토큰은 유효
+
+        for (String invalid : new String[]{forged, tampered, expired, "abc.def.ghi", "", null}) {
+            assertThat(Ut.jwt.isValid(secret, invalid)).isFalse();
+            assertThat(Ut.jwt.payload(secret, invalid)).isNull();
+        }
+
+        // 위조 토큰도 그 공격자의 키로는 유효하다 → 시크릿 키가 유출되면 끝이라는 뜻 (63강)
+        assertThat(Ut.jwt.isValid(otherSecret, forged)).isTrue();
     }
 }
