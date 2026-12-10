@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.Arrays;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -48,25 +49,32 @@ public class Rq {
     private final HttpServletResponse resp;
 
     /**
-     * 현재 요청을 보낸 회원(actor)을 돌려준다. (33강, 51강에서 쿠키 추가)
+     * 현재 요청을 보낸 회원(actor)을 돌려준다. (33강, 51강에서 쿠키 추가, 75강에서 액세스 토큰 추가)
      *
-     * <p>apiKey 를 찾는 순서 (51강):
+     * <p>인증 정보를 찾는 곳 (51강, 75강):
      * <ol>
-     *   <li>{@code Authorization} 헤더가 있으면 <b>헤더만</b> 본다 → {@code Bearer <apiKey>} 형식이어야 한다. (앱 클라이언트)</li>
-     *   <li>헤더가 없으면 {@code apiKey} 쿠키를 본다. (브라우저 — 49강의 HttpOnly 쿠키가 자동으로 실려 온다)</li>
+     *   <li>{@code Authorization} 헤더가 있으면 <b>헤더만</b> 본다 → {@code Bearer {apiKey} {accessToken}} (accessToken 은 생략 가능). (앱 클라이언트)</li>
+     *   <li>헤더가 없으면 {@code apiKey}·{@code accessToken} 쿠키를 본다. (브라우저 — 로그인 응답의 HttpOnly 쿠키가 자동으로 실려 온다)</li>
+     * </ol>
+     *
+     * <p>회원을 정하는 순서 (75강 "accessToken 우선, apiKey 필수"):
+     * <ol>
+     *   <li>accessToken 이 있고 <b>유효</b>하면(우리 키로 서명, 만료 전) → payload 의 id 로 회원</li>
+     *   <li>아니면(없음, 만료, 위조) → apiKey 로 회원 (V3 까지와 같음). apiKey 는 만료된 액세스 토큰을 대신하는 리프레시 토큰 역할 (60강)</li>
      * </ol>
      * 실패하면 {@link ServiceException} → GlobalExceptionHandler 가 RsData + 401 로 응답.
      *
      * <ul>
-     *   <li>401-1 헤더도 쿠키도 없음/빈 값 — "로그인 후 이용해주세요." (37강)</li>
+     *   <li>401-1 apiKey 가 없음/빈 값 — "로그인 후 이용해주세요." accessToken 만 있어도 401-1 (apiKey 는 필수)</li>
      *   <li>401-2 헤더가 "Bearer " 로 시작하지 않음 (쿠키가 맞아도 헤더가 우선이므로 401-2)</li>
-     *   <li>401-3 그런 apiKey 를 가진 회원이 없음 (헤더든 쿠키든)</li>
+     *   <li>401-3 accessToken 으로 정하지 못했고, 그런 apiKey 를 가진 회원도 없음</li>
      * </ul>
      *
      * @return 인증된 회원 (절대 null 아님)
      */
     public Member getActor() {
         String apiKey;
+        String accessToken;
 
         // 52강: null·빈 값 처리는 getHeader 가 맡는다. 여기서는 "있다/없다"만 본다.
         String headerAuthorization = getHeader("Authorization", "");
@@ -77,20 +85,46 @@ public class Rq {
             if (!headerAuthorization.startsWith("Bearer "))
                 throw new ServiceException("401-2", "Authorization 헤더가 Bearer 형식이 아닙니다.");
 
-            // "Bearer " 뒤만 잘라낸다. (replace 는 문자열 중간의 "Bearer " 까지 지워버릴 수 있다)
-            apiKey = headerAuthorization.substring("Bearer ".length()).trim();
+            // 75강: "Bearer {apiKey} {accessToken}" → 공백으로 최대 3조각. limit 3 이라 3번째 조각은 공백이 있어도 통째로.
+            // "Bearer user1"  → [Bearer, user1]          → accessToken 없음
+            // "Bearer "       → [Bearer, ""]             → apiKey 빈 값 → 401-1 (limit 을 주면 끝의 빈 조각도 남는다)
+            String[] headerAuthorizationBits = headerAuthorization.split(" ", 3);
+
+            apiKey = headerAuthorizationBits[1];
+            accessToken = headerAuthorizationBits.length == 3 ? headerAuthorizationBits[2] : "";
         } else {
-            // ② 헤더가 없으면 쿠키 (51강). 037 의 null 체크 + for 루프 → getCookieValue 한 줄 (52강)
+            // ② 헤더가 없으면 쿠키 (51강, 75강에서 accessToken 쿠키 추가 — 052 의 로그인이 심어 둔 것)
             apiKey = getCookieValue("apiKey", "");
+            accessToken = getCookieValue("accessToken", "");
         }
 
-        // 헤더도 쿠키도 없으면 여기로 온다. "Bearer " 만 있고 키가 비어 있어도 마찬가지.
+        // 75강: apiKey 는 필수. accessToken 만 있으면 401-1 (강사 코드와 같음)
+        // → 토큰이 만료됐을 때 대신 쓸 apiKey 가 항상 함께 와야 한다는 약속
         if (apiKey.isBlank())
             throw new ServiceException("401-1", "로그인 후 이용해주세요.");
 
-        return memberService
-                .findByApiKey(apiKey)
-                .orElseThrow(() -> new ServiceException("401-3", "API 키가 유효하지 않습니다."));
+        Member member = null;
+
+        // ③ accessToken 우선: 유효하면 apiKey 는 DB 에서 확인하지 않는다
+        if (!accessToken.isBlank()) {
+            Map<String, Object> payload = memberService.payload(accessToken); // 위조·만료·형식 오류 → null
+
+            if (payload != null) {
+                int id = (int) payload.get("id");
+                // 임시 코드: 아직은 id 로 SELECT 한다. (apiKey SELECT 를 id SELECT 로 바꿨을 뿐)
+                // 76강 이후 payload(id, username)만으로 회원 객체를 만들어 DB 조회를 없앤다.
+                member = memberService.findById(id).orElse(null);
+            }
+        }
+
+        // ④ accessToken 이 없거나 무효(만료 포함)면 apiKey 로 — V3 까지의 인증 그대로
+        if (member == null) {
+            member = memberService
+                    .findByApiKey(apiKey)
+                    .orElseThrow(() -> new ServiceException("401-3", "API 키가 유효하지 않습니다."));
+        }
+
+        return member;
     }
 
     /**

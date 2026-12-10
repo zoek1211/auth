@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "auth",
-    "description": "slog 14181 학습 저장소 API 컬렉션.\n\n- 콜렉션 변수 `apiKey` 를 모든 인증 요청이 함께 쓴다. (21강)\n- `회원/로그인` 이 성공하면 Post-response 스크립트가 `apiKey` 를 자동으로 갱신한다. (22강)\n- 인증이 필요한 요청은 Authorization 탭 → Bearer Token → `{{apiKey}}` (24강)\n- 26강: Bearer Token 을 **콜렉션 수준**에 한 번만 설정한다. 폴더·요청은 `Inherit auth from parent` 로 상속받는다.\n  - 우선순위: 요청 > 폴더 > 콜렉션 (가까운 쪽이 이긴다)\n  - `회원` 폴더: No Auth (가입·로그인은 apiKey 가 필요 없다)\n  - `작성 - 없는 apiKey`: 요청 수준에서 다른 토큰으로 덮어쓴다\n\n실행: `./gradlew bootRun` 후 Postman 에서 Import, 또는 `postman collection run postman/auth.postman_collection.json`\n- 33강: 인증은 Rq.getActor() — 401-1 헤더 없음 / 401-2 Bearer 아님 / 401-3 없는 apiKey\n- 51강: 로그인 응답의 apiKey 쿠키(HttpOnly)로도 인증된다. Postman 쿠키 저장소가 자동으로 보내므로 \"인증 없음\" 확인 요청은 Pre-request 에서 쿠키를 지운다.\n- 55강: 맨 끝의 `로그아웃` 폴더 — 로그아웃 응답이 쿠키 저장소의 apiKey 쿠키를 지우고, 그 뒤 내 정보는 401-1\n- 74강: 로그인 응답의 accessToken 을 콜렉션 변수 accessToken 에 저장, 로그아웃이 accessToken 쿠키도 지운다",
+    "description": "slog 14181 학습 저장소 API 컬렉션.\n\n- 콜렉션 변수 `apiKey` 를 모든 인증 요청이 함께 쓴다. (21강)\n- `회원/로그인` 이 성공하면 Post-response 스크립트가 `apiKey` 를 자동으로 갱신한다. (22강)\n- 인증이 필요한 요청은 Authorization 탭 → Bearer Token → `{{apiKey}}` (24강)\n- 26강: Bearer Token 을 **콜렉션 수준**에 한 번만 설정한다. 폴더·요청은 `Inherit auth from parent` 로 상속받는다.\n  - 우선순위: 요청 > 폴더 > 콜렉션 (가까운 쪽이 이긴다)\n  - `회원` 폴더: No Auth (가입·로그인은 apiKey 가 필요 없다)\n  - `작성 - 없는 apiKey`: 요청 수준에서 다른 토큰으로 덮어쓴다\n\n실행: `./gradlew bootRun` 후 Postman 에서 Import, 또는 `postman collection run postman/auth.postman_collection.json`\n- 33강: 인증은 Rq.getActor() — 401-1 헤더 없음 / 401-2 Bearer 아님 / 401-3 없는 apiKey\n- 51강: 로그인 응답의 apiKey 쿠키(HttpOnly)로도 인증된다. Postman 쿠키 저장소가 자동으로 보내므로 \"인증 없음\" 확인 요청은 Pre-request 에서 쿠키를 지운다.\n- 55강: 맨 끝의 `로그아웃` 폴더 — 로그아웃 응답이 쿠키 저장소의 apiKey 쿠키를 지우고, 그 뒤 내 정보는 401-1\n- 74강: 로그인 응답의 accessToken 을 콜렉션 변수 accessToken 에 저장, 로그아웃이 accessToken 쿠키도 지운다\n- 75강: 헤더는 `Bearer {apiKey} {accessToken}`. `내 정보 - accessToken 우선` 은 틀린 apiKey + 유효한 accessToken 으로 200",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -254,6 +254,52 @@
           "response": []
         },
         {
+          "name": "내 정보 - accessToken 우선 (75강)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 헤더가 있으면 쿠키는 보지 않으므로(51강), 이 결과는 헤더의 accessToken 덕분이다",
+                  "pm.test(\"200, 틀린 apiKey 인데도 accessToken 으로 유저1\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.name).to.eql(\"유저1\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/members/me",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "members",
+                "me"
+              ]
+            },
+            "description": "75강. Authorization: Bearer {apiKey} {accessToken}. apiKey 가 틀려도 accessToken 이 유효하면 그 회원 → 로그인한 user1. (apiKey 는 비어 있으면 안 된다 — 필수)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "wrong-api-key {{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "내 정보 - 인증 없음 (401-1)",
           "event": [
             {
@@ -265,6 +311,10 @@
                   "// 서버가 쿠키로 인증해 버린다. \"인증 정보 없음\"을 확인하려면 보내기 전에 쿠키를 지운다.",
                   "const url = pm.variables.replaceIn(pm.request.url.toString());",
                   "pm.cookies.jar().unset(url, \"apiKey\", (err) => {",
+                  "  if (err) console.error(err);",
+                  "});",
+                  "// 74~75강: 로그인이 accessToken 쿠키도 심는다. apiKey 가 없으면 어차피 401-1 이지만, \"인증 정보 없음\"을 정확히 만들려고 함께 지운다",
+                  "pm.cookies.jar().unset(url, \"accessToken\", (err) => {",
                   "  if (err) console.error(err);",
                   "});"
                 ]
@@ -454,6 +504,10 @@
                   "// 서버가 쿠키로 인증해 버린다. \"인증 정보 없음\"을 확인하려면 보내기 전에 쿠키를 지운다.",
                   "const url = pm.variables.replaceIn(pm.request.url.toString());",
                   "pm.cookies.jar().unset(url, \"apiKey\", (err) => {",
+                  "  if (err) console.error(err);",
+                  "});",
+                  "// 74~75강: 로그인이 accessToken 쿠키도 심는다. apiKey 가 없으면 어차피 401-1 이지만, \"인증 정보 없음\"을 정확히 만들려고 함께 지운다",
+                  "pm.cookies.jar().unset(url, \"accessToken\", (err) => {",
                   "  if (err) console.error(err);",
                   "});"
                 ]

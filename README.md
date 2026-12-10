@@ -80,6 +80,7 @@
 - [050 · AuthTokenService.payload](#050--authtokenservicepayload)
 - [051 · 시크릿 키·만료기간을 설정 파일로](#051--시크릿-키만료기간을-설정-파일로)
 - [052 · 로그인 시 accessToken 발급, 로그아웃 시 삭제](#052--로그인-시-accesstoken-발급-로그아웃-시-삭제)
+- [053 · getActor: accessToken 우선, apiKey 필수](#053--getactor-accesstoken-우선-apikey-필수)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -426,6 +427,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`050`](https://github.com/zoek1211/auth/tree/050) | `AuthTokenService.payload(accessToken)` — {id, username} 만, 무효면 null | 72강 | [`072`](https://github.com/jhs512/p-14181-2/tree/072) | [#40](https://github.com/zoek1211/auth/issues/40) |
 | [`051`](https://github.com/zoek1211/auth/tree/051) | 시크릿·만료(20분)를 `application.yaml` `custom.*` 로, `@Value` | 73강 | [`073`](https://github.com/jhs512/p-14181-2/tree/073) | [#41](https://github.com/zoek1211/auth/issues/41) |
 | [`052`](https://github.com/zoek1211/auth/tree/052) | 로그인 시 accessToken 발급(본문 + 쿠키), 로그아웃 시 삭제, AuthTokenService package-private | 74강 | [`074`](https://github.com/jhs512/p-14181-2/tree/074), [`074-2`](https://github.com/jhs512/p-14181-2/tree/074-2) | [#42](https://github.com/zoek1211/auth/issues/42) |
+| [`053`](https://github.com/zoek1211/auth/tree/053) | `Rq.getActor`: accessToken 우선, apiKey 필수 (헤더 `Bearer {apiKey} {accessToken}`, 쿠키 2개) | 75강 | [`075`](https://github.com/jhs512/p-14181-2/tree/075) | [#43](https://github.com/zoek1211/auth/issues/43) |
 
 ---
 
@@ -3371,6 +3373,89 @@ String genAccessToken(Member member) { ... }
 **확인**
 - `./gradlew test` — 83개 통과 (기존 로그인·로그아웃 테스트 확장)
 - Postman CLI 2회 연속 — requests 21 · assertions 25 · failed 0
+
+## 053 · getActor: accessToken 우선, apiKey 필수
+
+> 변경분: [`052...053`](https://github.com/zoek1211/auth/compare/052...053) · 강의 75강 · 강사 [`075`](https://github.com/jhs512/p-14181-2/tree/075)
+
+이제 인증할 때 액세스 토큰을 **먼저** 봅니다. 유효하면 그 회원, 아니면(없음·만료·위조) apiKey 로. **apiKey 는 필수, accessToken 은 선택**입니다.
+
+**바꾼 점**
+- [`Rq.getActor`](https://github.com/zoek1211/auth/blob/053/src/main/java/com/back/global/rq/Rq.java)
+  - 헤더: `Bearer {apiKey} {accessToken}` 을 `split(" ", 3)` 으로
+  - 쿠키: `apiKey` + `accessToken`
+  - accessToken 이 유효하면 payload 의 `id` 로 회원(`findById`, 임시), 아니면 `findByApiKey`
+- [`MemberService`](https://github.com/zoek1211/auth/blob/053/src/main/java/com/back/domain/member/member/service/MemberService.java) — `payload(accessToken)`, `findById(id)`
+- 테스트 5개 (t18~t22): 틀린 apiKey + 유효 토큰 → 토큰 주인 / 둘 다 유효 → 토큰이 이김 / 만료·엉망 토큰 → apiKey / 만료 + 틀린 apiKey → 401-3 / 쿠키 두 개·토큰 쿠키만(401-1) / 로그인 쿠키 그대로
+- Postman: `내 정보 - accessToken 우선 (75강)` — `Bearer wrong-api-key {{accessToken}}` → 200 유저1, "인증 없음" 요청은 accessToken 쿠키도 지운다
+
+**핵심 코드**
+
+```java
+// Rq.getActor (053)
+if (!headerAuthorization.isBlank()) {
+    if (!headerAuthorization.startsWith("Bearer "))
+        throw new ServiceException("401-2", "Authorization 헤더가 Bearer 형식이 아닙니다.");
+
+    String[] headerAuthorizationBits = headerAuthorization.split(" ", 3);   // [Bearer, apiKey, accessToken?]
+    apiKey = headerAuthorizationBits[1];
+    accessToken = headerAuthorizationBits.length == 3 ? headerAuthorizationBits[2] : "";
+} else {
+    apiKey = getCookieValue("apiKey", "");
+    accessToken = getCookieValue("accessToken", "");
+}
+
+if (apiKey.isBlank())                                    // apiKey 필수 — 토큰만 있어도 401-1
+    throw new ServiceException("401-1", "로그인 후 이용해주세요.");
+
+Member member = null;
+
+if (!accessToken.isBlank()) {                            // accessToken 우선
+    Map<String, Object> payload = memberService.payload(accessToken);   // 위조·만료 → null
+    if (payload != null) {
+        int id = (int) payload.get("id");
+        member = memberService.findById(id).orElse(null);  // 임시: 아직 SELECT (76강 이후 제거)
+    }
+}
+
+if (member == null) {                                    // 토큰이 없거나 무효 → apiKey (리프레시 토큰 역할)
+    member = memberService.findByApiKey(apiKey)
+            .orElseThrow(() -> new ServiceException("401-3", "API 키가 유효하지 않습니다."));
+}
+```
+
+**판단 흐름**
+
+```
+Authorization 헤더? ─ 있음 ─ "Bearer " 로 시작? ─ 아니오 → 401-2
+      │                         └ 예 → split(" ", 3) → apiKey, accessToken(없으면 "")
+      └ 없음 → 쿠키 apiKey, accessToken
+apiKey 비었나? ─ 예 → 401-1
+accessToken 유효? ─ 예 → payload.id 로 회원 (찾으면 끝)
+      └ 아니오(없음·만료·위조) → apiKey 로 회원 ─ 없음 → 401-3
+```
+
+**실행 확인** — 서버 로그의 SQL 을 함께 보면 어느 길로 인증했는지 보입니다 (만료 토큰은 같은 시크릿으로 `exp` 를 60초 전으로 만든 것)
+
+![Bearer user1 → api_key SELECT / Bearer user1 $T → id SELECT / 틀린 apiKey + $T → 200 / user2 + 만료 토큰 → user2 / 쿠키 accessToken 만 → 401-1](docs/images/curl-access-token-priority.png)
+
+**코드 읽기**
+- **`split(" ", 3)` 의 limit**: limit 을 주면 ① 최대 3조각까지만 나누고 ② **끝의 빈 조각도 남깁니다.** `"Bearer "` → `[Bearer, ""]` 라서 `[1]` 이 안전하게 빈 문자열(→ 401-1).
+  limit 없는 `split(" ")` 은 끝의 빈 조각을 버려서 `[Bearer]` → `[1]` 에서 `ArrayIndexOutOfBoundsException`(500) 이 납니다.
+- **apiKey 를 필수로 둔 이유**: 액세스 토큰은 20분이면 만료됩니다. 그때 클라이언트가 다시 로그인하지 않아도 되도록 apiKey(리프레시 토큰 역할)가 **항상 함께** 와야 합니다. 그 약속을 서버가 강제하는 것이 401-1 입니다.
+- **유효한 토큰이 있으면 apiKey 는 DB 로 확인하지 않습니다**(t18). 틀린 apiKey 를 보내도 통과합니다. 토큰이 이미 "우리가 발급한 user1" 을 증명하기 때문입니다.
+- **만료·위조 토큰은 에러가 아니라 "없는 것"으로** 취급합니다(`payload == null`). 그래서 apiKey 로 자연스럽게 넘어갑니다(t20). 이 덕분에 브라우저는 20분이 지나도 계속 쓸 수 있습니다.
+- **아직 SELECT 는 그대로**: apiKey SELECT 가 id SELECT 로 바뀌었을 뿐 횟수는 같습니다(위 캡처). 강사도 "임시코드" 라고 적어 둔 부분이고, payload 만으로 회원 객체를 만드는 것은 76강 이후입니다.
+- **헤더가 있으면 쿠키는 보지 않는다**(51강)는 규칙은 그대로라, Postman 의 새 요청은 쿠키 저장소에 user1 쿠키가 있어도 **헤더의 토큰 덕분에** 200 입니다.
+
+**남은 문제** (다음 구간)
+- 유효한 토큰이 있어도 `findById` 로 SELECT 한다 → payload(id, username)로 회원 객체 만들기
+- 만료된 토큰을 apiKey 로 대신 인증할 뿐, **새 액세스 토큰을 다시 발급**하지 않는다 → 이후 요청도 계속 apiKey SELECT
+
+**확인**
+- `./gradlew test` — 88개 통과 (5개 추가)
+- Postman CLI 2회 연속 — requests 22 · assertions 26 · failed 0
+- bootRun → curl 5가지 경로 + SQL 로그 (위 캡처)
 
 ---
 

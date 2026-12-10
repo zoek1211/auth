@@ -6,6 +6,7 @@ import com.back.global.exception.ServiceException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -58,5 +59,18 @@ public class MemberService {
      */
     public String genAccessToken(Member member) {
         return authTokenService.genAccessToken(member);
+    }
+
+    /**
+     * 액세스 토큰에서 {@code {id, username}}. 위조·만료·형식 오류면 null. (75강)
+     * Rq 는 AuthTokenService 를 직접 모르고 이 메서드를 쓴다. (065 설계, 074 에서 AuthTokenService 를 package-private 으로)
+     */
+    public Map<String, Object> payload(String accessToken) {
+        return authTokenService.payload(accessToken);
+    }
+
+    // 75강: 액세스 토큰 payload 의 id 로 회원 찾기 (임시: 76강 이후 DB 조회 없이 회원 객체를 만든다)
+    public Optional<Member> findById(int id) {
+        return memberRepository.findById(id);
     }
 }

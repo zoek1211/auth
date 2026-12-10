@@ -522,4 +522,121 @@ public class ApiV1MemberControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-1"));
     }
+
+    // ===== 75강: getActor — accessToken 우선, apiKey 필수 =====
+
+    /** 테스트용: 설정 파일의 시크릿으로 username 회원의 액세스 토큰을 만든다. expireSeconds 가 음수면 이미 만료된 토큰. */
+    private String accessTokenOf(String username, int expireSeconds) {
+        Member member = memberService.findByUsername(username).get();
+
+        return Ut.jwt.toString(jwtSecretKey, expireSeconds, Map.of("id", member.getId(), "username", member.getUsername()));
+    }
+
+    @Test
+    @DisplayName("내 정보, 헤더 Bearer {틀린 apiKey} {유효한 user1 accessToken} → user1 (accessToken 이 유효하면 apiKey 는 DB 확인 안 함, 75강)")
+    void t18() throws Exception {
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .header("Authorization", "Bearer wrong-api-key " + accessTokenOf("user1", 60))
+                )
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("유저1"));
+    }
+
+    @Test
+    @DisplayName("내 정보, 헤더 Bearer {user2 apiKey} {user1 accessToken} → user1 (둘 다 유효하면 accessToken 이 이긴다)")
+    void t19() throws Exception {
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .header("Authorization", "Bearer user2 " + accessTokenOf("user1", 60))
+                )
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("유저1"));
+    }
+
+    @Test
+    @DisplayName("내 정보, accessToken 이 만료·위조면 apiKey 로 인증 (apiKey = 리프레시 토큰 역할, 60강)")
+    void t20() throws Exception {
+        // 만료된 user1 토큰 + user2 apiKey → user2
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .header("Authorization", "Bearer user2 " + accessTokenOf("user1", -1))
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("유저2"));
+
+        // 형식이 엉망인 토큰 + user2 apiKey → user2 (예외 없이 apiKey 로 넘어간다)
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .header("Authorization", "Bearer user2 not-a-jwt")
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("유저2"));
+
+        // 만료된 토큰 + 틀린 apiKey → 둘 다 안 되므로 401-3
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .header("Authorization", "Bearer wrong-api-key " + accessTokenOf("user1", -1))
+                )
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-3"));
+    }
+
+    @Test
+    @DisplayName("내 정보, 쿠키: apiKey 가 틀려도 accessToken 쿠키가 유효하면 그 회원 / accessToken 쿠키만 있으면 401-1 (apiKey 필수)")
+    void t21() throws Exception {
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .cookie(new Cookie("apiKey", "wrong-api-key"), new Cookie("accessToken", accessTokenOf("user3", 60)))
+                )
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("유저3"));
+
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .cookie(new Cookie("accessToken", accessTokenOf("user3", 60)))
+                )
+                .andDo(print())
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-1"));
+    }
+
+    @Test
+    @DisplayName("로그인 응답의 두 쿠키를 그대로 → 내 정보 (브라우저 흐름, 75강)")
+    void t22() throws Exception {
+        Cookie[] cookies = mvc
+                .perform(
+                        post("/api/v1/members/login")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "username": "user2",
+                                            "password": "1234"
+                                        }
+                                        """)
+                )
+                .andReturn()
+                .getResponse()
+                .getCookies();
+
+        assertThat(cookies).extracting(Cookie::getName).containsExactlyInAnyOrder("apiKey", "accessToken");
+
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .cookie(cookies)
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("유저2"));
+    }
 }
