@@ -67,6 +67,7 @@
 - [037 · 인증 시 헤더가 없으면 apiKey 쿠키 사용](#037--인증-시-헤더가-없으면-apikey-쿠키-사용)
 - [038 · getActor 리팩토링: Rq.getHeader / Rq.getCookieValue](#038--getactor-리팩토링-rqgetheader--rqgetcookievalue)
 - [039 · 정리: V3 강의 코드와 다른 점](#039--정리-v3-강의-코드와-다른-점)
+- [041 · 샘플 회원 apiKey = username](#041--샘플-회원-apikey--username)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -400,6 +401,8 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`037`](https://github.com/zoek1211/auth/tree/037) | 인증 시 Authorization 헤더가 없으면 apiKey 쿠키 사용 (헤더 우선) | 51강 | [`051`](https://github.com/jhs512/p-14181-2/tree/051), [`051-2`](https://github.com/jhs512/p-14181-2/tree/051-2) | [#29](https://github.com/zoek1211/auth/issues/29) |
 | [`038`](https://github.com/zoek1211/auth/tree/038) | getActor 리팩토링: Rq.getHeader / getCookieValue (Optional) | 52강 | [`052`](https://github.com/jhs512/p-14181-2/tree/052), [`052-2`](https://github.com/jhs512/p-14181-2/tree/052-2), [`052-3`](https://github.com/jhs512/p-14181-2/tree/052-3) | [#30](https://github.com/zoek1211/auth/issues/30) |
 | [`039`](https://github.com/zoek1211/auth/tree/039) | 정리: V3 강의 코드와 다른 점, 계획 체크, README 개요·흐름도·실행 방법·Q&A | - | - | - |
+| [`040`](https://github.com/zoek1211/auth/tree/040) | V4 스펙·계획 (53~75강) | - | - | - |
+| [`041`](https://github.com/zoek1211/auth/tree/041) | 샘플 회원 5명 apiKey = username (`Member.modifyApiKey`) | 53강 | [`053`](https://github.com/jhs512/p-14181-2/tree/053) | [#31](https://github.com/zoek1211/auth/issues/31) |
 
 ---
 
@@ -2629,6 +2632,60 @@ private String getCookieValue(String name, String defaultValue) {
 
 **범위 밖 (후속 강의)**: 샘플 회원 apiKey = username(53~54강), 로그아웃·쿠키 삭제(55·59강), `@SecurityScheme`(56~57강), JWT 액세스 토큰(60강~),
 쿠키 `Secure`·`SameSite`·`Max-Age`, 비밀번호 암호화, Spring Security
+
+## 041 · 샘플 회원 apiKey = username
+
+> 변경분: [`040...041`](https://github.com/zoek1211/auth/compare/040...041) · 강의 53강 · 강사 [`053`](https://github.com/jhs512/p-14181-2/tree/053)
+
+V4 시작. 스펙은 [`SPEC-V4.md`](SPEC-V4.md), 계획은 [`tasks/plan-v4.md`](tasks/plan-v4.md) (`040`).
+
+샘플 회원의 apiKey 가 UUID 라서 Postman·curl 로 테스트할 때마다 **로그인 → 응답에서 apiKey 복사 → 헤더에 붙여넣기**를 해야 했습니다.
+샘플 회원 5명만 apiKey 를 username 과 같게 하면 `Authorization: Bearer user1` 이 곧 "user1 로 요청"이 됩니다.
+
+**바꾼 점**
+- [`Member`](https://github.com/zoek1211/auth/blob/041/src/main/java/com/back/domain/member/member/entity/Member.java) — `modifyApiKey(apiKey)`
+- [`BaseInitData.work1`](https://github.com/zoek1211/auth/blob/041/src/main/java/com/back/global/initData/BaseInitData.java) — 5명 가입 후 `apiKey = username`
+- 테스트 2개: `MemberServiceTest` t8(5명 모두 apiKey = username), `ApiV1MemberControllerTest` t15(`Bearer user1` 로 내 정보)
+
+**핵심 코드**
+
+```java
+// BaseInitData.work1 (041)
+List<Member> sampleMembers = List.of(
+        memberService.join("system", "1234", "시스템"),
+        ...
+        memberService.join("user3", "1234", "유저3")
+);
+
+// save 를 다시 부르지 않는다: @Transactional 안에서 join 이 돌려준 엔티티는 영속 상태
+// → 트랜잭션이 끝날 때 JPA 가 바뀐 필드를 찾아 UPDATE (변경 감지)
+sampleMembers.forEach(member -> member.modifyApiKey(member.getUsername()));
+```
+
+```java
+// Member (041) — @Setter 대신 이름 있는 변경 메서드
+public void modifyApiKey(String apiKey) {
+    this.apiKey = apiKey;
+}
+```
+
+**실행 확인**
+
+![Bearer user1 로 내 정보, Bearer user2 로 글 작성, 로그인 응답의 apiKey 도 user1](docs/images/curl-sample-apikey.png)
+
+**코드 읽기**
+- **변경 감지(dirty checking)**: `join` 안에서 `save` 한 엔티티를 그대로 들고 있다가 필드만 바꿨습니다. `work1` 이 `@Transactional` 이라 커밋 시점에 `UPDATE member SET api_key=...` 가 나갑니다.
+  위 캡처에서 `modifyDate` 가 `createDate` 보다 조금 늦은 것이 그 UPDATE 의 흔적입니다. (`@LastModifiedDate`)
+- **`@Setter` 를 안 쓴 이유**: 엔티티에 세터를 열면 어디서든 아무 값으로 바꿀 수 있습니다. `modifyApiKey` 처럼 의도가 드러나는 이름이면 호출하는 곳을 찾기도 쉽습니다. (강사 코드는 `import lombok.Setter` 만 남아 있고 쓰지는 않습니다)
+- **반복문**: 강사 코드는 `memberSystem.modifyApiKey(memberSystem.getUsername());` 를 5번 씁니다. 규칙이 같으니 한 번만 썼습니다.
+- **기존 `db_dev.mv.db` 가 있으면 반영되지 않습니다.** `work1` 은 회원이 이미 있으면 건너뜁니다 → 파일을 지우고 다시 실행하세요.
+
+**남은 문제**
+- 이 코드는 **운영 서버에서도** 실행됩니다. 운영 DB 의 admin apiKey 가 `admin` 이면 누구나 관리자로 요청할 수 있습니다. → 042
+
+**확인**
+- `./gradlew test` — 72개 통과 (2개 추가)
+- bootRun → `Bearer user1` / `Bearer user2` 로 인증 (위 캡처)
 
 ---
 

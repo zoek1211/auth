@@ -12,6 +12,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 /**
  * 앱 시작 시 샘플 데이터를 넣어주는 설정 (dev/test 모두 실행).
  *
@@ -46,16 +48,27 @@ public class BaseInitData {
      *   <li>user1~3: 일반 회원 — 테스트에서 주로 user1 을 사용</li>
      * </ul>
      * id 는 생성 순서대로 1~5 가 된다. (user1 = 3번)
+     *
+     * <p>53강: 샘플 회원의 apiKey 는 username 과 같다. (user1 의 apiKey = "user1")
+     * → Postman·curl 에서 로그인해서 UUID 를 복사할 필요 없이 {@code Authorization: Bearer user1} 이면 된다.
+     * 가입 API 로 새로 만든 회원은 그대로 UUID.
      */
     @Transactional
     public void work1() {
         if (memberService.count() > 0) return;
 
-        memberService.join("system", "1234", "시스템");
-        memberService.join("admin", "1234", "관리자");
-        memberService.join("user1", "1234", "유저1");
-        memberService.join("user2", "1234", "유저2");
-        memberService.join("user3", "1234", "유저3");
+        List<Member> sampleMembers = List.of(
+                memberService.join("system", "1234", "시스템"),
+                memberService.join("admin", "1234", "관리자"),
+                memberService.join("user1", "1234", "유저1"),
+                memberService.join("user2", "1234", "유저2"),
+                memberService.join("user3", "1234", "유저3")
+        );
+
+        // save 를 다시 부르지 않아도 된다: 이 메서드는 @Transactional 이고 join 이 돌려준 엔티티는 "영속 상태"
+        // → 트랜잭션이 끝날 때 JPA 가 바뀐 필드를 찾아 UPDATE 한다. (변경 감지, dirty checking)
+        // 강사 코드는 회원마다 한 줄씩 쓴다. 5명 모두 같은 규칙이라 반복문으로 썼다.
+        sampleMembers.forEach(member -> member.modifyApiKey(member.getUsername()));
     }
 
     @Transactional

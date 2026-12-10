@@ -62,4 +62,15 @@ public class Member extends BaseEntity {
     public String getName() {
         return nickname;
     }
+
+    /**
+     * apiKey 를 바꾼다. (53강)
+     *
+     * <p>지금은 샘플 회원의 apiKey 를 username 과 같게 만들 때만 쓴다 → {@code BaseInitData}.
+     * 세터({@code @Setter}) 대신 이름 있는 메서드로 둔다: "apiKey 는 아무 데서나 바꾸는 값이 아니다"가 코드에 드러나고,
+     * 호출하는 곳을 검색하기 쉽다.
+     */
+    public void modifyApiKey(String apiKey) {
+        this.apiKey = apiKey;
+    }
 }

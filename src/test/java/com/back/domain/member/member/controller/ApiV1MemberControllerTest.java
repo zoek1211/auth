@@ -410,4 +410,19 @@ public class ApiV1MemberControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.name").value("유저2"));
     }
+
+    @Test
+    @DisplayName("내 정보, 로그인 없이 Authorization: Bearer user1 (샘플 회원 apiKey = username, 53강)")
+    void t15() throws Exception {
+        // 로그인해서 apiKey 를 받아 오는 단계가 없다. → Postman·curl 로 개발할 때 편하다는 것이 53강의 목적
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .header("Authorization", "Bearer user1")
+                )
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultCode").value("200-1"))
+                .andExpect(jsonPath("$.data.name").value("유저1"));
+    }
 }

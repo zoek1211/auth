@@ -9,6 +9,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -84,5 +86,18 @@ public class MemberServiceTest {
                 .hasMessage("409-1 : 이미 존재하는 아이디입니다."); // ServiceException 은 "resultCode : msg" 를 메시지로 쓴다
 
         assertThat(memberService.count()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("샘플 회원 5명의 apiKey 는 username 과 같다 (53강)")
+    void t8() {
+        for (String username : List.of("system", "admin", "user1", "user2", "user3")) {
+            Member member = memberService.findByUsername(username).get();
+
+            assertThat(member.getApiKey()).isEqualTo(username);
+        }
+
+        // apiKey 로 찾아도 같은 회원 → "Bearer user1" 이 user1 로 인증된다는 뜻
+        assertThat(memberService.findByApiKey("user1").get().getUsername()).isEqualTo("user1");
     }
 }
