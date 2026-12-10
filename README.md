@@ -77,6 +77,7 @@
 - [047 · Ut.jwt.toString](#047--utjwttostring)
 - [048 · AuthTokenService.genAccessToken](#048--authtokenservicegenaccesstoken)
 - [049 · JWT 검증·payload 추출 (Ut.jwt.isValid / payload)](#049--jwt-검증payload-추출-utjwtisvalid--payload)
+- [050 · AuthTokenService.payload](#050--authtokenservicepayload)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -420,6 +421,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`047`](https://github.com/zoek1211/auth/tree/047) | `Ut.jwt.toString(secret, expireSeconds, body)` — jjwt 빌더를 유틸로 | 66강 | [`066`](https://github.com/jhs512/p-14181-2/tree/066) | [#37](https://github.com/zoek1211/auth/issues/37) |
 | [`048`](https://github.com/zoek1211/auth/tree/048) | `AuthTokenService.genAccessToken(member)` — payload {id, username} | 67~68강 | [`068`](https://github.com/jhs512/p-14181-2/tree/068) | [#38](https://github.com/zoek1211/auth/issues/38) |
 | [`049`](https://github.com/zoek1211/auth/tree/049) | JWT 검증·payload 추출: `Ut.jwt.isValid`, `Ut.jwt.payload` + 위조·조작·만료 테스트 | 69~71강 | [`069`](https://github.com/jhs512/p-14181-2/tree/069), [`070`](https://github.com/jhs512/p-14181-2/tree/070), [`071`](https://github.com/jhs512/p-14181-2/tree/071) | [#39](https://github.com/zoek1211/auth/issues/39) |
+| [`050`](https://github.com/zoek1211/auth/tree/050) | `AuthTokenService.payload(accessToken)` — {id, username} 만, 무효면 null | 72강 | [`072`](https://github.com/jhs512/p-14181-2/tree/072) | [#40](https://github.com/zoek1211/auth/issues/40) |
 
 ---
 
@@ -3198,6 +3200,58 @@ for (String invalid : new String[]{forged, tampered, expired, "abc.def.ghi", "",
 
 **확인**
 - `./gradlew test` — 82개 통과 (t5 추가, t2·t3 확장)
+
+## 050 · AuthTokenService.payload
+
+> 변경분: [`049...050`](https://github.com/zoek1211/auth/compare/049...050) · 강의 72강 · 강사 [`072`](https://github.com/jhs512/p-14181-2/tree/072)
+
+`Ut.jwt.payload` 는 범용이라 `iat`·`exp` 까지 모든 클레임을 줍니다. 회원 인증에 필요한 `{id, username}` 만 골라 주는 서비스 메서드를 만듭니다.
+
+**바꾼 점**
+- [`AuthTokenService`](https://github.com/zoek1211/auth/blob/050/src/main/java/com/back/domain/member/member/service/AuthTokenService.java)
+  - `secret`·`expireSeconds` 를 필드로 (만드는 키 = 검증하는 키)
+  - `payload(accessToken)` — `{id, username}`, 무효면 null
+- [`AuthTokenServiceTest`](https://github.com/zoek1211/auth/blob/050/src/test/java/com/back/domain/member/member/service/AuthTokenServiceTest.java) t4 — 만든 토큰에서 user1 의 id·username, 키는 그 둘뿐, 끝에 한 글자 붙이면 null
+
+**핵심 코드**
+
+```java
+// AuthTokenService (050)
+private final int expireSeconds = 60 * 60 * 24 * 365;
+private final String secret = "abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz1234567890";
+
+public Map<String, Object> payload(String accessToken) {
+    Map<String, Object> parsedPayload = Ut.jwt.payload(secret, accessToken);
+
+    if (parsedPayload == null) return null;
+
+    int id = (int) parsedPayload.get("id");          // JSON 숫자 → Integer (048 에서 int 로 넣었다)
+    String username = (String) parsedPayload.get("username");
+
+    return Map.of("id", id, "username", username);   // iat·exp 는 버린다
+}
+```
+
+```java
+// AuthTokenServiceTest.t4 (050)
+Map<String, Object> parsedPayload = authTokenService.payload(accessToken);
+
+assertThat(parsedPayload).containsAllEntriesOf(Map.of("id", memberUser1.getId(), "username", memberUser1.getUsername()));
+assertThat(parsedPayload).containsOnlyKeys("id", "username");
+assertThat(authTokenService.payload(accessToken + "x")).isNull();
+```
+
+**코드 읽기**
+- **이제 토큰 → 회원 정보가 DB 없이** 나옵니다. 075 에서 `Rq.getActor` 가 이것을 씁니다.
+- **왜 골라서 다시 담나?** 호출하는 쪽이 "클레임 이름이 `id` 인지, 숫자 타입이 뭔지"를 알 필요가 없게 하려는 것입니다. JWT 구조가 바뀌어도 이 메서드만 고치면 됩니다.
+- **`(int)` 캐스팅이 안전한 이유**: 048 에서 `int` 로 넣었고, JSON 의 작은 정수는 `Integer` 로 돌아옵니다. 강사처럼 `long` 으로 넣었다면 꺼낼 때도 `Integer` 라 `(long)` 캐스팅은 `ClassCastException` 이 납니다.
+- **같은 시크릿을 필드 하나로**: 만들 때와 검증할 때 키가 다르면 우리 토큰이 전부 무효가 됩니다. 아직 코드에 박혀 있다는 문제는 그대로 → 051
+
+**남은 문제**
+- 시크릿과 만료기간(1년)이 코드에 있다. 환경마다 바꿀 수 없고, 소스가 곧 시크릿이다. 액세스 토큰 1년은 너무 길다(60강: 15분~1시간) → 051
+
+**확인**
+- `./gradlew test` — 82개 통과 (t4 확장)
 
 ---
 

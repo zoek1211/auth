@@ -123,7 +123,7 @@ public class AuthTokenServiceTest {
     }
 
     @Test
-    @DisplayName("authTokenService.genAccessToken(member);")
+    @DisplayName("authTokenService.genAccessToken(member); authTokenService.payload(accessToken);")
     void t4() {
         Member memberUser1 = memberService.findByUsername("user1").get();
 
@@ -132,6 +132,22 @@ public class AuthTokenServiceTest {
         assertThat(accessToken).isNotBlank();
 
         System.out.println("accessToken = " + accessToken);
+
+        // 72강: 토큰만으로(DB 없이) "user1(3번)" 을 알아낸다
+        Map<String, Object> parsedPayload = authTokenService.payload(accessToken);
+
+        assertThat(parsedPayload)
+                .containsAllEntriesOf(
+                        Map.of(
+                                "id", memberUser1.getId(),
+                                "username", memberUser1.getUsername()
+                        )
+                );
+        // Ut.jwt.payload 와 달리 회원 식별 정보만 (iat·exp 없음)
+        assertThat(parsedPayload).containsOnlyKeys("id", "username");
+
+        // 무효 토큰이면 null (049 의 Ut.jwt.payload 규칙 그대로)
+        assertThat(authTokenService.payload(accessToken + "x")).isNull();
     }
 
     @Test

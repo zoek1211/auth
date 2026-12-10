@@ -18,6 +18,10 @@ import java.util.Map;
  */
 @Service
 public class AuthTokenService {
+    // 72강: genAccessToken 과 payload 가 같은 값을 써야 한다(만든 키 = 검증할 키) → 필드 하나로. (73강에서 설정 파일로)
+    private final int expireSeconds = 60 * 60 * 24 * 365;
+    private final String secret = "abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz1234567890";
+
     /**
      * 회원의 액세스 토큰(JWT)을 만든다. (68강)
      *
@@ -31,9 +35,27 @@ public class AuthTokenService {
         String username = member.getUsername();
 
         return Ut.jwt.toString(
-                "abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz1234567890", // 임시: 073 에서 설정 파일로
-                60 * 60 * 24 * 365,                                                          // 임시: 1년 → 073 에서 20분
+                secret,
+                expireSeconds,
                 Map.of("id", id, "username", username)
         );
+    }
+
+    /**
+     * 액세스 토큰에서 회원 식별 정보 {@code {id, username}} 만 꺼낸다. 유효하지 않으면(위조·만료·형식 오류) null. (72강)
+     *
+     * <p>{@link Ut.jwt#payload} 는 범용이라 {@code iat}, {@code exp} 등 모든 클레임을 준다.
+     * 회원 인증에 필요한 것만 골라 타입을 맞춰 돌려준다. → 호출하는 쪽(075 의 Rq)은 JWT 클레임 구조를 몰라도 된다.
+     */
+    public Map<String, Object> payload(String accessToken) {
+        Map<String, Object> parsedPayload = Ut.jwt.payload(secret, accessToken);
+
+        if (parsedPayload == null) return null;
+
+        // JSON 숫자 → Integer. genAccessToken 에서 int 로 넣었으므로 (int) 캐스팅이 안전하다 (048)
+        int id = (int) parsedPayload.get("id");
+        String username = (String) parsedPayload.get("username");
+
+        return Map.of("id", id, "username", username);
     }
 }
