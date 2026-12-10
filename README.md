@@ -1,12 +1,12 @@
 # auth — 스프링부트 인증/인가 학습 저장소
 
-[slog 14181 「스프링부트, 인증, 인가」](https://www.slog.gg/p/14181) 1부(API KEY)와 2부(HTTP ONLY 쿠키) **1~52강**을 반영한 저장소입니다.
+[slog 14181 「스프링부트, 인증, 인가」](https://www.slog.gg/p/14181) 1부(API KEY), 2부(HTTP ONLY 쿠키), 3부(Access Token) 앞부분 **1~75강**을 반영한 저장소입니다.
 기반 코드는 [jhs512/p-14172-2 `068`](https://github.com/jhs512/p-14172-2/tree/068),
 비교 기준은 강사 저장소 [jhs512/p-14181-2](https://github.com/jhs512/p-14181-2) 입니다.
 
 인증 수단이 **username → username+password → apiKey → 로그인으로 apiKey 발급 → Authorization 헤더** 로
 진화하고, 그 위에 **인가(작성자 본인만 수정·삭제)** 를 붙인 뒤 인증 코드를 **`Rq`** 로 모으고,
-권한 체크를 **엔티티**로 옮기고, 마지막으로 브라우저를 위한 **HttpOnly 쿠키** 인증까지 더하는 과정을 커밋 하나하나로 남겼습니다.
+권한 체크를 **엔티티**로 옮기고, 브라우저를 위한 **HttpOnly 쿠키** 인증과 로그아웃을 더한 뒤, 마지막으로 DB 조회 없이 검증할 수 있는 **JWT 액세스 토큰**을 도입하는 과정을 커밋 하나하나로 남겼습니다.
 각 단계마다 **핵심 코드 · 코드 읽기 · 남은 문제**를 정리해서, README 만 따라 읽어도 흐름이 잡히도록 했습니다.
 
 | 구간 | 강의 | 스펙 | 계획 | 태그 |
@@ -14,6 +14,7 @@
 | V1 · API KEY | 1~17강 | [`SPEC.md`](SPEC.md) | [`tasks/plan.md`](tasks/plan.md) | `001`~`010` |
 | V2 · 회원가입 · 로그인 · 헤더 · 인가 · Rq | 18~34강 | [`SPEC-V2.md`](SPEC-V2.md) | [`tasks/plan-v2.md`](tasks/plan-v2.md) | `011`~`017` (Part A, 18~24강), `018`~`027` (Part B, 25~34강) |
 | V3 · Rq 싱글톤 · 엔티티 권한 · 내 정보 · HttpOnly 쿠키 | 35~52강 | [`SPEC-V3.md`](SPEC-V3.md) | [`tasks/plan-v3.md`](tasks/plan-v3.md) | `028`~`039` (Part A 35~40강 `029`~`034`, Part B 41~52강 `035`~`038`) |
+| V4 · 샘플 apiKey · 로그아웃 · Swagger 인증 · JWT 액세스 토큰 | 53~75강 | [`SPEC-V4.md`](SPEC-V4.md) | [`tasks/plan-v4.md`](tasks/plan-v4.md) | `040`~`054` (Part A 53~59강 `041`~`045`, Part B 60~75강 `046`~`053`) |
 
 작업 흐름(스펙 → 이슈 → 빌드, 커밋·주석·README 규칙)은 [`CLAUDE.md`](CLAUDE.md) 에 정리했습니다.
 
@@ -81,6 +82,7 @@
 - [051 · 시크릿 키·만료기간을 설정 파일로](#051--시크릿-키만료기간을-설정-파일로)
 - [052 · 로그인 시 accessToken 발급, 로그아웃 시 삭제](#052--로그인-시-accesstoken-발급-로그아웃-시-삭제)
 - [053 · getActor: accessToken 우선, apiKey 필수](#053--getactor-accesstoken-우선-apikey-필수)
+- [054 · 정리: V4 강의 코드와 다른 점](#054--정리-v4-강의-코드와-다른-점)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -108,12 +110,16 @@
 | [029](#029--rq-를-싱글톤으로-requestscope-제거)~[033](#033--댓글-권한-메시지에-댓글-번호--댓글-인증인가-테스트-보강) | (같음) | `Rq` 싱글톤, 권한 체크는 **엔티티**(403-1 수정 / 403-2 삭제) | 브라우저는 apiKey 를 어디에 두나 (로컬 스토리지 = XSS 위험) |
 | [034](#034--내-정보-api-get-apiv1membersme) | `GET /members/me` | 지금 요청한 회원 정보 | (같음) |
 | [035](#035--로그인-성공-시-apikey-쿠키-rqsetcookie)~[036](#036--쿠키에-path-httponly) | 로그인 응답 `Set-Cookie: apiKey=...; Path=/; HttpOnly` | 서버가 브라우저에 **HttpOnly 쿠키**를 심는다 | 서버가 쿠키를 아직 안 읽음 |
-| [037](#037--인증-시-헤더가-없으면-apikey-쿠키-사용)~[038](#038--getactor-리팩토링-rqgetheader--rqgetcookievalue) | `Authorization` 헤더 **또는** `Cookie: apiKey=...` | 헤더 우선, 없으면 쿠키 | (53강~: 로그아웃, JWT) |
+| [037](#037--인증-시-헤더가-없으면-apikey-쿠키-사용)~[038](#038--getactor-리팩토링-rqgetheader--rqgetcookievalue) | `Authorization` 헤더 **또는** `Cookie: apiKey=...` | 헤더 우선, 없으면 쿠키 | 테스트할 때마다 로그인해서 UUID 복사 |
+| [041](#041--샘플-회원-apikey--username)~[042](#042--appconfig-운영-모드가-아닐-때만) | `Authorization: Bearer user1` | 샘플 회원 apiKey = username (운영 제외) | 로그아웃이 없다 (HttpOnly 쿠키는 JS 로 못 지움) |
+| [043](#043--로그아웃-쿠키-삭제)~[045](#045--쿠키-삭제-리팩토링-setcookie-빈-값--삭제) | `DELETE /members/logout` | 서버가 쿠키를 **지금 만료**로 덮어씀, Swagger Authorize 버튼 | 인증마다 apiKey 로 **SELECT** |
+| [046](#046--jjwt--authtokenservice--jwt-생성)~[051](#051--시크릿-키만료기간을-설정-파일로) | (서버 내부) | JWT 생성·검증(`Ut.jwt`, `AuthTokenService`), 시크릿·20분 설정 | 아직 발급·사용하지 않음 |
+| [052](#052--로그인-시-accesstoken-발급-로그아웃-시-삭제)~[053](#053--getactor-accesstoken-우선-apikey-필수) | `Bearer {apiKey} {accessToken}` **또는** 쿠키 2개 | 로그인 때 JWT 발급, **accessToken 우선**·apiKey 필수 | 유효 토큰도 아직 `findById` SELECT, 만료 시 재발급 없음 (76강~) |
 
 ### 로그인부터 글 수정까지의 흐름
 
-최종 단계(038)에서 로그인하고, 그 인증 정보로 글을 수정하는 과정입니다. **인증(401)** 과 **인가(403)** 가 순서대로 일어납니다.
-앱은 응답 본문의 apiKey 를 `Authorization` 헤더로, 브라우저는 서버가 심은 HttpOnly 쿠키를 자동으로 보냅니다.
+최종 단계(053)에서 로그인하고, 그 인증 정보로 글을 수정하는 과정입니다. **인증(401)** 과 **인가(403)** 가 순서대로 일어납니다.
+앱은 응답 본문의 apiKey·accessToken 을 `Authorization: Bearer {apiKey} {accessToken}` 으로, 브라우저는 서버가 심은 HttpOnly 쿠키 2개를 자동으로 보냅니다.
 
 ```mermaid
 sequenceDiagram
@@ -131,20 +137,26 @@ sequenceDiagram
         MC-->>H: throw ServiceException("401-1" / "401-2")
         H-->>C: 401 (쿠키 없음)
     end
-    MC->>RQ: rq.setCookie("apiKey", apiKey)
-    MC-->>C: 200 · data = { item, apiKey }<br/>Set-Cookie: apiKey=...; Path=/; HttpOnly
-    Note over C: 앱: 본문의 apiKey 저장<br/>브라우저: 쿠키 자동 저장 (JS 로는 못 읽음)
+    MC->>MS: genAccessToken(member) → AuthTokenService → Ut.jwt (JWT, 20분)
+    MC->>RQ: rq.setCookie("apiKey", ...), rq.setCookie("accessToken", ...)
+    MC-->>C: 200 · data = { item, apiKey, accessToken }<br/>Set-Cookie: apiKey=...; Path=/; HttpOnly<br/>Set-Cookie: accessToken=...; Path=/; HttpOnly
+    Note over C: 앱: 본문의 apiKey·accessToken 저장<br/>브라우저: 쿠키 자동 저장 (JS 로는 못 읽음)
 
-    C->>PC: PUT /api/v1/posts/1<br/>Authorization: Bearer {apiKey} 또는 Cookie: apiKey=...
+    C->>PC: PUT /api/v1/posts/1<br/>Authorization: Bearer {apiKey} {accessToken}<br/>또는 Cookie: apiKey=...; accessToken=...
     PC->>RQ: rq.getActor()  ① 인증
-    alt 헤더도 쿠키도 없음 / 헤더가 Bearer 아님
+    alt apiKey 없음 / 헤더가 Bearer 아님
         RQ-->>H: throw ServiceException("401-1" / "401-2")
         H-->>C: 401
     end
-    RQ->>MS: findByApiKey(헤더 우선, 없으면 쿠키)
-    alt 없는 apiKey
-        RQ-->>H: throw ServiceException("401-3")
-        H-->>C: 401 · 401-3 "API 키가 유효하지 않습니다."
+    RQ->>MS: payload(accessToken) — 서명·만료 확인 (DB 없음)
+    alt accessToken 유효
+        RQ->>MS: findById(payload.id) (75강 임시 SELECT)
+    else 없음·만료·위조
+        RQ->>MS: findByApiKey(apiKey)
+        alt 없는 apiKey
+            RQ-->>H: throw ServiceException("401-3")
+            H-->>C: 401 · 401-3 "API 키가 유효하지 않습니다."
+        end
     end
     RQ-->>PC: actor (요청자)
     PC->>P: post.checkActorCanModify(actor)  ② 인가
@@ -159,7 +171,7 @@ sequenceDiagram
 
 - **성공**: 컨트롤러가 `RsData` 를 *반환* → [`ResponseAspect`](src/main/java/com/back/global/aspect/ResponseAspect.java) 가 resultCode 앞자리로 상태코드를 설정
 - **실패**: 컨트롤러(또는 `Rq`)가 예외를 *던짐* → 반환값이 없으니 Aspect 는 동작하지 않음 → [`GlobalExceptionHandler`](src/main/java/com/back/global/globalExceptionHandler/GlobalExceptionHandler.java) 가 직접 설정
-- **인증 코드의 위치**: 016~024 는 컨트롤러 메서드마다(6곳), 026 부터는 [`Rq.getActor()`](src/main/java/com/back/global/rq/Rq.java) 한 곳 (037 부터 헤더 + 쿠키)
+- **인증 코드의 위치**: 016~024 는 컨트롤러 메서드마다(6곳), 026 부터는 [`Rq.getActor()`](src/main/java/com/back/global/rq/Rq.java) 한 곳 (037 부터 헤더 + 쿠키, 053 부터 accessToken 우선)
 - **인가 코드의 위치**: 021~029 는 컨트롤러(4곳), 030 부터는 엔티티 [`Post`](src/main/java/com/back/domain/post/post/entity/Post.java)·[`PostComment`](src/main/java/com/back/domain/post/postComment/entity/PostComment.java) 의 `checkActorCanModify/Delete`
 
 ### 응답 양식: RsData 와 resultCode
@@ -201,12 +213,12 @@ public Object handleResponse(ProceedingJoinPoint joinPoint) throws Throwable {
 
 | resultCode | HTTP | 의미 |
 |---|---|---|
-| `200-1` | 200 | 로그인 성공 (data 에 apiKey + `Set-Cookie`) / 내 정보 / 수정·삭제 성공 |
+| `200-1` | 200 | 로그인 성공 (data 에 apiKey·accessToken + `Set-Cookie` 2개) / 로그아웃 / 내 정보 / 수정·삭제 성공 |
 | `201-1` | 201 | 글·댓글 작성 / 회원가입 성공 |
 | `400-1` | 400 | 요청 형식/검증 오류 (body, 파라미터, 필수 헤더 누락) |
-| `401-1` | 401 | 인증 실패 — 헤더도 쿠키도 없음 "로그인 후 이용해주세요." (`Rq`) / 존재하지 않는 아이디 (로그인) |
+| `401-1` | 401 | 인증 실패 — apiKey 없음 "로그인 후 이용해주세요." (accessToken 만 있어도, `Rq`) / 존재하지 않는 아이디 (로그인) |
 | `401-2` | 401 | 인증 실패 — `Bearer ` 형식 아님 (`Rq`) / 비밀번호 불일치 (로그인) |
-| `401-3` | 401 | 인증 실패 — 유효하지 않은 apiKey, 헤더든 쿠키든 (`Rq`) |
+| `401-3` | 401 | 인증 실패 — accessToken 이 없거나 무효이고, apiKey 도 유효하지 않음 (`Rq`) |
 | `403-1` | 403 | 인가 실패 — 글/댓글 **수정** 권한 없음 "{id}번 글 수정 권한이 없습니다." |
 | `403-2` | 403 | 인가 실패 — 글/댓글 **삭제** 권한 없음 (030 부터, 그 전에는 삭제도 403-1) |
 | `404-1` | 404 | 데이터 없음 (없는 글 번호 등) |
@@ -229,13 +241,16 @@ public Object handleResponse(ProceedingJoinPoint joinPoint) throws Throwable {
 
 처음 실행할 때 [`BaseInitData`](src/main/java/com/back/global/initData/BaseInitData.java) 가 샘플 회원 5명과 글/댓글을 만듭니다.
 
-| id | username | nickname | password |
-|---|---|---|---|
-| 1 | system | 시스템 | 1234 |
-| 2 | admin | 관리자 | 1234 |
-| 3 | user1 | 유저1 | 1234 |
-| 4 | user2 | 유저2 | 1234 |
-| 5 | user3 | 유저3 | 1234 |
+| id | username | nickname | password | apiKey (dev·test, 041~) |
+|---|---|---|---|---|
+| 1 | system | 시스템 | 1234 | `system` |
+| 2 | admin | 관리자 | 1234 | `admin` |
+| 3 | user1 | 유저1 | 1234 | `user1` |
+| 4 | user2 | 유저2 | 1234 | `user2` |
+| 5 | user3 | 유저3 | 1234 | `user3` |
+
+> 샘플 회원은 로그인하지 않아도 `Authorization: Bearer user1` 로 바로 요청할 수 있습니다(041). 운영(prod) 프로필에서는 UUID 그대로입니다(042).
+> **V3 이하에서 만든 `db_dev.mv.db` 가 있으면** 회원이 이미 있어 샘플 데이터 생성을 건너뛰므로 apiKey 가 UUID 로 남습니다. 파일을 지우고 다시 실행하세요.
 
 ### 2. 회원가입 · 로그인으로 apiKey 받기 (Swagger UI)
 
@@ -251,12 +266,16 @@ public Object handleResponse(ProceedingJoinPoint joinPoint) throws Throwable {
 
 ![Swagger UI: 로그인 200, data.apiKey](docs/images/swagger-login-200.png)
 
-> **Swagger UI 는 `Authorization` 헤더를 보내지 못합니다.** OpenAPI 규칙상 이름이 `Authorization` 인 헤더 파라미터는 무시됩니다
-> (`securityScheme` 설정은 57강).
-> 대신 **037(51강)부터는 쿠키로 인증되므로**, Swagger UI 에서 로그인하면 브라우저가 HttpOnly 쿠키를 저장하고
-> 이후 Swagger UI 의 요청(내 정보, 글 작성 등)에 자동으로 실어 보냅니다. 아래 화면의 curl 에 Authorization 헤더가 없는데도 200 입니다.
+Swagger UI 에서 인증하는 방법은 두 가지입니다.
+
+- **쿠키** (037, 51강~): Swagger UI 에서 로그인하면 브라우저가 HttpOnly 쿠키(apiKey, 052 부터 accessToken 도)를 저장하고 이후 요청에 자동으로 실어 보냅니다.
+  아래 화면의 curl 에 Authorization 헤더가 없는데도 200 입니다. `DELETE /logout` 을 실행하면 쿠키가 지워집니다(043).
 
 ![Swagger UI: 로그인 후 내 정보 — Authorization 헤더 없이 쿠키로 200-1](docs/images/swagger-me-cookie.png)
+
+- **Authorize 버튼** (044, 57강~): 오른쪽 위 **Authorize** → Value 에 `user1`(샘플 회원 apiKey) 또는 `{apiKey} {accessToken}` → 이후 요청에 `Authorization: Bearer <값>` 이 붙습니다. `Bearer ` 는 Swagger UI 가 붙이므로 쓰지 않습니다.
+
+![Swagger UI Authorize 대화상자: bearerAuth (http, Bearer)](docs/images/swagger-authorize.png)
 
 ### 3. Postman 으로 글·댓글 요청
 
@@ -269,7 +288,9 @@ public Object handleResponse(ProceedingJoinPoint joinPoint) throws Throwable {
    `Authorization: Bearer <apiKey>` 헤더가 자동으로 붙습니다 → `201`, `authorName: "유저1"`
 4. `글/수정 - 남의 글 (403)`, `댓글/삭제 - 남의 댓글 (403)` 등으로 인가 실패를 확인 (27~30강, 삭제는 403-2)
 5. `회원/내 정보` (40강), `회원/내 정보 - 쿠키로 인증 (51강)` — 후자는 헤더 없이 Postman 쿠키 저장소의 `apiKey` 쿠키로 인증
-6. 로그인 body 를 `user2` 로 바꿔 다시 로그인 → 이후 요청은 모두 `유저2` 의 신분으로
+6. `회원/내 정보 - accessToken 우선 (75강)` — `Bearer wrong-api-key {{accessToken}}`: apiKey 가 틀려도 로그인 때 저장한 accessToken 으로 200 (053)
+7. `로그아웃/로그아웃` (55강) — 쿠키 2개 삭제 + 콜렉션 변수 `apiKey`·`accessToken` 비우기. 그래서 콜렉션 **맨 끝**에 있습니다 (043)
+8. 로그인 body 를 `user2` 로 바꿔 다시 로그인 → 이후 요청은 모두 `유저2` 의 신분으로
 
 > Postman 도 브라우저처럼 **쿠키 저장소**가 있어, 로그인 후에는 모든 요청에 `apiKey` 쿠키가 동행합니다(50강).
 > 그래서 "인증 없음 (401-1)" 을 확인하는 요청은 Pre-request 스크립트에서 쿠키를 지우고 보냅니다. ([037](#037--인증-시-헤더가-없으면-apikey-쿠키-사용))
@@ -278,7 +299,8 @@ public Object handleResponse(ProceedingJoinPoint joinPoint) throws Throwable {
 |---|---|
 | 콜렉션 | Bearer Token `{{apiKey}}` |
 | `회원` 폴더 | No Auth (가입·로그인은 apiKey 가 없을 때 하는 요청) |
-| 그 밖의 요청 | Inherit (예외: `작성 - 없는 apiKey`·`내 정보` 는 요청 수준에서 덮어쓰기, `Bearer 아님`·`쿼리스트링` 은 No Auth) |
+| `로그아웃` 폴더 | No Auth |
+| 그 밖의 요청 | Inherit (예외: `작성 - 없는 apiKey`·`내 정보`·`accessToken 우선` 은 요청 수준에서 덮어쓰기, `Bearer 아님`·`쿼리스트링` 은 No Auth) |
 
 **Postman CLI 로 컬렉션 전체 실행** (`./gradlew bootRun` 상태에서, 몇 번을 실행해도 같은 결과)
 
@@ -286,45 +308,52 @@ public Object handleResponse(ProceedingJoinPoint joinPoint) throws Throwable {
 postman collection run postman/auth.postman_collection.json
 ```
 
-![Postman CLI: 회원 폴더 — 가입, 로그인, 내 정보, 쿠키로 인증, 인증 없음 401-1 · requests 19 · assertions 20 · failed 0](docs/images/postman-cli-cookie-auth.png)
+![Postman CLI: 회원 폴더(가입, 로그인+accessToken, 내 정보, 쿠키, accessToken 우선, 인증 없음) + 로그아웃 폴더 · requests 22 · assertions 26 · failed 0](docs/images/postman-cli-v4.png)
 
 ### 4. curl 로 확인
 
 ```bash
-# 1) 로그인 → apiKey 를 K 에, Set-Cookie 를 jar.txt 에 (jq 가 없으면 응답에서 data.apiKey 를 복사)
-K=$(curl -s -c jar.txt -X POST localhost:8080/api/v1/members/login \
-  -H 'Content-Type: application/json' -d '{"username":"user1","password":"1234"}' | jq -r .data.apiKey)
+# 1) 샘플 회원은 로그인 없이 (dev·test, 041)
+curl -s localhost:8080/api/v1/members/me -H "Authorization: Bearer user1"
 
-# 2) 앱 방식: Authorization: Bearer <apiKey> / 웹 방식: 쿠키(-b jar.txt) — 결과는 같다
-curl -s localhost:8080/api/v1/members/me -H "Authorization: Bearer $K"
+# 2) 로그인 → apiKey·accessToken 을 변수에, Set-Cookie 2개를 jar.txt 에 (jq 가 없으면 응답에서 복사)
+R=$(curl -s -c jar.txt -X POST localhost:8080/api/v1/members/login \
+  -H 'Content-Type: application/json' -d '{"username":"user2","password":"1234"}')
+K=$(echo $R | jq -r .data.apiKey); T=$(echo $R | jq -r .data.accessToken)
+
+# 3) 앱 방식: Bearer {apiKey} {accessToken} / 웹 방식: 쿠키 2개(-b jar.txt) — 결과는 같다
+curl -s localhost:8080/api/v1/members/me -H "Authorization: Bearer $K $T"
 curl -s localhost:8080/api/v1/members/me -b jar.txt
-curl -s -X POST localhost:8080/api/v1/posts -b jar.txt \
-  -H 'Content-Type: application/json' -d '{"title":"제목","content":"내용"}'
 
-# 3) 인증 실패 → 401-1 (아무것도 없음) / 401-2 (Bearer 아님) / 401-3 (없는 키)
-curl -s localhost:8080/api/v1/members/me
-curl -s localhost:8080/api/v1/members/me -H "Authorization: $K"
+# 4) accessToken 우선(apiKey 가 틀려도 200) / apiKey 필수(토큰만이면 401-1) (053)
+curl -s localhost:8080/api/v1/members/me -H "Authorization: Bearer wrong-api-key $T"
+curl -s localhost:8080/api/v1/members/me -b "accessToken=$T"
+
+# 5) 로그아웃 → 쿠키 2개 삭제 → 401-1 (043, 052)
+curl -s -b jar.txt -c jar.txt -X DELETE localhost:8080/api/v1/members/logout
+curl -s localhost:8080/api/v1/members/me -b jar.txt
+
+# 6) 인증 실패 401-2 (Bearer 아님) / 401-3 (없는 키), 인가 실패 403-1 / 403-2 (3번 글의 작성자는 user2 → user1 로)
+curl -s localhost:8080/api/v1/members/me -H "Authorization: user1"
 curl -s localhost:8080/api/v1/members/me -b 'apiKey=wrong-api-key'
-
-# 4) 인가 실패 → 수정 403-1 / 삭제 403-2 (3번 글의 작성자는 user2)
-curl -s -X PUT localhost:8080/api/v1/posts/3 -b jar.txt \
+curl -s -X PUT localhost:8080/api/v1/posts/3 -H "Authorization: Bearer user1" \
   -H 'Content-Type: application/json' -d '{"title":"hacked","content":"hacked"}'
-curl -s -X DELETE localhost:8080/api/v1/posts/3 -b jar.txt
+curl -s -X DELETE localhost:8080/api/v1/posts/3 -H "Authorization: Bearer user1"
 ```
 
-![curl: 헤더·쿠키 인증 200, 401-1/2/3, 403-1/403-2](docs/images/curl-v3.png)
+![curl: Bearer user1, 로그인, 헤더·쿠키 인증, accessToken 우선, 토큰만 401-1, 로그아웃 후 401-1](docs/images/curl-v4.png)
 
 | 상황 | HTTP | resultCode | 어디서 걸리나 |
 |---|---|---|---|
 | 성공 | 201 / 200 | `201-1` / `200-1` | 컨트롤러 반환 → `ResponseAspect` |
-| 헤더도 쿠키도 없음 | 401 | `401-1` | `Rq.getActor()` → `ServiceException` → `GlobalExceptionHandler` |
+| apiKey 없음 (accessToken 만 있어도) | 401 | `401-1` | `Rq.getActor()` → `ServiceException` → `GlobalExceptionHandler` |
 | 헤더가 `Bearer ` 아님 (쿠키가 있어도) | 401 | `401-2` | 〃 |
-| 없는 apiKey (헤더·쿠키) | 401 | `401-3` | 〃 |
+| accessToken 없음·무효 + 없는 apiKey | 401 | `401-3` | 〃 |
 | 남의 글·댓글 수정 / 삭제 | 403 | `403-1` / `403-2` | 엔티티 `checkActorCanModify/Delete` → `ServiceException` |
 | title 누락 | 400 | `400-1` | `@Valid` body → `MethodArgumentNotValidException` |
 
 > 016 시점의 화면(헤더 길이 오류 400-1, 헤더 누락 스프링 기본 오류)은 [016 섹션](#016--authorization-bearer-헤더)에,
-> V2 끝(026) 시점의 401 화면은 [026 섹션](#026--인증-로직을-rqgetactor-로-모으기)에 있습니다.
+> V2 끝(026) 시점의 401 화면은 [026 섹션](#026--인증-로직을-rqgetactor-로-모으기)에, V3 끝(038) 화면은 `docs/images/curl-v3.png` 에 있습니다.
 
 ### 5. (참고) H2 콘솔에서 apiKey 직접 보기
 
@@ -343,7 +372,7 @@ SELECT ID, USERNAME, NICKNAME, API_KEY FROM MEMBER;
 ![H2 콘솔에서 회원별 apiKey 조회](docs/images/h2-member-apikey.png)
 
 > - dev 프로필은 **파일 DB**(`./db_dev.mv.db`)를 씁니다. 샘플 데이터는 회원이 없을 때만 만들어지므로 재시작해도 apiKey 는 그대로입니다.
-> - `db_dev.mv.db` 를 지우고 다시 실행하면 **새 apiKey** 가 발급됩니다. (스크린샷의 키는 제 로컬 값이라 여러분과 다릅니다)
+> - `db_dev.mv.db` 를 지우고 다시 실행하면 샘플 회원이 새로 만들어집니다. 041 부터 샘플 회원의 `API_KEY` 는 username 과 같고, 가입 API 로 만든 회원만 UUID 입니다. (스크린샷은 V1 시점의 UUID)
 > - 프로젝트를 여러 위치(IDE, 다른 폴더)에서 실행하면 `./db_dev` 도 위치마다 따로 생깁니다. 키가 안 맞으면 실행 위치를 확인하세요.
 
 ---
@@ -428,6 +457,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`051`](https://github.com/zoek1211/auth/tree/051) | 시크릿·만료(20분)를 `application.yaml` `custom.*` 로, `@Value` | 73강 | [`073`](https://github.com/jhs512/p-14181-2/tree/073) | [#41](https://github.com/zoek1211/auth/issues/41) |
 | [`052`](https://github.com/zoek1211/auth/tree/052) | 로그인 시 accessToken 발급(본문 + 쿠키), 로그아웃 시 삭제, AuthTokenService package-private | 74강 | [`074`](https://github.com/jhs512/p-14181-2/tree/074), [`074-2`](https://github.com/jhs512/p-14181-2/tree/074-2) | [#42](https://github.com/zoek1211/auth/issues/42) |
 | [`053`](https://github.com/zoek1211/auth/tree/053) | `Rq.getActor`: accessToken 우선, apiKey 필수 (헤더 `Bearer {apiKey} {accessToken}`, 쿠키 2개) | 75강 | [`075`](https://github.com/jhs512/p-14181-2/tree/075) | [#43](https://github.com/zoek1211/auth/issues/43) |
+| [`054`](https://github.com/zoek1211/auth/tree/054) | 정리: V4 강의 코드와 다른 점, 계획 체크, README 개요·흐름도·실행 방법·Q&A | - | - | - |
 
 ---
 
@@ -3457,6 +3487,47 @@ accessToken 유효? ─ 예 → payload.id 로 회원 (찾으면 끝)
 - Postman CLI 2회 연속 — requests 22 · assertions 26 · failed 0
 - bootRun → curl 5가지 경로 + SQL 로그 (위 캡처)
 
+## 054 · 정리: V4 강의 코드와 다른 점
+
+> 변경분: [`053...054`](https://github.com/zoek1211/auth/compare/053...054)
+
+강사 저장소 [`075`](https://github.com/jhs512/p-14181-2/tree/075) 와 이 저장소 [`053`](https://github.com/zoek1211/auth/tree/053) 의 메인 코드(`Rq`, `Ut`, `AppConfig`, `AuthTokenService`, `MemberService`, 회원 컨트롤러, `BaseInitData`, `SpringDocConfig`)를 주석·import 를 빼고 비교했습니다.
+**동작은 같습니다.** URL, 헤더 형식(`Bearer {apiKey} {accessToken}`), accessToken 우선·apiKey 필수 규칙, resultCode, msg, 응답 필드, 쿠키 이름·속성, 설정 키가 일치하고, 다른 곳은 아래 표가 전부입니다.
+
+> 태그 번호 주의: 이 저장소 태그(`041`~`053`)는 **커밋 일련번호**, 강사 태그(`053`~`075`)는 **강의 번호**입니다.
+
+| 구분 | 강사 코드 (`053`~`075`) | 이 저장소 (`041`~`053`) |
+|---|---|---|
+| 53강 샘플 apiKey | 회원마다 `modifyApiKey` 한 줄씩 | `List.of(join...)` + `forEach` (변경 감지 주석) |
+| 54강 `BaseInitData` | admin~user3 은 조건 없는 줄 + `if (isNotProd)` 줄이 **둘 다** 남음 → 운영에서도 바뀜 | 조건부 한 곳만 |
+| 54강 `AppConfig.isTest()` | `!environment.matchesProfiles("test")` (이름과 반대) | `matchesProfiles("test")` + **`AppConfigTest`** 로 고정 |
+| 54강 prod 확인 | (설명) | bootRun dev/prod 비교 캡처. prod 컨텍스트 테스트는 static 필드 오염 때문에 두지 않음 |
+| 55강 커밋 | 테스트(`055`) → 구현(`055-2`) | 커밋 하나 + **로그인→로그아웃→빈 쿠키 401-1** 흐름 테스트(t17) |
+| 55강 `Set-Cookie` | 강의 화면 `Max-Age=0` | Tomcat 이 `Expires=Thu, 01 Jan 1970` 으로 씀 → Postman 테스트는 둘 다 허용 (처음 실패 후 수정) |
+| 57강 | `@SecurityScheme` + `@SecurityRequirement` | 같음 + **`SpringDocConfigTest`** (`/v3/api-docs/apiV1` 의 securitySchemes, security) |
+| 59강 | 테스트 변경 없음 | **`RqTest` t7** — 044 코드에서 먼저 실패 확인 후 리팩토링 (`setCookie(null)` → 삭제) |
+| 66강 `Ut.jwt` 키 | `secret.getBytes()` | `getBytes(StandardCharsets.UTF_8)` |
+| 68강 payload `id` | `long id = member.getId()` | `int id` (엔티티 id 가 int, JSON 숫자는 Integer 로 돌아옴) |
+| 70~71강 | `isValid`·`payload` 가 각자 파싱, `catch (Exception e)` | `isValid` = `payload != null`, `catch (JwtException \| IllegalArgumentException e)` |
+| 69~71강 테스트 | 정상 토큰만 | + **t5** 다른 키 서명 / payload 바꿔치기 / 만료(-1초) / 형식 오류 / 빈 값 / null |
+| 72강 테스트 | `containsAllEntriesOf` | + `containsOnlyKeys("id","username")`, 깨진 토큰 null |
+| 73강 테스트 | `@Value` 로 읽기 | + **t6** 만료 1200초, 시크릿 ≥ 64바이트, `exp - iat == 1200` (`iat`·`exp` 는 Long — 처음 `(int)` 로 실패) |
+| 74강 테스트 | accessToken 쿠키 HttpOnly 검사 줄이 `apiKeyCookie` 를 다시 봄 | `accessTokenCookie` 로 바로잡음 + 본문 토큰 == 쿠키 토큰, payload 가 user1 |
+| 75강 테스트 | 없음 | **t18~t22**: 틀린 apiKey + 유효 토큰, 토큰이 apiKey 를 이김, 만료·엉망 토큰 → apiKey, 토큰 쿠키만 401-1, 로그인 쿠키 2개 그대로 |
+| 60~63·67강 (이론) | 코드 없음 | README 3부 이론 섹션 + **매 요청 SELECT 로그 캡처**, 67강 SQL 횟수 표, 053 의 SQL 로그로 경로 확인 |
+| 56강 (Swagger 쿠키) | (화면 설명) | Swagger UI 로그아웃 캡처 + Response headers 에 set-cookie 가 안 보이는 이유 |
+| Postman | (GUI 설명) | `로그아웃` 폴더(맨 끝), 로그인이 `accessToken` 변수 저장, `accessToken 우선` 요청, 인증 없음 요청이 accessToken 쿠키도 삭제 |
+| 주석 | 거의 없음 | 강의 번호와 이유(static 주입, 쿠키 삭제 조건, 서명 검증, package-private, split limit, 임시 SELECT) |
+
+**계획 체크**: [`tasks/plan-v4.md`](tasks/plan-v4.md) 모두 완료 (push 는 요청 시)
+
+**테스트 수 변화**: 70 (039) → 72 (041) → 73 (042) → 75 (043) → 76 (044) → 77 (045) → 79 (046) → 80 (047) → 81 (048) → 82 (049) → 82 (050) → 83 (051) → 83 (052) → **88 (053)**
+
+**Postman CLI**: requests 19 · assertions 20 (V3 끝) → 21 · 23 (043) → 21 · 25 (052) → **requests 22 · assertions 26 · failed 0** (053, 2회 연속 실행)
+
+**범위 밖 (후속 강의)**: 유효한 액세스 토큰이면 DB 조회 없이 회원 객체 만들기(75강의 `findById` 임시 코드 제거), 만료 시 apiKey 로 **새 액세스 토큰 재발급**,
+쿠키 `Secure`·`SameSite`·영구 쿠키, 운영 시크릿 관리(환경 변수), 비밀번호 암호화, Spring Security
+
 ---
 
 ## 자주 헷갈리는 점
@@ -3524,7 +3595,8 @@ Rq 에 **요청별 값을 필드로 저장**할 때입니다. (예: `getActor()`
 
 **Q. Swagger UI 에서 글 작성이 안 돼요.**
 Swagger UI 는 OpenAPI 규칙상 이름이 `Authorization` 인 헤더 파라미터를 보내지 않습니다. 036 까지는 Postman/curl 로 테스트해야 했습니다.
-037(51강)부터는 Swagger UI 에서 **로그인을 먼저 실행**하면 브라우저에 HttpOnly 쿠키가 저장되어 이후 요청이 쿠키로 인증됩니다. ([직접 실행해 보기 2](#2-회원가입--로그인으로-apikey-받기-swagger-ui))
+037(51강)부터는 Swagger UI 에서 **로그인을 먼저 실행**하면 브라우저에 HttpOnly 쿠키가 저장되어 이후 요청이 쿠키로 인증됩니다.
+044(57강)부터는 오른쪽 위 **Authorize** 에 `user1` 처럼 apiKey 만 넣어도 됩니다. `Bearer user1` 이라고 넣으면 Swagger UI 가 `Bearer ` 를 한 번 더 붙여 401-3 입니다. ([직접 실행해 보기 2](#2-회원가입--로그인으로-apikey-받기-swagger-ui))
 
 **Q. 로그인 응답의 apiKey 를 왜 MemberDto 에 넣지 않았나요?**
 MemberDto 는 남에게 보여주는 곳(예: 작성자 정보)에도 쓰이는 "공개용" 모양입니다. 신분증을 거기 넣으면 남의 apiKey 가 새어 나갑니다.
@@ -3534,6 +3606,7 @@ MemberDto 는 남에게 보여주는 곳(예: 작성자 정보)에도 쓰이는 
 서버는 여전히 아무것도 기억하지 않습니다. **클라이언트가 apiKey 를 저장해 두고 매 요청마다 보내는 것**이 로그인 상태입니다.
 Postman 에서는 콜렉션 변수(또는 쿠키 저장소)가, 브라우저에서는 서버가 심은 HttpOnly 쿠키(035~037)가 이 역할을 합니다.
 쿠키는 브라우저가 들고 있을 뿐, 서버는 매 요청마다 그 값으로 DB 에서 회원을 다시 찾습니다.
+053(75강)부터는 액세스 토큰(JWT)이 있으면 **서명만 확인해서** 누구인지 압니다. 그래도 서버가 기억하는 것은 없습니다 — 기억 대신 시크릿 키로 "우리가 발급한 것"을 확인할 뿐입니다.
 
 **Q. 회원의 apiKey 가 Postman 에 적어둔 것과 다르게 바뀌었어요.**
 `db_dev.mv.db` 를 지웠거나, 다른 폴더에서 실행해 다른 DB 파일을 쓰고 있는 경우입니다. 다시 로그인하면(콜렉션의 `회원/로그인`) 자동으로 갱신됩니다.
@@ -3554,3 +3627,34 @@ XSS 자체를 막는 escape·필터링은 여전히 필요합니다. ([2부 이�
 **Q. `req.getCookies()` 에서 NPE 가 나요.**
 쿠키가 하나도 없는 요청이면 빈 배열이 아니라 **null** 을 돌려줍니다(서블릿 API). 037 은 `if (cookies != null)`, 038 은
 `Optional.ofNullable(req.getCookies()).orElse(new Cookie[0])` 로 처리합니다. (`RqTest.t5`)
+
+**Q. 로컬에서 실행했는데 `Bearer user1` 이 401-3 이에요.**
+V3 이하에서 만든 `db_dev.mv.db` 를 쓰고 있는 경우입니다. 샘플 데이터는 회원이 없을 때만 만들어져서 apiKey 가 예전 UUID 로 남습니다. 파일을 지우고 다시 실행하세요. (041)
+운영(prod) 프로필로 실행해도 401-3 입니다 — 그게 정상입니다(042).
+
+**Q. static 필드에 `@Autowired` 를 붙였는데 null 이에요.**
+스프링은 객체(빈)에 주입합니다. static 필드는 클래스에 붙어 있어서 무시됩니다. **static 이 아닌 세터**(또는 생성자)에서 static 필드에 대입하세요. ([042](#042--appconfig-운영-모드가-아닐-때만))
+그리고 static 은 JVM 에 하나라, 테스트에서 컨텍스트를 여러 개 띄우면 마지막 것이 덮어쓴다는 점도 기억하세요.
+
+**Q. 로그아웃 응답에 `Max-Age=0` 이 안 보이고 `Expires=Thu, 01 Jan 1970` 이 있어요.**
+같은 뜻입니다. 서버 코드는 `cookie.setMaxAge(0)` 이고, Tomcat 이 이것을 과거 날짜의 `Expires` 로 씁니다. 브라우저는 "이미 만료된 쿠키"로 보고 지웁니다. ([043](#043--로그아웃-쿠키-삭제))
+
+**Q. 로그아웃하면 액세스 토큰도 못 쓰게 되나요?**
+브라우저 쿠키에서 지워질 뿐, **토큰 자체는 만료(20분)까지 유효**합니다. JWT 는 서버가 저장하지 않으므로 "이 토큰은 폐기됐다"를 표시할 곳이 없습니다(60강: 폐기 불가).
+그래서 수명을 짧게 둡니다. apiKey 도 서버 DB 에서는 그대로라, 따로 저장해 둔 클라이언트는 계속 쓸 수 있습니다.
+
+**Q. JWT 는 누구나 읽을 수 있다면서요? 내용을 바꿔서 보내면요?**
+읽을 수는 있지만 **바꾸면 서명이 맞지 않습니다.** 서버는 `헤더.페이로드` 를 자기 시크릿으로 다시 서명해서 세 번째 조각과 비교합니다.
+`id: 3` 을 `id: 1` 로 바꾼 토큰은 무효(null)가 되고, 053 부터는 apiKey 로 넘어갑니다. (`AuthTokenServiceTest` t5) 단, 시크릿이 유출되면 누구나 유효한 토큰을 만들 수 있습니다.
+
+**Q. 액세스 토큰이 유효하면 충분할 텐데, 왜 apiKey 를 꼭 같이 보내야 하나요?**
+액세스 토큰은 20분이면 만료됩니다. 만료된 뒤에도 다시 로그인하지 않고 계속 쓰려면 apiKey(리프레시 토큰 역할)가 **함께 와 있어야** 합니다.
+75강은 그 약속을 "apiKey 없으면 401-1" 로 강제합니다. 유효한 토큰이 있을 때는 apiKey 를 DB 로 확인하지 않습니다. ([053](#053--getactor-accesstoken-우선-apikey-필수))
+
+**Q. 액세스 토큰을 도입했는데 SQL 이 줄지 않았어요.**
+맞습니다. 75강은 토큰의 `id` 로 `findById` 를 합니다(apiKey SELECT → id SELECT). 강사도 "임시코드"라고 적어 둔 부분이고,
+payload 만으로 회원 객체를 만들어 SELECT 를 없애는 것은 다음 구간(76강~)입니다.
+
+**Q. payload 의 `id` 는 `(int)` 로 꺼내지는데 `iat` 는 `ClassCastException` 이 나요.**
+jjwt 는 `iat`·`exp` 를 `Long` 으로 돌려줍니다. 숫자 클레임은 `((Number) claims.get("iat")).longValue()` 처럼 `Number` 로 받는 편이 안전합니다.
+`id` 는 048 에서 `int` 로 넣었기 때문에 `Integer` 로 돌아옵니다. ([051](#051--시크릿-키만료기간을-설정-파일로))

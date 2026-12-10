@@ -35,33 +35,33 @@ Part B
 ## Task List
 
 ### Part A — Phase 1: 개발 편의 (53~54강)
-- [ ] #31 샘플 회원 apiKey = username (53강) — S
-- [ ] #32 AppConfig.isNotProd — 운영 모드 제외 (54강) — S
+- [x] #31 샘플 회원 apiKey = username (53강) — S
+- [x] #32 AppConfig.isNotProd — 운영 모드 제외 (54강) — S
 
 ### Part A — Phase 2: 로그아웃 · Swagger (55~59강)
-- [ ] #33 로그아웃 DELETE /api/v1/members/logout (55~56강) — S
-- [ ] #34 Swagger @SecurityScheme / @SecurityRequirement (57~58강) — S
-- [ ] #35 쿠키 삭제 리팩토링 (59강) — S
+- [x] #33 로그아웃 DELETE /api/v1/members/logout (55~56강) — S
+- [x] #34 Swagger @SecurityScheme / @SecurityRequirement (57~58강) — S
+- [x] #35 쿠키 삭제 리팩토링 (59강) — S
 
 ### Checkpoint A
-- [ ] `./gradlew test` 통과, Swagger UI 에서 Authorize(`user1`) → 글 작성 201, 로그아웃 → 쿠키 삭제
+- [x] `./gradlew test` 통과, Swagger UI 에서 Authorize(`user1`) → 글 작성 201, 로그아웃 → 쿠키 삭제
 
 ### Part B — Phase 3: JWT 만들기 (60~68강)
-- [ ] #36 jjwt + AuthTokenService + JWT 생성 테스트 (60~65강) — S
-- [ ] #37 Ut.jwt.toString (66강) — S
-- [ ] #38 AuthTokenService.genAccessToken (67~68강) — S
+- [x] #36 jjwt + AuthTokenService + JWT 생성 테스트 (60~65강) — S
+- [x] #37 Ut.jwt.toString (66강) — S
+- [x] #38 AuthTokenService.genAccessToken (67~68강) — S
 
 ### Part B — Phase 4: JWT 읽기 (69~73강)
-- [ ] #39 Ut.jwt.isValid / payload (69~71강) — M
-- [ ] #40 AuthTokenService.payload (72강) — S
-- [ ] #41 시크릿 키·만료기간 설정 파일로 (73강) — S
+- [x] #39 Ut.jwt.isValid / payload (69~71강) — M
+- [x] #40 AuthTokenService.payload (72강) — S
+- [x] #41 시크릿 키·만료기간 설정 파일로 (73강) — S
 
 ### Part B — Phase 5: 인증에 적용 (74~75강)
-- [ ] #42 로그인 시 accessToken 발급, 로그아웃 시 삭제 (74강) — M
-- [ ] #43 getActor: accessToken 우선, apiKey 필수 (75강) — M
+- [x] #42 로그인 시 accessToken 발급, 로그아웃 시 삭제 (74강) — M
+- [x] #43 getActor: accessToken 우선, apiKey 필수 (75강) — M
 
 ### Checkpoint B
-- [ ] `./gradlew test` 통과, Postman CLI 전체 통과, curl 로 accessToken 우선 확인, README 정리
+- [x] `./gradlew test` 통과, Postman CLI 전체 통과, curl 로 accessToken 우선 확인, README 정리
 
 ## Risks and Mitigations
 
