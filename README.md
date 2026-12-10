@@ -78,6 +78,7 @@
 - [048 · AuthTokenService.genAccessToken](#048--authtokenservicegenaccesstoken)
 - [049 · JWT 검증·payload 추출 (Ut.jwt.isValid / payload)](#049--jwt-검증payload-추출-utjwtisvalid--payload)
 - [050 · AuthTokenService.payload](#050--authtokenservicepayload)
+- [051 · 시크릿 키·만료기간을 설정 파일로](#051--시크릿-키만료기간을-설정-파일로)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -422,6 +423,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`048`](https://github.com/zoek1211/auth/tree/048) | `AuthTokenService.genAccessToken(member)` — payload {id, username} | 67~68강 | [`068`](https://github.com/jhs512/p-14181-2/tree/068) | [#38](https://github.com/zoek1211/auth/issues/38) |
 | [`049`](https://github.com/zoek1211/auth/tree/049) | JWT 검증·payload 추출: `Ut.jwt.isValid`, `Ut.jwt.payload` + 위조·조작·만료 테스트 | 69~71강 | [`069`](https://github.com/jhs512/p-14181-2/tree/069), [`070`](https://github.com/jhs512/p-14181-2/tree/070), [`071`](https://github.com/jhs512/p-14181-2/tree/071) | [#39](https://github.com/zoek1211/auth/issues/39) |
 | [`050`](https://github.com/zoek1211/auth/tree/050) | `AuthTokenService.payload(accessToken)` — {id, username} 만, 무효면 null | 72강 | [`072`](https://github.com/jhs512/p-14181-2/tree/072) | [#40](https://github.com/zoek1211/auth/issues/40) |
+| [`051`](https://github.com/zoek1211/auth/tree/051) | 시크릿·만료(20분)를 `application.yaml` `custom.*` 로, `@Value` | 73강 | [`073`](https://github.com/jhs512/p-14181-2/tree/073) | [#41](https://github.com/zoek1211/auth/issues/41) |
 
 ---
 
@@ -3252,6 +3254,60 @@ assertThat(authTokenService.payload(accessToken + "x")).isNull();
 
 **확인**
 - `./gradlew test` — 82개 통과 (t4 확장)
+
+## 051 · 시크릿 키·만료기간을 설정 파일로
+
+> 변경분: [`050...051`](https://github.com/zoek1211/auth/compare/050...051) · 강의 73강 · 강사 [`073`](https://github.com/jhs512/p-14181-2/tree/073)
+
+시크릿과 만료기간을 코드에서 **설정 파일**로 옮깁니다. 만료는 1년 → **20분**.
+
+**바꾼 점**
+- [`application.yaml`](https://github.com/zoek1211/auth/blob/051/src/main/resources/application.yaml) — `custom.jwt.secretKey`, `custom.accessToken.expirationSeconds: "#{60*20}"`
+- [`AuthTokenService`](https://github.com/zoek1211/auth/blob/051/src/main/java/com/back/domain/member/member/service/AuthTokenService.java) — 두 필드를 `@Value` 로
+- [`AuthTokenServiceTest`](https://github.com/zoek1211/auth/blob/051/src/test/java/com/back/domain/member/member/service/AuthTokenServiceTest.java) — 같은 `@Value` 로 읽기, **t6 (강의에 없음)** 만료 = 1200초, 시크릿 64바이트 이상, 액세스 토큰 `exp - iat = 1200`
+
+**핵심 코드**
+
+```yaml
+# application.yaml (051)
+custom:
+  jwt:
+    secretKey: abcdefghijklmnopqrstuvwxyz0123456789...   # 로컬 학습용 샘플. 운영은 환경 변수 등으로 덮어쓴다
+  accessToken:
+    expirationSeconds: "#{60*20}"                         # SpEL → 1200 (20분)
+```
+
+```java
+// AuthTokenService (051)
+@Value("${custom.accessToken.expirationSeconds}")
+private int expireSeconds;
+
+@Value("${custom.jwt.secretKey}")
+private String secret;
+```
+
+```java
+// AuthTokenServiceTest.t6 (051)
+long iat = ((Number) claims.get("iat")).longValue();   // (int) 로 캐스팅했다가 ClassCastException — iat·exp 는 Long
+long exp = ((Number) claims.get("exp")).longValue();
+assertThat(exp - iat).isEqualTo(expireSeconds);         // 1200
+```
+
+**코드 읽기**
+- **`custom.*`**: 스프링 부트가 쓰지 않는 이름공간에 앱 고유 설정을 둡니다. `${...}` 는 설정 값 자리표시자, `"#{60*20}"` 는 **SpEL 식**이라 `@Value` 가 계산해서 `1200` 을 넣습니다. ("60*20" 이 "20분"으로 읽히게 하려는 것)
+- **`@Value` 필드는 final 이 아니다**: 스프링이 객체를 만든 **뒤에** 필드에 값을 넣기 때문입니다. (생성자 파라미터에 `@Value` 를 붙이면 final 도 가능합니다)
+- **20분인 이유** (60강): JWT 는 발급 후 서버가 폐기할 수 없습니다. 탈취돼도 피해 시간이 짧도록 수명을 짧게 합니다. 만료되면? apiKey(리프레시 토큰 역할)로 인증 — 075.
+- **시크릿은 여전히 저장소 안**에 있습니다. 강의 방식대로 두었고, 이 값은 로컬 샘플입니다. 운영에서는 같은 키를 환경 변수(`CUSTOM_JWT_SECRETKEY`)나 비밀 저장소로 덮어써야 합니다. (SPEC-V4 Open Question 3)
+- **테스트에서 만난 함정**: `id` 는 `(int)` 로 꺼내지는데 `iat`·`exp` 는 `Long` 입니다. 처음에 `(int) claims.get("iat")` 로 썼다가 `ClassCastException` 으로 실패했습니다.
+  숫자 클레임은 `Number` 로 받아 `longValue()`/`intValue()` 하는 편이 안전합니다. (`AuthTokenService.payload` 의 `(int)` 는 048 에서 직접 int 로 넣은 `id` 라서 괜찮습니다)
+- 강사 키(`...0123456789` × 3, 108바이트)는 테스트의 하드코딩 키와 다릅니다. 테스트가 서비스와 **같은 설정 값**을 읽으니 어느 키든 상관없습니다.
+
+**남은 문제**
+- 액세스 토큰을 만들 수는 있지만 아직 아무에게도 주지 않는다 → 052 (로그인 응답·쿠키)
+
+**확인**
+- `./gradlew test` — 83개 통과 (t6 추가)
+- bootRun 정상 기동 (`@Value` 해석 실패 없음), `Bearer user1` → 200-1
 
 ---
 

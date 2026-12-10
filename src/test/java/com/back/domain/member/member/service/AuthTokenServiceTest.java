@@ -8,6 +8,7 @@ import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,9 +37,12 @@ public class AuthTokenServiceTest {
     @Autowired
     private AuthTokenService authTokenService;
 
-    // 66강: t2·t3 가 같은 값을 쓰도록 필드로 (73강에서 설정 파일로 옮긴다)
-    private final int expireSeconds = 60 * 60 * 24 * 365;
-    private final String secret = "abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz1234567890";
+    // 66강: t2·t3 가 같은 값을 쓰도록 필드로. 73강: 서비스와 같은 설정 값을 읽는다
+    @Value("${custom.accessToken.expirationSeconds}")
+    private int expireSeconds;
+
+    @Value("${custom.jwt.secretKey}")
+    private String secret;
 
     @Test
     @DisplayName("authTokenService 서비스가 존재한다.")
@@ -51,7 +55,7 @@ public class AuthTokenServiceTest {
     void t2() {
         // JWT 생성에 필요한 것 (64강): 서명키, 서명 알고리즘, 클레임(담을 데이터), 생성시간(iat), 만료시간(exp)
 
-        // 토큰 만료기간: 1년
+        // 토큰 만료기간 (73강부터 설정 값 = 20분)
         long expireMillis = 1000L * expireSeconds;
 
         // HMAC-SHA 서명키. 키 길이로 알고리즘이 정해진다: 72바이트(576비트) ≥ 512비트 → HS512
@@ -177,5 +181,25 @@ public class AuthTokenServiceTest {
 
         // 위조 토큰도 그 공격자의 키로는 유효하다 → 시크릿 키가 유출되면 끝이라는 뜻 (63강)
         assertThat(Ut.jwt.isValid(otherSecret, forged)).isTrue();
+    }
+
+    @Test
+    @DisplayName("설정 파일의 값: 만료 20분(SpEL #{60*20}), 시크릿 64바이트 이상 → 액세스 토큰 exp - iat = 1200초 (73강, 강의에 없음)")
+    void t6() {
+        assertThat(expireSeconds).isEqualTo(60 * 20); // 문자열 "#{60*20}" 이 아니라 계산된 숫자
+        assertThat(secret.getBytes(StandardCharsets.UTF_8).length).isGreaterThanOrEqualTo(64); // HS512 에 충분한 길이
+
+        Member memberUser1 = memberService.findByUsername("user1").get();
+        String accessToken = authTokenService.genAccessToken(memberUser1);
+
+        // 서비스가 설정 파일의 시크릿으로 서명했다 → 테스트가 읽은 같은 시크릿으로 검증된다
+        Map<String, Object> claims = Ut.jwt.payload(secret, accessToken);
+
+        assertThat(claims).isNotNull();
+        // 함정: iat·exp 는 Integer 가 아니라 Long 으로 온다 (jjwt 가 등록된 날짜 클레임으로 따로 처리). id 처럼 (int) 로 캐스팅했다가 ClassCastException 으로 실패했다
+        // → Number 로 받아 longValue(). 숫자 클레임의 정확한 타입에 기대지 않는 안전한 방법
+        long iat = ((Number) claims.get("iat")).longValue();
+        long exp = ((Number) claims.get("exp")).longValue();
+        assertThat(exp - iat).isEqualTo(expireSeconds);
     }
 }

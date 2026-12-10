@@ -2,6 +2,7 @@ package com.back.domain.member.member.service;
 
 import com.back.domain.member.member.entity.Member;
 import com.back.standard.util.Ut;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
@@ -18,9 +19,13 @@ import java.util.Map;
  */
 @Service
 public class AuthTokenService {
-    // 72강: genAccessToken 과 payload 가 같은 값을 써야 한다(만든 키 = 검증할 키) → 필드 하나로. (73강에서 설정 파일로)
-    private final int expireSeconds = 60 * 60 * 24 * 365;
-    private final String secret = "abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz1234567890";
+    // 72강: genAccessToken 과 payload 가 같은 값을 써야 한다(만든 키 = 검증할 키) → 필드 하나로.
+    // 73강: 값은 application.yaml 의 custom.* 에서. (@Value 는 스프링이 빈을 만든 뒤 필드에 넣으므로 final 일 수 없다)
+    @Value("${custom.accessToken.expirationSeconds}")
+    private int expireSeconds;
+
+    @Value("${custom.jwt.secretKey}")
+    private String secret;
 
     /**
      * 회원의 액세스 토큰(JWT)을 만든다. (68강)

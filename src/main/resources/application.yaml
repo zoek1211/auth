@@ -25,3 +25,13 @@ logging:
     org.hibernate.orm.jdbc.bind: TRACE
     org.hibernate.orm.jdbc.extract: TRACE
     org.springframework.transaction.interceptor: TRACE
+# 73강: 앱 고유 설정. 코드에서 빼야 환경(dev/test/prod)마다 다른 값을 줄 수 있다.
+custom:
+  jwt:
+    # 액세스 토큰 서명 시크릿 (HS512 → 64바이트 이상). 이 값은 로컬 학습용 샘플이다.
+    # 운영에서는 저장소에 두지 말고 환경 변수 등으로 덮어쓴다 (예: CUSTOM_JWT_SECRETKEY). 유출되면 누구든 아무 회원의 토큰을 만들 수 있다.
+    secretKey: abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789
+  accessToken:
+    # 액세스 토큰 수명(초). "#{...}" 는 SpEL 식 → @Value 가 계산해서 1200(20분)을 넣는다.
+    # 짧게: JWT 는 발급 후 폐기할 수 없으므로 탈취돼도 피해 시간이 짧도록 (60강)
+    expirationSeconds: "#{60*20}"
