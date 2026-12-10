@@ -69,6 +69,7 @@
 - [039 · 정리: V3 강의 코드와 다른 점](#039--정리-v3-강의-코드와-다른-점)
 - [041 · 샘플 회원 apiKey = username](#041--샘플-회원-apikey--username)
 - [042 · AppConfig: 운영 모드가 아닐 때만](#042--appconfig-운영-모드가-아닐-때만)
+- [043 · 로그아웃 (쿠키 삭제)](#043--로그아웃-쿠키-삭제)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -405,6 +406,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`040`](https://github.com/zoek1211/auth/tree/040) | V4 스펙·계획 (53~75강) | - | - | - |
 | [`041`](https://github.com/zoek1211/auth/tree/041) | 샘플 회원 5명 apiKey = username (`Member.modifyApiKey`) | 53강 | [`053`](https://github.com/jhs512/p-14181-2/tree/053) | [#31](https://github.com/zoek1211/auth/issues/31) |
 | [`042`](https://github.com/zoek1211/auth/tree/042) | `AppConfig.isNotProd()` — 운영에서는 샘플 apiKey 변경 안 함 (static 필드 세터 주입) | 54강 | [`054`](https://github.com/jhs512/p-14181-2/tree/054), [`054-2`](https://github.com/jhs512/p-14181-2/tree/054-2) | [#32](https://github.com/zoek1211/auth/issues/32) |
+| [`043`](https://github.com/zoek1211/auth/tree/043) | 로그아웃 DELETE /api/v1/members/logout, `Rq.deleteCookie` (56강: Swagger 에서 로그인·로그아웃) | 55~56강 | [`055`](https://github.com/jhs512/p-14181-2/tree/055), [`055-2`](https://github.com/jhs512/p-14181-2/tree/055-2) | [#33](https://github.com/zoek1211/auth/issues/33) |
 
 ---
 
@@ -2752,6 +2754,71 @@ if (AppConfig.isNotProd())
 **확인**
 - `./gradlew test` — 73개 통과 (AppConfigTest 1개 추가)
 - bootRun dev / prod 비교 (위 캡처)
+
+## 043 · 로그아웃 (쿠키 삭제)
+
+> 변경분: [`042...043`](https://github.com/zoek1211/auth/compare/042...043) · 강의 55~56강 · 강사 [`055`](https://github.com/jhs512/p-14181-2/tree/055), [`055-2`](https://github.com/jhs512/p-14181-2/tree/055-2)
+
+apiKey 쿠키는 **HttpOnly**(036)라서 브라우저의 자바스크립트로는 읽지도 **지우지도** 못합니다. 그래서 로그아웃은 서버가 해야 합니다.
+서버가 브라우저의 쿠키를 직접 지울 방법은 없으니, **같은 이름·같은 Path 의 쿠키를 "지금 만료"로** 내려보내 덮어씁니다.
+
+**바꾼 점**
+- [`ApiV1MemberController.logout`](https://github.com/zoek1211/auth/blob/043/src/main/java/com/back/domain/member/member/controller/ApiV1MemberController.java) — `DELETE /api/v1/members/logout` → 200-1 `로그아웃 되었습니다.` (인증 불필요)
+- [`Rq.deleteCookie(name)`](https://github.com/zoek1211/auth/blob/043/src/main/java/com/back/global/rq/Rq.java) — 빈 값, `Path=/`, `HttpOnly`, `setMaxAge(0)`
+- 테스트 2개: t16 로그아웃 응답 쿠키(강사 `055` 의 t6), t17 로그인 → 로그아웃 → 그 쿠키로는 401-1 (강의에 없음)
+- Postman: 맨 끝에 `로그아웃` 폴더(로그아웃 + 로그아웃 후 내 정보 401-1). 로그아웃은 콜렉션 변수 `apiKey` 를 비운다 (강의의 Post Response Script)
+
+**핵심 코드**
+
+```java
+// ApiV1MemberController (043)
+@DeleteMapping("/logout")
+public RsData<Void> logout() {
+    rq.deleteCookie("apiKey");     // 인증(getActor)은 안 한다: 쿠키가 이미 무효여도 로그아웃은 되어야 한다
+
+    return new RsData<>("200-1", "로그아웃 되었습니다.");
+}
+```
+
+```java
+// Rq (043)
+public void deleteCookie(String name) {
+    Cookie cookie = new Cookie(name, "");
+    cookie.setPath("/");          // 만들 때와 같은 Path 여야 "같은 쿠키" — 다르면 쿠키가 하나 더 생길 뿐
+    cookie.setHttpOnly(true);
+    cookie.setMaxAge(0);          // 수명 0초 → 받자마자 삭제
+
+    resp.addCookie(cookie);
+}
+```
+
+**실행 확인** — curl 의 쿠키 저장소(`-c jar.txt`)를 브라우저처럼 쓴다
+
+![로그인으로 쿠키 생성 → 내 정보 200 → 로그아웃 Set-Cookie(Expires 1970) → 쿠키 사라짐 → 401-1](docs/images/curl-logout.png)
+
+**56강: Swagger UI 에서 로그인·로그아웃** — 쿠키 인증이라 Swagger UI(같은 출처의 브라우저 페이지)에서도 됩니다.
+로그인을 실행하면 브라우저에 `apiKey` 쿠키가 생기고, 글 작성이 그 쿠키로 인증되고, 로그아웃을 실행하면 쿠키가 사라집니다.
+(agent-browser `cookies get`: 로그인 후 `apiKey=user1` → 로그아웃 후 비어 있음)
+
+![Swagger UI 에서 DELETE /logout 실행 → 200-1, Response headers 에 set-cookie 가 안 보인다](docs/images/swagger-logout.png)
+
+**코드 읽기**
+- **`Max-Age=0` 이 아니라 `Expires=Thu, 01 Jan 1970`?** 강의 화면은 `Max-Age=0` 인데 이 저장소(Spring Boot 4.2 의 Tomcat)는 같은 `setMaxAge(0)` 을 **과거 날짜의 Expires** 로 씁니다.
+  뜻은 같습니다: "이미 만료됐다" → 브라우저가 지웁니다. 그래서 MockMvc 테스트는 `getMaxAge() == 0`(서버가 정한 값)을, Postman 테스트는 `Max-Age=0` **또는** 1970년 `Expires` 를 확인합니다.
+  (Postman 테스트를 처음에 `Max-Age=0` 으로 썼다가 실제 헤더를 보고 고쳤습니다)
+- **Swagger UI 의 Response headers 에 `set-cookie` 가 없는 이유**: `Set-Cookie` 는 브라우저가 자바스크립트에 보여주지 않는 헤더(forbidden response header)입니다. Swagger UI 도 자바스크립트라 못 봅니다. 쿠키는 브라우저가 알아서 처리합니다.
+- **왜 인증 없이?** 강사 코드와 같습니다. 쿠키의 apiKey 가 이미 틀렸거나 없어도 "쿠키를 지워라"는 응답은 해가 없고, 오히려 그런 상태를 정리하는 데 필요합니다.
+- **로그아웃해도 apiKey 자체는 그대로**입니다. 브라우저의 쿠키만 없어집니다. 앱처럼 apiKey 를 따로 저장해 둔 클라이언트는 계속 그 키로 요청할 수 있습니다. (서버 쪽 폐기는 범위 밖)
+- **Postman**: 로그아웃이 콜렉션 변수 `apiKey` 를 비우므로 뒤에 오는 글·댓글 요청이 깨집니다 → **콜렉션 맨 끝** 폴더에 두었습니다. 로그아웃 응답이 Postman 쿠키 저장소의 쿠키도 지우므로,
+  뒤따르는 "로그아웃 후 내 정보"는 V3 의 "인증 없음" 요청과 달리 Pre-request 로 쿠키를 지우지 않아도 401-1 입니다.
+
+**남은 문제**
+- Swagger UI 는 쿠키로만 인증할 수 있다. 앱 방식(`Authorization` 헤더)을 Swagger 에서 시험할 방법이 없다 → 044
+- `setCookie` 와 `deleteCookie` 가 거의 같은 코드 → 045
+
+**확인**
+- `./gradlew test` — 75개 통과 (2개 추가)
+- Postman CLI 2회 연속 — requests 21 · assertions 23 · failed 0
 
 ---
 

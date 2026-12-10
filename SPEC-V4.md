@@ -43,9 +43,11 @@ Set-Cookie: accessToken={JWT}; Path=/; HttpOnly
 | 항상 | 200 | `200-1` | `로그아웃 되었습니다.` |
 
 ```
-Set-Cookie: apiKey=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:10 GMT; Path=/; HttpOnly
-Set-Cookie: accessToken=; Max-Age=0; ...; Path=/; HttpOnly     (74강부터)
+Set-Cookie: apiKey=; Expires=Thu, 01 Jan 1970 00:00:10 GMT; Path=/; HttpOnly
+Set-Cookie: accessToken=; Expires=Thu, 01 Jan 1970 00:00:10 GMT; Path=/; HttpOnly     (74강부터)
 ```
+
+서버 코드는 `cookie.setMaxAge(0)`. 강의 화면은 `Max-Age=0` 이지만 이 저장소의 Tomcat 은 같은 뜻을 과거 `Expires` 로 쓴다 (043 에서 확인).
 
 **인증이 필요한 요청** — 글·댓글 작성/수정/삭제, 내 정보 — `Rq.getActor()` (75강)
 
@@ -116,7 +118,7 @@ custom:
 
 - [ ] 각 커밋 `./gradlew test` 통과, 태그 `041`~`054`
 - [ ] dev·test 에서 `Authorization: Bearer user1` 만으로 인증된다 (로그인 불필요)
-- [ ] 로그아웃 응답이 `apiKey`·`accessToken` 쿠키를 `Max-Age=0; Path=/; HttpOnly` 로 내려보낸다
+- [ ] 로그아웃 응답이 `apiKey`·`accessToken` 쿠키를 "지금 만료"(`setMaxAge(0)`)·`Path=/`·`HttpOnly` 로 내려보낸다
 - [ ] Swagger UI 에 Authorize 버튼이 있고, 입력한 값이 `Authorization: Bearer ...` 로 나간다
 - [ ] `Ut.jwt` — 생성·검증·payload 추출 / 위조(다른 키)·만료·형식 오류는 `isValid == false`, `payload == null`
 - [ ] 로그인 응답 `data.accessToken` 이 유효한 JWT 이고 payload 에 `id`, `username`

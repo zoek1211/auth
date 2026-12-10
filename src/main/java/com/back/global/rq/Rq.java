@@ -144,4 +144,26 @@ public class Rq {
 
         resp.addCookie(cookie);
     }
+
+    /**
+     * 응답으로 쿠키를 삭제한다. → {@code Set-Cookie: name=; Expires=Thu, 01 Jan 1970 00:00:10 GMT; Path=/; HttpOnly} (55강)
+     *
+     * <p>서버가 브라우저의 쿠키를 직접 지울 방법은 없다. 대신 "같은 쿠키를 지금 만료시켜라"를 보낸다.
+     * <ul>
+     *   <li>{@code setMaxAge(0)}: 수명 0초 → 브라우저가 받자마자 삭제.
+     *       강의 화면에는 {@code Max-Age=0} 으로 보이지만, 이 저장소의 Tomcat 은 같은 뜻을 <b>과거 날짜의 Expires</b> 로 쓴다.</li>
+     *   <li><b>이름·Path 가 만들 때와 같아야</b> 같은 쿠키로 본다. Path 가 다르면 별개의 쿠키가 하나 더 생길 뿐 원래 쿠키는 남는다.
+     *       → setCookie 와 똑같이 {@code Path=/} (HttpOnly 도 맞춰 둔다)</li>
+     * </ul>
+     *
+     * <p>setCookie 와 거의 같은 코드다 → 59강에서 합친다.
+     */
+    public void deleteCookie(String name) {
+        Cookie cookie = new Cookie(name, "");
+        cookie.setPath("/");
+        cookie.setHttpOnly(true);
+        cookie.setMaxAge(0);
+
+        resp.addCookie(cookie);
+    }
 }

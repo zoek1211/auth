@@ -13,6 +13,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -127,6 +128,30 @@ public class ApiV1MemberController {
                         new MemberDto(member),
                         member.getApiKey()
                 )
+        );
+    }
+
+
+    /**
+     * 로그아웃 = apiKey 쿠키 삭제. (55강)
+     *
+     * <p>apiKey 쿠키는 HttpOnly(49강)라 브라우저의 자바스크립트로는 읽지도 지우지도 못한다.
+     * → 지울 수 있는 것은 <b>서버뿐</b>: 같은 이름·같은 Path 의 쿠키를 {@code Max-Age=0} 으로 내려보내면 브라우저가 지운다.
+     *
+     * <p>인증({@code rq.getActor()})은 하지 않는다. 로그인 안 한 상태에서 불러도 "쿠키를 지워라"는 응답일 뿐이라 해가 없고,
+     * 쿠키의 apiKey 가 이미 무효여도 로그아웃은 되어야 하기 때문이다. (강사 코드와 같음)
+     *
+     * <p>DELETE 메서드: "로그인 상태(쿠키)를 없앤다"는 의미. 서버의 apiKey 자체는 그대로다 —
+     * 앱처럼 apiKey 를 따로 저장한 클라이언트는 로그아웃 후에도 그 키로 요청할 수 있다. (apiKey 폐기는 이 구간 범위 밖)
+     */
+    @DeleteMapping("/logout")
+    @Operation(summary = "로그아웃")
+    public RsData<Void> logout() {
+        rq.deleteCookie("apiKey");
+
+        return new RsData<>(
+                "200-1",
+                "로그아웃 되었습니다."
         );
     }
 

@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "auth",
-    "description": "slog 14181 학습 저장소 API 컬렉션.\n\n- 콜렉션 변수 `apiKey` 를 모든 인증 요청이 함께 쓴다. (21강)\n- `회원/로그인` 이 성공하면 Post-response 스크립트가 `apiKey` 를 자동으로 갱신한다. (22강)\n- 인증이 필요한 요청은 Authorization 탭 → Bearer Token → `{{apiKey}}` (24강)\n- 26강: Bearer Token 을 **콜렉션 수준**에 한 번만 설정한다. 폴더·요청은 `Inherit auth from parent` 로 상속받는다.\n  - 우선순위: 요청 > 폴더 > 콜렉션 (가까운 쪽이 이긴다)\n  - `회원` 폴더: No Auth (가입·로그인은 apiKey 가 필요 없다)\n  - `작성 - 없는 apiKey`: 요청 수준에서 다른 토큰으로 덮어쓴다\n\n실행: `./gradlew bootRun` 후 Postman 에서 Import, 또는 `postman collection run postman/auth.postman_collection.json`\n- 33강: 인증은 Rq.getActor() — 401-1 헤더 없음 / 401-2 Bearer 아님 / 401-3 없는 apiKey\n- 51강: 로그인 응답의 apiKey 쿠키(HttpOnly)로도 인증된다. Postman 쿠키 저장소가 자동으로 보내므로 \"인증 없음\" 확인 요청은 Pre-request 에서 쿠키를 지운다.",
+    "description": "slog 14181 학습 저장소 API 컬렉션.\n\n- 콜렉션 변수 `apiKey` 를 모든 인증 요청이 함께 쓴다. (21강)\n- `회원/로그인` 이 성공하면 Post-response 스크립트가 `apiKey` 를 자동으로 갱신한다. (22강)\n- 인증이 필요한 요청은 Authorization 탭 → Bearer Token → `{{apiKey}}` (24강)\n- 26강: Bearer Token 을 **콜렉션 수준**에 한 번만 설정한다. 폴더·요청은 `Inherit auth from parent` 로 상속받는다.\n  - 우선순위: 요청 > 폴더 > 콜렉션 (가까운 쪽이 이긴다)\n  - `회원` 폴더: No Auth (가입·로그인은 apiKey 가 필요 없다)\n  - `작성 - 없는 apiKey`: 요청 수준에서 다른 토큰으로 덮어쓴다\n\n실행: `./gradlew bootRun` 후 Postman 에서 Import, 또는 `postman collection run postman/auth.postman_collection.json`\n- 33강: 인증은 Rq.getActor() — 401-1 헤더 없음 / 401-2 Bearer 아님 / 401-3 없는 apiKey\n- 51강: 로그인 응답의 apiKey 쿠키(HttpOnly)로도 인증된다. Postman 쿠키 저장소가 자동으로 보내므로 \"인증 없음\" 확인 요청은 Pre-request 에서 쿠키를 지운다.\n- 55강: 맨 끝의 `로그아웃` 폴더 — 로그아웃 응답이 쿠키 저장소의 apiKey 쿠키를 지우고, 그 뒤 내 정보는 401-1",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -955,6 +955,102 @@
               ]
             },
             "description": "30강: 방금 만든 내 댓글 삭제 → 샘플 댓글은 그대로 (반복 실행 가능)"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "로그아웃",
+      "description": "55강. 콜렉션 변수 apiKey 를 비우므로 맨 마지막에 실행한다. 폴더는 No Auth.",
+      "auth": {
+        "type": "noauth"
+      },
+      "item": [
+        {
+          "name": "로그아웃",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 55강: 로그아웃 응답의 Set-Cookie(Max-Age=0)로 Postman 쿠키 저장소의 apiKey 쿠키가 지워진다.",
+                  "// 콜렉션 변수 apiKey 는 Postman 이 따로 들고 있는 값이라 직접 비운다. (강의의 Post Response Script)",
+                  "pm.collectionVariables.set(\"apiKey\", \"\");",
+                  "",
+                  "pm.test(\"200, resultCode 200-1, 로그아웃 되었습니다.\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"200-1\");",
+                  "  pm.expect(pm.response.json().msg).to.eql(\"로그아웃 되었습니다.\");",
+                  "});",
+                  "",
+                  "// 서버 코드는 cookie.setMaxAge(0) 이지만, Tomcat 은 이것을 'Max-Age=0' 대신 과거 날짜의 Expires 로 쓴다.",
+                  "// → 둘 중 무엇이든 \"지금 만료\"라는 뜻이다.",
+                  "pm.test(\"Set-Cookie: apiKey= (지금 만료), Path=/, HttpOnly\", () => {",
+                  "  const setCookie = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value).join(\"\\n\");",
+                  "  pm.expect(setCookie).to.match(/apiKey=;/);",
+                  "  pm.expect(setCookie).to.match(/Max-Age=0|Expires=Thu, 01 Jan 1970/);",
+                  "  pm.expect(setCookie).to.include(\"Path=/\");",
+                  "  pm.expect(setCookie).to.include(\"HttpOnly\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/members/logout",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "members",
+                "logout"
+              ]
+            },
+            "description": "55강. 인증 불필요. apiKey 쿠키를 지금 만료(setMaxAge(0) → Tomcat 은 Expires=1970)로 덮어써 삭제하고, 콜렉션 변수 apiKey 를 비운다. 콜렉션 변수를 비우므로 콜렉션의 맨 마지막에 둔다."
+          },
+          "response": []
+        },
+        {
+          "name": "내 정보 - 로그아웃 후 (401-1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 로그아웃 응답이 쿠키 저장소의 apiKey 쿠키를 지웠으므로, 헤더도 쿠키도 없는 요청이 된다.",
+                  "// (V3 의 '인증 없음' 요청처럼 Pre-request 로 쿠키를 지우지 않아도 된다)",
+                  "pm.test(\"401, resultCode 401-1\", () => {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"401-1\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/members/me",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "members",
+                "me"
+              ]
+            },
+            "description": "55강 확인. 폴더(No Auth) 상속 → Authorization 헤더 없음, 쿠키는 로그아웃으로 삭제됨 → 401-1"
           },
           "response": []
         }

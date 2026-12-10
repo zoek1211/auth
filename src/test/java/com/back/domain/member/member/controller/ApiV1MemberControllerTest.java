@@ -17,8 +17,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -424,5 +423,73 @@ public class ApiV1MemberControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.resultCode").value("200-1"))
                 .andExpect(jsonPath("$.data.name").value("유저1"));
+    }
+
+    @Test
+    @DisplayName("로그아웃 → apiKey 쿠키 삭제 (Max-Age=0, 55강)")
+    void t16() throws Exception {
+        ResultActions resultActions = mvc
+                .perform(
+                        delete("/api/v1/members/logout")
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(handler().handlerType(ApiV1MemberController.class))
+                .andExpect(handler().methodName("logout"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultCode").value("200-1"))
+                .andExpect(jsonPath("$.msg").value("로그아웃 되었습니다."))
+                .andExpect(result -> {
+                    Cookie apiKeyCookie = result.getResponse().getCookie("apiKey");
+                    assertThat(apiKeyCookie.getValue()).isEmpty();
+                    assertThat(apiKeyCookie.getMaxAge()).isEqualTo(0); // 브라우저는 수명 0 인 쿠키를 지운다
+                    assertThat(apiKeyCookie.getPath()).isEqualTo("/");  // 만들 때와 같은 Path 여야 같은 쿠키로 본다
+                    assertThat(apiKeyCookie.isHttpOnly()).isTrue();
+                });
+    }
+
+    @Test
+    @DisplayName("로그인 → 로그아웃: 로그아웃 응답의 쿠키를 받은 뒤에는 쿠키로 인증할 수 없다 (브라우저 흐름, 강의에 없음)")
+    void t17() throws Exception {
+        // 1) 로그인 → 브라우저에 apiKey 쿠키가 생긴다
+        Cookie loginCookie = mvc
+                .perform(
+                        post("/api/v1/members/login")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "username": "user1",
+                                            "password": "1234"
+                                        }
+                                        """)
+                )
+                .andReturn()
+                .getResponse()
+                .getCookie("apiKey");
+
+        // 2) 로그아웃 → 같은 이름·Path 의 빈 쿠키(Max-Age=0)를 받는다
+        Cookie logoutCookie = mvc
+                .perform(
+                        delete("/api/v1/members/logout")
+                                .cookie(loginCookie)
+                )
+                .andReturn()
+                .getResponse()
+                .getCookie("apiKey");
+
+        assertThat(logoutCookie.getName()).isEqualTo(loginCookie.getName());
+        assertThat(logoutCookie.getPath()).isEqualTo(loginCookie.getPath());
+
+        // 3) MockMvc 는 브라우저가 아니라서 쿠키를 지워 주지 않는다.
+        //    브라우저가 하는 일(같은 쿠키를 빈 값으로 덮어씀)을 흉내 내 빈 값을 보내면 → 인증 정보 없음 401-1
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .cookie(logoutCookie)
+                )
+                .andDo(print())
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-1"));
     }
 }
