@@ -70,6 +70,7 @@
 - [041 · 샘플 회원 apiKey = username](#041--샘플-회원-apikey--username)
 - [042 · AppConfig: 운영 모드가 아닐 때만](#042--appconfig-운영-모드가-아닐-때만)
 - [043 · 로그아웃 (쿠키 삭제)](#043--로그아웃-쿠키-삭제)
+- [044 · Swagger Authorize 버튼 (@SecurityScheme)](#044--swagger-authorize-버튼-securityscheme)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -407,6 +408,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`041`](https://github.com/zoek1211/auth/tree/041) | 샘플 회원 5명 apiKey = username (`Member.modifyApiKey`) | 53강 | [`053`](https://github.com/jhs512/p-14181-2/tree/053) | [#31](https://github.com/zoek1211/auth/issues/31) |
 | [`042`](https://github.com/zoek1211/auth/tree/042) | `AppConfig.isNotProd()` — 운영에서는 샘플 apiKey 변경 안 함 (static 필드 세터 주입) | 54강 | [`054`](https://github.com/jhs512/p-14181-2/tree/054), [`054-2`](https://github.com/jhs512/p-14181-2/tree/054-2) | [#32](https://github.com/zoek1211/auth/issues/32) |
 | [`043`](https://github.com/zoek1211/auth/tree/043) | 로그아웃 DELETE /api/v1/members/logout, `Rq.deleteCookie` (56강: Swagger 에서 로그인·로그아웃) | 55~56강 | [`055`](https://github.com/jhs512/p-14181-2/tree/055), [`055-2`](https://github.com/jhs512/p-14181-2/tree/055-2) | [#33](https://github.com/zoek1211/auth/issues/33) |
+| [`044`](https://github.com/zoek1211/auth/tree/044) | Swagger `@SecurityScheme`(bearerAuth) + 컨트롤러 `@SecurityRequirement` → Authorize 버튼 | 57~58강 | [`057`](https://github.com/jhs512/p-14181-2/tree/057), [`057-2`](https://github.com/jhs512/p-14181-2/tree/057-2) | [#34](https://github.com/zoek1211/auth/issues/34) |
 
 ---
 
@@ -2819,6 +2821,59 @@ public void deleteCookie(String name) {
 **확인**
 - `./gradlew test` — 75개 통과 (2개 추가)
 - Postman CLI 2회 연속 — requests 21 · assertions 23 · failed 0
+
+## 044 · Swagger Authorize 버튼 (@SecurityScheme)
+
+> 변경분: [`043...044`](https://github.com/zoek1211/auth/compare/043...044) · 강의 57~58강 · 강사 [`057`](https://github.com/jhs512/p-14181-2/tree/057), [`057-2`](https://github.com/jhs512/p-14181-2/tree/057-2)
+
+56강(043)까지 Swagger UI 에서는 **쿠키로만** 인증할 수 있었습니다. 앱 방식인 `Authorization: Bearer ...` 헤더를 넣을 칸이 없습니다.
+`@SecurityScheme` 으로 문서에 "이 API 는 Bearer 헤더로 인증한다"를 적으면 Swagger UI 에 **Authorize** 버튼이 생깁니다.
+
+**바꾼 점**
+- [`SpringDocConfig`](https://github.com/zoek1211/auth/blob/044/src/main/java/com/back/global/springDoc/SpringDocConfig.java) — `@SecurityScheme(name = "bearerAuth", type = HTTP, scheme = "bearer", bearerFormat = "JWT")` (057)
+- 회원·글·댓글 컨트롤러 — `@SecurityRequirement(name = "bearerAuth")` (057-2)
+- [`SpringDocConfigTest`](https://github.com/zoek1211/auth/blob/044/src/test/java/com/back/global/springDoc/SpringDocConfigTest.java) (신규) — `/v3/api-docs/apiV1` JSON 에 `securitySchemes.bearerAuth` 와 API 별 `security`
+
+**핵심 코드**
+
+```java
+// SpringDocConfig (044) — 문서 전체: "bearerAuth 라는 인증 방식이 있다"
+@SecurityScheme(
+        name = "bearerAuth",             // @SecurityRequirement 가 이 이름으로 참조
+        type = SecuritySchemeType.HTTP,  // Authorization 헤더 방식
+        scheme = "bearer",               // → "Authorization: Bearer <입력값>"
+        bearerFormat = "JWT"             // 표시용 설명. 지금은 apiKey 를 넣는다
+)
+public class SpringDocConfig { ... }
+```
+
+```java
+// ApiV1PostController (044) — 이 컨트롤러의 API 는 bearerAuth 를 쓴다 (자물쇠 아이콘)
+@Tag(name = "ApiV1PostController", description = "API 글 컨트롤러")
+@SecurityRequirement(name = "bearerAuth")
+public class ApiV1PostController { ... }
+```
+
+**실행 확인** — Authorize 에 `user1`(041 덕분에 apiKey = username) → 글 작성. 쿠키가 **없는** 브라우저에서 헤더만으로 201
+
+![Swagger UI Authorize 대화상자: bearerAuth (http, Bearer), Value 에 user1](docs/images/swagger-authorize.png)
+
+![글 작성 실행: curl 에 Authorization: Bearer user1, 응답 201-1 authorName 유저1](docs/images/swagger-write-bearer.png)
+
+**코드 읽기**
+- **두 어노테이션의 역할 분담**: `@SecurityScheme` = "어떤 인증 방식이 있다"(정의, 문서에 1번), `@SecurityRequirement` = "이 API 는 그 방식을 쓴다"(적용, 컨트롤러·메서드마다).
+  정의만 하면 Authorize 버튼은 생기지만 요청에 헤더가 붙지 않습니다. OpenAPI JSON 으로 보면 `components.securitySchemes` 와 각 API 의 `security` 입니다. (테스트가 이 둘을 확인)
+- **입력값에 `Bearer ` 를 쓰지 않는다**: `scheme = "bearer"` 라서 Swagger UI 가 `Bearer ` 를 붙여 줍니다. `Bearer user1` 이라고 입력하면 `Bearer Bearer user1` → 401-3.
+- **`bearerFormat = "JWT"`** 는 문서에 표시되는 설명일 뿐 검증하지 않습니다. 강사 코드와 맞췄고, 3부(060~)에서 실제로 JWT 를 쓰게 됩니다.
+- **회원 컨트롤러 전체에 붙였다**: 가입·로그인·로그아웃은 인증이 필요 없지만 자물쇠가 붙습니다(헤더를 보내도 서버가 안 볼 뿐). 강사 코드와 같습니다. 필요한 메서드에만 붙이는 방법도 있습니다.
+- **58강(설명)**: 글 쓰기 요청이 인증되는 시나리오 — 헤더가 있으면 헤더, 없으면 쿠키(037). Swagger UI 는 같은 출처라 쿠키도 자동으로 붙으므로, Authorize 와 쿠키가 **둘 다** 있으면 헤더가 이깁니다.
+
+**남은 문제**
+- `Rq.setCookie` 와 `Rq.deleteCookie` 가 거의 같은 코드 (Path·HttpOnly 를 두 곳에서 관리) → 045
+
+**확인**
+- `./gradlew test` — 76개 통과 (SpringDocConfigTest 1개 추가)
+- bootRun → Swagger UI Authorize `user1` → 글 작성 201-1 (쿠키 없음)
 
 ---
 

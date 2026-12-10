@@ -7,6 +7,7 @@ import com.back.domain.post.post.service.PostService;
 import com.back.global.rq.Rq;
 import com.back.global.rsData.RsData;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -27,6 +28,8 @@ import java.util.List;
 @RequestMapping("/api/v1/posts")
 @RequiredArgsConstructor
 @Tag(name = "ApiV1PostController", description = "API 글 컨트롤러")
+// 57강: SpringDocConfig 의 bearerAuth 방식을 이 컨트롤러의 모든 API 에 적용 → Swagger UI 의 Authorize 값이 헤더로 나간다
+@SecurityRequirement(name = "bearerAuth")
 public class ApiV1PostController {
     private final PostService postService;
     // 요청 스코프 빈이지만 싱글톤 컨트롤러에 주입할 수 있다 → 실제로는 프록시가 들어온다. (31~32강)
