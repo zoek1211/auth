@@ -74,6 +74,7 @@
 - [045 · 쿠키 삭제 리팩토링 (setCookie 빈 값 = 삭제)](#045--쿠키-삭제-리팩토링-setcookie-빈-값--삭제)
 - [3부 · Access Token(JWT) — 왜 JWT 인가 (60~63강)](#3부--access-tokenjwt--왜-jwt-인가-6063강)
 - [046 · jjwt + AuthTokenService + JWT 생성](#046--jjwt--authtokenservice--jwt-생성)
+- [047 · Ut.jwt.toString](#047--utjwttostring)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -414,6 +415,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`044`](https://github.com/zoek1211/auth/tree/044) | Swagger `@SecurityScheme`(bearerAuth) + 컨트롤러 `@SecurityRequirement` → Authorize 버튼 | 57~58강 | [`057`](https://github.com/jhs512/p-14181-2/tree/057), [`057-2`](https://github.com/jhs512/p-14181-2/tree/057-2) | [#34](https://github.com/zoek1211/auth/issues/34) |
 | [`045`](https://github.com/zoek1211/auth/tree/045) | 쿠키 삭제 리팩토링: `setCookie` 빈 값 = 삭제, `deleteCookie` = `setCookie(name, null)` | 59강 | [`059`](https://github.com/jhs512/p-14181-2/tree/059) | [#35](https://github.com/zoek1211/auth/issues/35) |
 | [`046`](https://github.com/zoek1211/auth/tree/046) | jjwt 0.13.0 + 빈 `AuthTokenService` + jjwt 로 JWT 생성 테스트 (60~63강 이론은 README) | 60~65강 | [`064`](https://github.com/jhs512/p-14181-2/tree/064), [`065`](https://github.com/jhs512/p-14181-2/tree/065) | [#36](https://github.com/zoek1211/auth/issues/36) |
+| [`047`](https://github.com/zoek1211/auth/tree/047) | `Ut.jwt.toString(secret, expireSeconds, body)` — jjwt 빌더를 유틸로 | 66강 | [`066`](https://github.com/jhs512/p-14181-2/tree/066) | [#37](https://github.com/zoek1211/auth/issues/37) |
 
 ---
 
@@ -3018,6 +3020,56 @@ String jwt = Jwts.builder()
 
 **확인**
 - `./gradlew test` — 79개 통과 (AuthTokenServiceTest 2개 추가)
+
+## 047 · Ut.jwt.toString
+
+> 변경분: [`046...047`](https://github.com/zoek1211/auth/compare/046...047) · 강의 66강 · 강사 [`066`](https://github.com/jhs512/p-14181-2/tree/066)
+
+046 의 jjwt 빌더 코드를 `Ut.jwt.toString(secret, expireSeconds, body)` 한 줄로 감쌉니다.
+
+**바꾼 점**
+- [`Ut`](https://github.com/zoek1211/auth/blob/047/src/main/java/com/back/standard/util/Ut.java) (신규, `com.back.standard.util`) — 중첩 클래스 `Ut.jwt` 의 `toString`
+- [`AuthTokenServiceTest`](https://github.com/zoek1211/auth/blob/047/src/test/java/com/back/domain/member/member/service/AuthTokenServiceTest.java) — `secret`·`expireSeconds` 를 필드로, t3 `Ut.jwt.toString` 으로 생성
+
+**핵심 코드**
+
+```java
+// Ut.jwt (047)
+public static String toString(String secret, int expireSeconds, Map<String, Object> body) {
+    ClaimsBuilder claimsBuilder = Jwts.claims();
+    for (Map.Entry<String, Object> entry : body.entrySet())
+        claimsBuilder.add(entry.getKey(), entry.getValue());
+    Claims claims = claimsBuilder.build();
+
+    Date issuedAt = new Date();
+    Date expiration = new Date(issuedAt.getTime() + 1000L * expireSeconds);   // 1000L: int 오버플로 방지
+
+    SecretKey secretKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+
+    return Jwts.builder()
+            .claims(claims).issuedAt(issuedAt).expiration(expiration)
+            .signWith(secretKey)
+            .compact();
+}
+```
+
+```java
+// AuthTokenServiceTest.t3 (047) — 사용하는 쪽
+String jwt = Ut.jwt.toString(secret, expireSeconds, Map.of("name", "Paul", "age", 23));
+```
+
+**코드 읽기**
+- **레이어 (65강 설계)**: `MemberService` → `AuthTokenService` → `Ut.jwt` → jjwt. jjwt 를 아는 곳은 `Ut.jwt` 하나뿐이라 라이브러리를 바꾸거나 버전업할 때 고칠 곳이 한 곳입니다.
+- **`standard` 패키지**: 회원·글 같은 **도메인을 모르는** 코드. 시크릿·만료·내용을 모두 파라미터로 받아서 다른 프로젝트에 그대로 가져가도 됩니다. 시크릿을 어디서 읽을지는 위 레이어(`AuthTokenService`)가 정합니다(051).
+- **`Ut.jwt` 소문자**: 자바 관례(클래스는 대문자)와 다르지만 `Ut.jwt.toString(...)` 이 "유틸의 jwt 기능"으로 읽히게 하는 강사 스타일을 따랐습니다.
+- **`1000L * expireSeconds`**: `1000 * expireSeconds` 는 int 곱셈이라 약 24.8일(2^31 ms)을 넘으면 음수로 넘칩니다. `L` 하나로 long 곱셈이 됩니다. 1년짜리 테스트 토큰이 바로 그 경우입니다.
+- **`getBytes(UTF_8)`**: 강사 코드는 `secret.getBytes()` — JVM 기본 문자셋을 씁니다. 지금 시크릿은 ASCII 라 결과가 같지만, 서버마다 서명이 달라지는 일을 막으려고 명시했습니다. (SPEC-V4 Open Question 5)
+
+**남은 문제**
+- 아직 "회원용" 토큰이 없다. 액세스 토큰에는 누구인지(id, username)가 들어 있어야 한다 → 048
+
+**확인**
+- `./gradlew test` — 80개 통과 (t3 추가)
 
 ---
 

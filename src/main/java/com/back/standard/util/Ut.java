@@ -1,0 +1,60 @@
+package com.back.standard.util;
+
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ClaimsBuilder;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+
+import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.util.Date;
+import java.util.Map;
+
+/**
+ * 프로젝트 어디서든 쓰는 범용 유틸리티 모음. (66강)
+ *
+ * <p>{@code standard} 패키지 = 이 앱의 도메인(회원, 글)을 모르는 코드. 다른 프로젝트에 그대로 가져가도 동작해야 한다.
+ * 그래서 회원·설정 값을 직접 읽지 않고 필요한 것(시크릿, 만료시간, 내용)을 전부 파라미터로 받는다.
+ *
+ * <p>사용 모양 {@code Ut.jwt.toString(...)}: 기능별로 static 중첩 클래스를 두어 이름공간처럼 쓴다.
+ * (Java 관례상 클래스 이름은 대문자로 시작하지만, 강사 코드와 같이 {@code Ut.jwt} 로 읽히도록 소문자를 쓴다)
+ */
+public class Ut {
+    /**
+     * JWT 생성·검증. 이 클래스만 jjwt 라이브러리를 직접 안다. (65강 설계: MemberService → AuthTokenService → Ut.jwt → jjwt)
+     */
+    public static class jwt {
+        /**
+         * JWT 문자열을 만든다. (66강)
+         *
+         * @param secret        서명 시크릿. HMAC-SHA 는 256비트(32바이트) 이상이어야 한다. 짧으면 {@code WeakKeyException}
+         * @param expireSeconds 지금부터 몇 초 뒤에 만료할지 (음수면 이미 만료된 토큰 — 테스트용)
+         * @param body          payload 에 담을 내용 (예: {@code {id: 3, username: "user1"}}). 누구나 읽을 수 있으니 비밀번호 등은 넣지 않는다 (65강)
+         * @return {@code 헤더.페이로드.서명}
+         */
+        public static String toString(String secret, int expireSeconds, Map<String, Object> body) {
+            // body 를 클레임으로 옮긴다. (Jwts.builder().claims(body) 로 바로 넣어도 되지만 강사 코드처럼 ClaimsBuilder 를 거친다)
+            ClaimsBuilder claimsBuilder = Jwts.claims();
+
+            for (Map.Entry<String, Object> entry : body.entrySet()) {
+                claimsBuilder.add(entry.getKey(), entry.getValue());
+            }
+
+            Claims claims = claimsBuilder.build();
+
+            Date issuedAt = new Date();
+            // 1000L: int 끼리 곱하면 약 24일(2^31 ms)을 넘을 때 오버플로 → long 으로 계산
+            Date expiration = new Date(issuedAt.getTime() + 1000L * expireSeconds);
+
+            // 강사 코드는 secret.getBytes() — 플랫폼 기본 문자셋에 따라 바이트가 달라질 수 있어 UTF-8 을 명시
+            SecretKey secretKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+
+            return Jwts.builder()
+                    .claims(claims)
+                    .issuedAt(issuedAt)
+                    .expiration(expiration)
+                    .signWith(secretKey)
+                    .compact();
+        }
+    }
+}
