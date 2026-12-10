@@ -4,6 +4,7 @@ import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
 import com.back.domain.post.post.entity.Post;
 import com.back.domain.post.post.service.PostService;
+import com.back.global.app.AppConfig;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationRunner;
@@ -52,6 +53,8 @@ public class BaseInitData {
      * <p>53강: 샘플 회원의 apiKey 는 username 과 같다. (user1 의 apiKey = "user1")
      * → Postman·curl 에서 로그인해서 UUID 를 복사할 필요 없이 {@code Authorization: Bearer user1} 이면 된다.
      * 가입 API 로 새로 만든 회원은 그대로 UUID.
+     *
+     * <p>54강: 단, <b>운영(prod)에서는 하지 않는다.</b> 운영 DB 의 admin apiKey 가 "admin" 이면 누구나 관리자로 요청할 수 있다.
      */
     @Transactional
     public void work1() {
@@ -68,7 +71,9 @@ public class BaseInitData {
         // save 를 다시 부르지 않아도 된다: 이 메서드는 @Transactional 이고 join 이 돌려준 엔티티는 "영속 상태"
         // → 트랜잭션이 끝날 때 JPA 가 바뀐 필드를 찾아 UPDATE 한다. (변경 감지, dirty checking)
         // 강사 코드는 회원마다 한 줄씩 쓴다. 5명 모두 같은 규칙이라 반복문으로 썼다.
-        sampleMembers.forEach(member -> member.modifyApiKey(member.getUsername()));
+        // 54강: 추측 가능한 apiKey 는 개발 편의 기능 → 운영이 아닐 때만 (dev, test)
+        if (AppConfig.isNotProd())
+            sampleMembers.forEach(member -> member.modifyApiKey(member.getUsername()));
     }
 
     @Transactional

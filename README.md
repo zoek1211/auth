@@ -68,6 +68,7 @@
 - [038 · getActor 리팩토링: Rq.getHeader / Rq.getCookieValue](#038--getactor-리팩토링-rqgetheader--rqgetcookievalue)
 - [039 · 정리: V3 강의 코드와 다른 점](#039--정리-v3-강의-코드와-다른-점)
 - [041 · 샘플 회원 apiKey = username](#041--샘플-회원-apikey--username)
+- [042 · AppConfig: 운영 모드가 아닐 때만](#042--appconfig-운영-모드가-아닐-때만)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -403,6 +404,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`039`](https://github.com/zoek1211/auth/tree/039) | 정리: V3 강의 코드와 다른 점, 계획 체크, README 개요·흐름도·실행 방법·Q&A | - | - | - |
 | [`040`](https://github.com/zoek1211/auth/tree/040) | V4 스펙·계획 (53~75강) | - | - | - |
 | [`041`](https://github.com/zoek1211/auth/tree/041) | 샘플 회원 5명 apiKey = username (`Member.modifyApiKey`) | 53강 | [`053`](https://github.com/jhs512/p-14181-2/tree/053) | [#31](https://github.com/zoek1211/auth/issues/31) |
+| [`042`](https://github.com/zoek1211/auth/tree/042) | `AppConfig.isNotProd()` — 운영에서는 샘플 apiKey 변경 안 함 (static 필드 세터 주입) | 54강 | [`054`](https://github.com/jhs512/p-14181-2/tree/054), [`054-2`](https://github.com/jhs512/p-14181-2/tree/054-2) | [#32](https://github.com/zoek1211/auth/issues/32) |
 
 ---
 
@@ -2686,6 +2688,70 @@ public void modifyApiKey(String apiKey) {
 **확인**
 - `./gradlew test` — 72개 통과 (2개 추가)
 - bootRun → `Bearer user1` / `Bearer user2` 로 인증 (위 캡처)
+
+## 042 · AppConfig: 운영 모드가 아닐 때만
+
+> 변경분: [`041...042`](https://github.com/zoek1211/auth/compare/041...042) · 강의 54강 · 강사 [`054`](https://github.com/jhs512/p-14181-2/tree/054), [`054-2`](https://github.com/jhs512/p-14181-2/tree/054-2)
+
+041 의 "apiKey = username" 은 **개발 편의 기능**입니다. 운영 서버에서 admin 의 apiKey 가 `admin` 이면 누구나 관리자로 요청할 수 있습니다.
+실행 환경(프로필)을 확인하는 `AppConfig` 를 만들고, 운영이 아닐 때만 apiKey 를 바꿉니다.
+
+**바꾼 점**
+- [`AppConfig`](https://github.com/zoek1211/auth/blob/042/src/main/java/com/back/global/app/AppConfig.java) (신규) — `isDev / isTest / isProd / isNotProd` static 메서드, `Environment` 는 **static 필드 + `@Autowired` 세터**
+- [`BaseInitData.work1`](https://github.com/zoek1211/auth/blob/042/src/main/java/com/back/global/initData/BaseInitData.java) — `if (AppConfig.isNotProd())` 일 때만 `modifyApiKey`
+- [`AppConfigTest`](https://github.com/zoek1211/auth/blob/042/src/test/java/com/back/global/app/AppConfigTest.java) (신규) — test 프로필에서 `isTest`·`isNotProd` true, `isDev`·`isProd` false
+
+**핵심 코드**
+
+```java
+// AppConfig (042)
+@Configuration
+public class AppConfig {
+    private static Environment environment;
+
+    @Autowired                                   // static 이 아닌 세터 → 스프링이 빈을 만들 때 호출
+    public void setEnvironment(Environment environment) {
+        AppConfig.environment = environment;     // 그 값을 static 필드에 옮겨 담는다
+    }
+
+    public static boolean isTest() {
+        return environment.matchesProfiles("test");   // 강사 코드는 !matchesProfiles("test") (반대)
+    }
+
+    public static boolean isNotProd() {
+        return !isProd();
+    }
+    ...
+}
+```
+
+```java
+// BaseInitData.work1 (042)
+if (AppConfig.isNotProd())
+    sampleMembers.forEach(member -> member.modifyApiKey(member.getUsername()));
+```
+
+**실행 확인** — 같은 `Bearer admin` 이 dev 에서는 200, prod 에서는 401-3
+
+![dev: Bearer admin → 200-1 / prod: 401-3, 로그인 응답 apiKey 는 UUID](docs/images/curl-profile-prod.png)
+
+**코드 읽기**
+- **왜 static 메서드?** (54강) `if (AppConfig.isNotProd())` 는 주입 없이 어디서든 부를 수 있고, `environment.matchesProfiles("prod")` 보다 읽기 쉽습니다.
+- **static 필드에는 `@Autowired` 가 안 먹는다**: 스프링은 **객체**에 주입합니다. static 필드는 클래스에 붙어 있어서 무시되고, 롬복 `@RequiredArgsConstructor` 도 static 필드를 생성자에 넣지 않습니다.
+  그래서 **인스턴스 세터**(054-2) 또는 **생성자**(054)에서 static 필드에 직접 대입합니다. 이 저장소는 강사의 최종형인 세터를 썼습니다.
+- **static 주입의 함정**: static 필드는 JVM 에 하나뿐입니다. 테스트에서 다른 프로필(`prod`)로 스프링 컨텍스트를 하나 더 띄우면 그 컨텍스트가 값을 **덮어써서**,
+  캐시된 test 컨텍스트를 쓰는 다른 테스트까지 prod 로 보입니다. 그래서 prod 테스트는 만들지 않고 bootRun 으로 확인했습니다. (AppConfigTest Javadoc)
+- **강사 코드와 다른 점 2가지** (SPEC-V4 Open Questions)
+  - `isTest()` 가 강사 코드에서는 `!environment.matchesProfiles("test")` 입니다. 지금은 아무도 안 쓰지만 이름과 반대라 바르게 고치고 테스트로 고정했습니다.
+  - 강사 `054` 의 `BaseInitData` 에는 admin~user3 의 `modifyApiKey` 가 **조건 없는 줄과 조건 있는 줄로 두 번** 남아 있어, 그대로면 운영에서도 바뀝니다. 이 저장소는 조건부 한 곳뿐입니다.
+- prod 프로필은 `application-prod.yaml` 이 없어 데이터소스 설정이 없습니다. 위 확인은 메모리 H2 로 띄웠습니다(스프링 부트가 클래스패스의 H2 로 자동 구성).
+
+**남은 문제**
+- 로그아웃이 없다. apiKey 쿠키는 HttpOnly 라 브라우저 JS 로 지울 수 없다 → 043
+
+**확인**
+- `./gradlew test` — 73개 통과 (AppConfigTest 1개 추가)
+- bootRun dev / prod 비교 (위 캡처)
 
 ---
 
