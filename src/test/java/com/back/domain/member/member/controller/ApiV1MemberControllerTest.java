@@ -2,12 +2,14 @@ package com.back.domain.member.member.controller;
 
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
+import com.back.standard.util.Ut;
 import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -15,6 +17,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -34,6 +38,9 @@ public class ApiV1MemberControllerTest {
     private MemberService memberService;
     @Autowired
     private MockMvc mvc;
+    // 74강: 로그인 응답의 accessToken 이 "우리 키로 서명한, 이 회원의 토큰"인지 확인할 때
+    @Value("${custom.jwt.secretKey}")
+    private String jwtSecretKey;
 
     @Test
     @DisplayName("회원가입")
@@ -131,7 +138,7 @@ public class ApiV1MemberControllerTest {
     }
 
     @Test
-    @DisplayName("로그인 → 200-1, 응답에 회원 정보(item)와 apiKey (20강) + apiKey 쿠키 Path=/, HttpOnly (48~49강)")
+    @DisplayName("로그인 → 200-1, 응답에 회원 정보(item)와 apiKey (20강) + apiKey 쿠키 Path=/, HttpOnly (48~49강) + accessToken 본문·쿠키 (74강)")
     void t4() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
@@ -160,6 +167,7 @@ public class ApiV1MemberControllerTest {
                 .andExpect(jsonPath("$.data.item.name").value("유저1"))
                 .andExpect(jsonPath("$.data.item.apiKey").doesNotExist()) // 신분증은 item 이 아니라 바깥 apiKey 로만
                 .andExpect(jsonPath("$.data.apiKey").value(member.getApiKey()))
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty()) // 74강
                 // 48강: 응답에 apiKey 쿠키 (Set-Cookie 헤더)
                 .andExpect(
                         result -> {
@@ -172,6 +180,19 @@ public class ApiV1MemberControllerTest {
                             // - HttpOnly → 자바스크립트(document.cookie)로 못 읽는다 → XSS 로 탈취 불가
                             assertThat(apiKeyCookie.getPath()).isEqualTo("/");
                             assertThat(apiKeyCookie.isHttpOnly()).isTrue();
+
+                            // 74강: accessToken 쿠키도 같은 규칙
+                            // (강사 074 는 마지막 줄에서 apiKeyCookie.isHttpOnly() 를 다시 검사한다 — accessTokenCookie 로 바로잡음)
+                            Cookie accessTokenCookie = result.getResponse().getCookie("accessToken");
+                            assertThat(accessTokenCookie.getValue()).isNotBlank();
+                            assertThat(accessTokenCookie.getPath()).isEqualTo("/");
+                            assertThat(accessTokenCookie.isHttpOnly()).isTrue();
+
+                            // 본문과 쿠키의 토큰은 같은 것이고, 우리 키로 서명된 user1 의 토큰이다 (강의에 없음)
+                            String accessToken = JsonPath.read(result.getResponse().getContentAsString(), "$.data.accessToken");
+                            assertThat(accessTokenCookie.getValue()).isEqualTo(accessToken);
+                            assertThat(Ut.jwt.payload(jwtSecretKey, accessToken))
+                                    .containsAllEntriesOf(Map.of("id", member.getId(), "username", member.getUsername()));
                         }
                 );
     }
@@ -195,7 +216,8 @@ public class ApiV1MemberControllerTest {
                 .andExpect(jsonPath("$.resultCode").value("401-1"))
                 .andExpect(jsonPath("$.msg").value("존재하지 않는 아이디입니다."))
                 .andExpect(jsonPath("$.data").doesNotExist()) // 실패하면 apiKey 를 절대 주지 않는다.
-                .andExpect(cookie().doesNotExist("apiKey")); // 48강: 쿠키도 마찬가지
+                .andExpect(cookie().doesNotExist("apiKey")) // 48강: 쿠키도 마찬가지
+                .andExpect(cookie().doesNotExist("accessToken")); // 74강
     }
 
     @Test
@@ -217,7 +239,8 @@ public class ApiV1MemberControllerTest {
                 .andExpect(jsonPath("$.resultCode").value("401-2"))
                 .andExpect(jsonPath("$.msg").value("비밀번호가 일치하지 않습니다."))
                 .andExpect(jsonPath("$.data").doesNotExist())
-                .andExpect(cookie().doesNotExist("apiKey")); // 48강: 비밀번호가 틀리면 쿠키도 없다
+                .andExpect(cookie().doesNotExist("apiKey")) // 48강: 비밀번호가 틀리면 쿠키도 없다
+                .andExpect(cookie().doesNotExist("accessToken")); // 74강
     }
 
     @Test
@@ -426,7 +449,7 @@ public class ApiV1MemberControllerTest {
     }
 
     @Test
-    @DisplayName("로그아웃 → apiKey 쿠키 삭제 (Max-Age=0, 55강)")
+    @DisplayName("로그아웃 → apiKey·accessToken 쿠키 삭제 (Max-Age=0, 55강·74강)")
     void t16() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
@@ -446,6 +469,13 @@ public class ApiV1MemberControllerTest {
                     assertThat(apiKeyCookie.getMaxAge()).isEqualTo(0); // 브라우저는 수명 0 인 쿠키를 지운다
                     assertThat(apiKeyCookie.getPath()).isEqualTo("/");  // 만들 때와 같은 Path 여야 같은 쿠키로 본다
                     assertThat(apiKeyCookie.isHttpOnly()).isTrue();
+
+                    // 74강: accessToken 쿠키도 삭제
+                    Cookie accessTokenCookie = result.getResponse().getCookie("accessToken");
+                    assertThat(accessTokenCookie.getValue()).isEmpty();
+                    assertThat(accessTokenCookie.getMaxAge()).isEqualTo(0);
+                    assertThat(accessTokenCookie.getPath()).isEqualTo("/");
+                    assertThat(accessTokenCookie.isHttpOnly()).isTrue();
                 });
     }
 

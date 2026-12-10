@@ -32,8 +32,10 @@ public class AuthTokenService {
      *
      * <p>67강: 액세스 토큰 안에는 <b>회원 정보</b>가 들어 있어야 한다. 그래야 서버가 토큰만 보고(DB 없이) "누구의 요청인지" 안다.
      * payload = {@code {id, username}} — 회원을 특정할 최소 정보. 비밀번호·apiKey 는 넣지 않는다(누구나 디코딩해서 읽을 수 있다, 65강).
+     *
+     * <p>74강: public 을 뗐다(package-private). 같은 패키지의 {@link MemberService} 만 부를 수 있다 → 65강 설계를 컴파일러가 지킨다.
      */
-    public String genAccessToken(Member member) {
+    String genAccessToken(Member member) {
         // 강사 코드는 long id = member.getId(). 엔티티 id 가 int 라서 int 그대로 넣는다.
         // (JSON 숫자는 꺼낼 때 Integer 로 돌아온다 → 넣을 때도 int 여야 072 에서 비교·캐스팅이 자연스럽다)
         int id = member.getId();
@@ -52,7 +54,7 @@ public class AuthTokenService {
      * <p>{@link Ut.jwt#payload} 는 범용이라 {@code iat}, {@code exp} 등 모든 클레임을 준다.
      * 회원 인증에 필요한 것만 골라 타입을 맞춰 돌려준다. → 호출하는 쪽(075 의 Rq)은 JWT 클레임 구조를 몰라도 된다.
      */
-    public Map<String, Object> payload(String accessToken) {
+    Map<String, Object> payload(String accessToken) { // 74강: package-private (MemberService 만)
         Map<String, Object> parsedPayload = Ut.jwt.payload(secret, accessToken);
 
         if (parsedPayload == null) return null;

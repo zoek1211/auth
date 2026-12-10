@@ -15,6 +15,7 @@ import java.util.Optional;
 @Service
 @RequiredArgsConstructor
 public class MemberService {
+    private final AuthTokenService authTokenService; // 74강: 토큰은 이 서비스를 통해서만 (65강 설계)
     private final MemberRepository memberRepository;
 
     public long count() {
@@ -49,5 +50,13 @@ public class MemberService {
     // 요청에 담긴 apiKey 로 "요청자가 누구인지" 알아낼 때 쓴다. (15강)
     public Optional<Member> findByApiKey(String apiKey) {
         return memberRepository.findByApiKey(apiKey);
+    }
+
+    /**
+     * 회원의 액세스 토큰(JWT)을 발급한다. (74강, 로그인 성공 시)
+     * 컨트롤러는 AuthTokenService 를 모르고 회원 서비스에 "이 회원의 토큰"을 달라고만 한다.
+     */
+    public String genAccessToken(Member member) {
+        return authTokenService.genAccessToken(member);
     }
 }

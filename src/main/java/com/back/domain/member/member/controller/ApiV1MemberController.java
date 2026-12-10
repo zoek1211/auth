@@ -92,10 +92,13 @@ public class ApiV1MemberController {
      *
      * <p>{@code item} = 누가 로그인했는지(MemberDto, 공개해도 되는 정보),
      * {@code apiKey} = 이후 요청에 쓸 신분증. 신분증은 MemberDto 에 섞지 않고 <b>로그인 응답에서만</b> 따로 준다.
+     *
+     * <p>74강: {@code accessToken} 추가 — 20분짜리 JWT. apiKey 는 앞으로도 계속 준다(만료된 액세스 토큰 대신 쓰는 리프레시 토큰 역할, 60강).
      */
     public record MemberLoginResBody(
             MemberDto item,
-            String apiKey
+            String apiKey,
+            String accessToken
     ) {
     }
 
@@ -107,7 +110,7 @@ public class ApiV1MemberController {
      * username/password 는 로그인할 때 <b>한 번만</b> 네트워크를 탄다. (13강의 문제도 완화)
      */
     @PostMapping("/login")
-    @Transactional(readOnly = true) // 조회만 한다. (apiKey 는 가입 때 이미 발급되어 있음)
+    @Transactional(readOnly = true) // 조회만 한다. (apiKey 는 가입 때 이미 발급, 74강의 accessToken 은 DB 에 저장하지 않음)
     @Operation(summary = "로그인")
     public RsData<MemberLoginResBody> login(
             @RequestBody @Valid MemberLoginReqBody reqBody
@@ -122,21 +125,27 @@ public class ApiV1MemberController {
         // 48강: apiKey 를 응답 본문뿐 아니라 쿠키로도 준다. → 브라우저가 저장했다가 이후 요청마다 자동으로 보낸다.
         // 브라우저 클라이언트는 apiKey 를 로컬 스토리지에 직접 저장할 필요가 없어진다. (41~47강: 로컬 스토리지는 XSS 에 약하다)
         // 본문의 apiKey 는 그대로 둔다 → 쿠키를 못 쓰는 앱 클라이언트는 지금처럼 Authorization 헤더로 보낸다. (47강)
+        // 74강: 로그인할 때마다 새 액세스 토큰(20분)을 만든다. apiKey 와 달리 DB 에 저장하지 않는다 (서명만으로 검증)
+        String accessToken = memberService.genAccessToken(member);
+
         rq.setCookie("apiKey", member.getApiKey());
+        // 74강: 액세스 토큰도 같은 규칙(Path=/, HttpOnly)의 쿠키로 → 브라우저는 둘 다 자동으로 보낸다
+        rq.setCookie("accessToken", accessToken);
 
         return new RsData<>(
                 "200-1", // 새로 만든 데이터가 없으므로 201 이 아니라 200
                 "%s님 환영합니다.".formatted(member.getName()),
                 new MemberLoginResBody(
                         new MemberDto(member),
-                        member.getApiKey()
+                        member.getApiKey(),
+                        accessToken // 앱 클라이언트용 (헤더로 보낼 때, 075)
                 )
         );
     }
 
 
     /**
-     * 로그아웃 = apiKey 쿠키 삭제. (55강)
+     * 로그아웃 = apiKey 쿠키 삭제. (55강, 74강부터 accessToken 쿠키도)
      *
      * <p>apiKey 쿠키는 HttpOnly(49강)라 브라우저의 자바스크립트로는 읽지도 지우지도 못한다.
      * → 지울 수 있는 것은 <b>서버뿐</b>: 같은 이름·같은 Path 의 쿠키를 {@code Max-Age=0} 으로 내려보내면 브라우저가 지운다.
@@ -151,6 +160,7 @@ public class ApiV1MemberController {
     @Operation(summary = "로그아웃")
     public RsData<Void> logout() {
         rq.deleteCookie("apiKey");
+        rq.deleteCookie("accessToken"); // 74강: 로그인 때 준 쿠키는 모두 지운다
 
         return new RsData<>(
                 "200-1",

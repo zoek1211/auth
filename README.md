@@ -79,6 +79,7 @@
 - [049 · JWT 검증·payload 추출 (Ut.jwt.isValid / payload)](#049--jwt-검증payload-추출-utjwtisvalid--payload)
 - [050 · AuthTokenService.payload](#050--authtokenservicepayload)
 - [051 · 시크릿 키·만료기간을 설정 파일로](#051--시크릿-키만료기간을-설정-파일로)
+- [052 · 로그인 시 accessToken 발급, 로그아웃 시 삭제](#052--로그인-시-accesstoken-발급-로그아웃-시-삭제)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -424,6 +425,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`049`](https://github.com/zoek1211/auth/tree/049) | JWT 검증·payload 추출: `Ut.jwt.isValid`, `Ut.jwt.payload` + 위조·조작·만료 테스트 | 69~71강 | [`069`](https://github.com/jhs512/p-14181-2/tree/069), [`070`](https://github.com/jhs512/p-14181-2/tree/070), [`071`](https://github.com/jhs512/p-14181-2/tree/071) | [#39](https://github.com/zoek1211/auth/issues/39) |
 | [`050`](https://github.com/zoek1211/auth/tree/050) | `AuthTokenService.payload(accessToken)` — {id, username} 만, 무효면 null | 72강 | [`072`](https://github.com/jhs512/p-14181-2/tree/072) | [#40](https://github.com/zoek1211/auth/issues/40) |
 | [`051`](https://github.com/zoek1211/auth/tree/051) | 시크릿·만료(20분)를 `application.yaml` `custom.*` 로, `@Value` | 73강 | [`073`](https://github.com/jhs512/p-14181-2/tree/073) | [#41](https://github.com/zoek1211/auth/issues/41) |
+| [`052`](https://github.com/zoek1211/auth/tree/052) | 로그인 시 accessToken 발급(본문 + 쿠키), 로그아웃 시 삭제, AuthTokenService package-private | 74강 | [`074`](https://github.com/jhs512/p-14181-2/tree/074), [`074-2`](https://github.com/jhs512/p-14181-2/tree/074-2) | [#42](https://github.com/zoek1211/auth/issues/42) |
 
 ---
 
@@ -3308,6 +3310,67 @@ assertThat(exp - iat).isEqualTo(expireSeconds);         // 1200
 **확인**
 - `./gradlew test` — 83개 통과 (t6 추가)
 - bootRun 정상 기동 (`@Value` 해석 실패 없음), `Bearer user1` → 200-1
+
+## 052 · 로그인 시 accessToken 발급, 로그아웃 시 삭제
+
+> 변경분: [`051...052`](https://github.com/zoek1211/auth/compare/051...052) · 강의 74강 · 강사 [`074`](https://github.com/jhs512/p-14181-2/tree/074), [`074-2`](https://github.com/jhs512/p-14181-2/tree/074-2)
+
+로그인할 때 액세스 토큰도 발급합니다. 응답 본문(`data.accessToken`, 앱용)과 쿠키(`accessToken`, 브라우저용) 둘 다로 주고, 로그아웃은 두 쿠키를 모두 지웁니다.
+**apiKey 는 앞으로도 계속** 함께 줍니다. (인증에 쓰는 것은 053)
+
+**바꾼 점**
+- [`ApiV1MemberController`](https://github.com/zoek1211/auth/blob/052/src/main/java/com/back/domain/member/member/controller/ApiV1MemberController.java)
+  - `MemberLoginResBody` 에 `accessToken`
+  - `login` — `memberService.genAccessToken(member)` → 본문 + `rq.setCookie("accessToken", ...)`
+  - `logout` — `rq.deleteCookie("accessToken")` 추가
+- [`MemberService`](https://github.com/zoek1211/auth/blob/052/src/main/java/com/back/domain/member/member/service/MemberService.java) — `AuthTokenService` 주입, `genAccessToken(member)` 위임
+- [`AuthTokenService`](https://github.com/zoek1211/auth/blob/052/src/main/java/com/back/domain/member/member/service/AuthTokenService.java) — `genAccessToken`, `payload` 에서 `public` 제거 (package-private)
+- 테스트: 로그인 t4(본문·쿠키 accessToken, **같은 토큰이고 user1 의 payload**), 실패 t5·t6(accessToken 쿠키 없음), 로그아웃 t16(accessToken 쿠키 삭제)
+- Postman: 로그인이 콜렉션 변수 `accessToken` 저장 + 쿠키 확인, 로그아웃이 변수 비우기 + accessToken 쿠키 삭제 확인
+
+**핵심 코드**
+
+```java
+// ApiV1MemberController.login (052)
+String accessToken = memberService.genAccessToken(member);   // DB 에 저장하지 않는다 (서명만으로 검증)
+
+rq.setCookie("apiKey", member.getApiKey());
+rq.setCookie("accessToken", accessToken);                    // 같은 규칙: Path=/, HttpOnly
+
+return new RsData<>("200-1", "%s님 환영합니다.".formatted(member.getName()),
+        new MemberLoginResBody(new MemberDto(member), member.getApiKey(), accessToken));
+```
+
+```java
+// MemberService (052) — 컨트롤러는 AuthTokenService 를 모른다
+private final AuthTokenService authTokenService;
+
+public String genAccessToken(Member member) {
+    return authTokenService.genAccessToken(member);
+}
+
+// AuthTokenService (052) — public 을 떼서 같은 패키지(MemberService)만 호출 가능
+String genAccessToken(Member member) { ... }
+```
+
+**실행 확인**
+
+![로그인: Set-Cookie apiKey·accessToken, 본문 accessToken, payload id 3·username user1·exp-iat 1200 / 로그아웃: 두 쿠키 삭제](docs/images/curl-login-access-token.png)
+
+**코드 읽기**
+- **package-private 으로 설계 강제** (074-2): 65강의 "AuthTokenService 는 MemberService 만 쓴다"를 말로만 두면 누군가 컨트롤러에서 바로 부릅니다. `public` 을 떼면 **다른 패키지에서는 컴파일 에러** — 규칙을 컴파일러가 지킵니다.
+  테스트(`AuthTokenServiceTest`)는 같은 패키지라 그대로 부를 수 있습니다.
+- **로그인마다 새 토큰**: apiKey 는 회원마다 하나(DB)지만, 액세스 토큰은 로그인할 때마다 새로 만들고 저장하지 않습니다. 이전 토큰도 만료 전까지는 유효합니다(폐기 불가, 60강).
+- **로그인은 여전히 `readOnly` 트랜잭션**: 토큰을 DB 에 쓰지 않기 때문입니다.
+- **강사 테스트의 작은 실수**: `074` 의 로그인 테스트는 accessToken 쿠키를 검사하는 마지막 줄이 `apiKeyCookie.isHttpOnly()` 입니다. 이 저장소는 `accessTokenCookie` 로 바로잡았습니다.
+- 아직 서버는 accessToken 을 **받아도 쓰지 않습니다**. 지금 브라우저는 쿠키 두 개를 보내지만 인증은 apiKey 로만 합니다. → 053
+
+**남은 문제**
+- `Rq.getActor` 가 accessToken 을 보지 않는다. 여전히 요청마다 apiKey 로 SELECT → 053
+
+**확인**
+- `./gradlew test` — 83개 통과 (기존 로그인·로그아웃 테스트 확장)
+- Postman CLI 2회 연속 — requests 21 · assertions 25 · failed 0
 
 ---
 

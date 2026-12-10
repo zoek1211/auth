@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "auth",
-    "description": "slog 14181 학습 저장소 API 컬렉션.\n\n- 콜렉션 변수 `apiKey` 를 모든 인증 요청이 함께 쓴다. (21강)\n- `회원/로그인` 이 성공하면 Post-response 스크립트가 `apiKey` 를 자동으로 갱신한다. (22강)\n- 인증이 필요한 요청은 Authorization 탭 → Bearer Token → `{{apiKey}}` (24강)\n- 26강: Bearer Token 을 **콜렉션 수준**에 한 번만 설정한다. 폴더·요청은 `Inherit auth from parent` 로 상속받는다.\n  - 우선순위: 요청 > 폴더 > 콜렉션 (가까운 쪽이 이긴다)\n  - `회원` 폴더: No Auth (가입·로그인은 apiKey 가 필요 없다)\n  - `작성 - 없는 apiKey`: 요청 수준에서 다른 토큰으로 덮어쓴다\n\n실행: `./gradlew bootRun` 후 Postman 에서 Import, 또는 `postman collection run postman/auth.postman_collection.json`\n- 33강: 인증은 Rq.getActor() — 401-1 헤더 없음 / 401-2 Bearer 아님 / 401-3 없는 apiKey\n- 51강: 로그인 응답의 apiKey 쿠키(HttpOnly)로도 인증된다. Postman 쿠키 저장소가 자동으로 보내므로 \"인증 없음\" 확인 요청은 Pre-request 에서 쿠키를 지운다.\n- 55강: 맨 끝의 `로그아웃` 폴더 — 로그아웃 응답이 쿠키 저장소의 apiKey 쿠키를 지우고, 그 뒤 내 정보는 401-1",
+    "description": "slog 14181 학습 저장소 API 컬렉션.\n\n- 콜렉션 변수 `apiKey` 를 모든 인증 요청이 함께 쓴다. (21강)\n- `회원/로그인` 이 성공하면 Post-response 스크립트가 `apiKey` 를 자동으로 갱신한다. (22강)\n- 인증이 필요한 요청은 Authorization 탭 → Bearer Token → `{{apiKey}}` (24강)\n- 26강: Bearer Token 을 **콜렉션 수준**에 한 번만 설정한다. 폴더·요청은 `Inherit auth from parent` 로 상속받는다.\n  - 우선순위: 요청 > 폴더 > 콜렉션 (가까운 쪽이 이긴다)\n  - `회원` 폴더: No Auth (가입·로그인은 apiKey 가 필요 없다)\n  - `작성 - 없는 apiKey`: 요청 수준에서 다른 토큰으로 덮어쓴다\n\n실행: `./gradlew bootRun` 후 Postman 에서 Import, 또는 `postman collection run postman/auth.postman_collection.json`\n- 33강: 인증은 Rq.getActor() — 401-1 헤더 없음 / 401-2 Bearer 아님 / 401-3 없는 apiKey\n- 51강: 로그인 응답의 apiKey 쿠키(HttpOnly)로도 인증된다. Postman 쿠키 저장소가 자동으로 보내므로 \"인증 없음\" 확인 요청은 Pre-request 에서 쿠키를 지운다.\n- 55강: 맨 끝의 `로그아웃` 폴더 — 로그아웃 응답이 쿠키 저장소의 apiKey 쿠키를 지우고, 그 뒤 내 정보는 401-1\n- 74강: 로그인 응답의 accessToken 을 콜렉션 변수 accessToken 에 저장, 로그아웃이 accessToken 쿠키도 지운다",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -24,6 +24,11 @@
       "key": "lastCommentId",
       "value": "",
       "description": "댓글/작성 이 방금 만든 댓글 번호 (30강 수정·삭제 요청에서 사용)"
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "description": "현재 로그인한 회원의 액세스 토큰(JWT, 20분). 로그인 성공 시 자동 저장 (74강)"
     }
   ],
   "item": [
@@ -116,6 +121,17 @@
                   "pm.collectionVariables.set(\"apiKey\", apiKey);",
                   "console.log(`apiKey 교체 : ${apiKey}`);",
                   "",
+                  "// 74강: 로그인 응답에 accessToken(JWT, 20분)도 온다. 콜렉션 변수에 저장해 둔다 (075 에서 헤더로 보낸다)",
+                  "const accessToken = pm.response.json()?.data?.accessToken;",
+                  "pm.collectionVariables.set(\"accessToken\", accessToken ?? \"\");",
+                  "",
+                  "pm.test(\"74강: accessToken = JWT(점 2개), 쿠키로도 받음\", () => {",
+                  "  pm.expect(accessToken).to.be.a(\"string\");",
+                  "  pm.expect(accessToken.split(\".\")).to.have.lengthOf(3);",
+                  "  const setCookie = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value).join(\"\\n\");",
+                  "  pm.expect(setCookie).to.include(\"accessToken=\" + accessToken);",
+                  "});",
+                  "",
                   "pm.test(\"200 OK, resultCode 200-1, apiKey 저장됨\", () => {",
                   "  pm.expect(pm.response.json().resultCode).to.eql(\"200-1\");",
                   "  pm.expect(pm.collectionVariables.get(\"apiKey\")).to.eql(apiKey);",
@@ -148,7 +164,7 @@
                 "login"
               ]
             },
-            "description": "20강. 성공 200-1 + data.apiKey, 실패 401-1 / 401-2"
+            "description": "20강. 성공 200-1 + data.apiKey, 실패 401-1 / 401-2. 74강: data.accessToken(JWT) + accessToken 쿠키 → 콜렉션 변수 accessToken 에 저장"
           }
         },
         {
@@ -978,6 +994,7 @@
                   "// 55강: 로그아웃 응답의 Set-Cookie(Max-Age=0)로 Postman 쿠키 저장소의 apiKey 쿠키가 지워진다.",
                   "// 콜렉션 변수 apiKey 는 Postman 이 따로 들고 있는 값이라 직접 비운다. (강의의 Post Response Script)",
                   "pm.collectionVariables.set(\"apiKey\", \"\");",
+                  "pm.collectionVariables.set(\"accessToken\", \"\"); // 74강",
                   "",
                   "pm.test(\"200, resultCode 200-1, 로그아웃 되었습니다.\", () => {",
                   "  pm.response.to.have.status(200);",
@@ -993,6 +1010,11 @@
                   "  pm.expect(setCookie).to.match(/Max-Age=0|Expires=Thu, 01 Jan 1970/);",
                   "  pm.expect(setCookie).to.include(\"Path=/\");",
                   "  pm.expect(setCookie).to.include(\"HttpOnly\");",
+                  "});",
+                  "",
+                  "pm.test(\"74강: accessToken 쿠키도 지금 만료\", () => {",
+                  "  const setCookie = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value).join(\"\\n\");",
+                  "  pm.expect(setCookie).to.match(/accessToken=;[^\\n]*(Max-Age=0|Expires=Thu, 01 Jan 1970)/);",
                   "});"
                 ]
               }
