@@ -132,8 +132,16 @@ public class Rq {
      * (쿠키 만들기 = 컨트롤러 수준의 보일러플레이트 → Rq 의 역할, 34강) 이 저장소는 처음부터 Rq 에 둔다.
      *
      * <p>49강: {@code Path=/}, {@code HttpOnly} 를 붙인다. → {@code Set-Cookie: name=value; Path=/; HttpOnly}
+     *
+     * <p>59강: {@code value} 가 null 이거나 비어 있으면 <b>삭제</b>(지금 만료)로 본다. → {@link #deleteCookie(String)} 가 이것을 쓴다.
+     * 쿠키 규칙(Path, HttpOnly)이 이 메서드 한 곳에만 있게 된다. (043 에서는 두 메서드가 각각 Path·HttpOnly 를 설정했다)
+     *
+     * <p>{@code Max-Age} 를 안 주므로 만든 쿠키는 <b>세션 쿠키</b>다: 브라우저를 완전히 닫으면 사라진다. (59강, 영구 쿠키는 범위 밖)
      */
     public void setCookie(String name, String value) {
+        // new Cookie(name, null) 도 만들어지긴 하지만 "값 없음"을 한 가지("")로 통일해 아래 조건을 단순하게
+        if (value == null) value = "";
+
         Cookie cookie = new Cookie(name, value);
         // Path 를 안 주면 브라우저는 응답한 URL 의 디렉터리(/api/v1/members/)를 경로로 삼는다.
         // → /api/v1/posts 같은 다른 API 로는 쿠키가 안 간다. "/" = 이 사이트의 모든 요청에 동행 (50강)
@@ -141,6 +149,11 @@ public class Rq {
         // HttpOnly: 자바스크립트(document.cookie)로 읽을 수 없다. 브라우저는 여전히 자동으로 보낸다.
         // → XSS 스크립트가 심겨도 apiKey 를 꺼내 갈 수 없다. (46강)
         cookie.setHttpOnly(true);
+
+        // 값이 없다 = 이 쿠키를 지워라. 수명 0초 → 브라우저가 받자마자 삭제 (55강, 59강에서 여기로)
+        if (value.isBlank()) {
+            cookie.setMaxAge(0);
+        }
 
         resp.addCookie(cookie);
     }
@@ -156,14 +169,10 @@ public class Rq {
      *       → setCookie 와 똑같이 {@code Path=/} (HttpOnly 도 맞춰 둔다)</li>
      * </ul>
      *
-     * <p>setCookie 와 거의 같은 코드다 → 59강에서 합친다.
+     * <p>59강: 043 에서는 setCookie 와 거의 같은 코드를 따로 갖고 있었다. 이제 "빈 값으로 setCookie" 한 줄.
+     * → Path 를 바꾸게 되더라도 setCookie 만 고치면 생성·삭제가 함께 바뀐다. (둘이 어긋나면 삭제가 조용히 실패한다)
      */
     public void deleteCookie(String name) {
-        Cookie cookie = new Cookie(name, "");
-        cookie.setPath("/");
-        cookie.setHttpOnly(true);
-        cookie.setMaxAge(0);
-
-        resp.addCookie(cookie);
+        setCookie(name, null);
     }
 }

@@ -71,6 +71,7 @@
 - [042 · AppConfig: 운영 모드가 아닐 때만](#042--appconfig-운영-모드가-아닐-때만)
 - [043 · 로그아웃 (쿠키 삭제)](#043--로그아웃-쿠키-삭제)
 - [044 · Swagger Authorize 버튼 (@SecurityScheme)](#044--swagger-authorize-버튼-securityscheme)
+- [045 · 쿠키 삭제 리팩토링 (setCookie 빈 값 = 삭제)](#045--쿠키-삭제-리팩토링-setcookie-빈-값--삭제)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -409,6 +410,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`042`](https://github.com/zoek1211/auth/tree/042) | `AppConfig.isNotProd()` — 운영에서는 샘플 apiKey 변경 안 함 (static 필드 세터 주입) | 54강 | [`054`](https://github.com/jhs512/p-14181-2/tree/054), [`054-2`](https://github.com/jhs512/p-14181-2/tree/054-2) | [#32](https://github.com/zoek1211/auth/issues/32) |
 | [`043`](https://github.com/zoek1211/auth/tree/043) | 로그아웃 DELETE /api/v1/members/logout, `Rq.deleteCookie` (56강: Swagger 에서 로그인·로그아웃) | 55~56강 | [`055`](https://github.com/jhs512/p-14181-2/tree/055), [`055-2`](https://github.com/jhs512/p-14181-2/tree/055-2) | [#33](https://github.com/zoek1211/auth/issues/33) |
 | [`044`](https://github.com/zoek1211/auth/tree/044) | Swagger `@SecurityScheme`(bearerAuth) + 컨트롤러 `@SecurityRequirement` → Authorize 버튼 | 57~58강 | [`057`](https://github.com/jhs512/p-14181-2/tree/057), [`057-2`](https://github.com/jhs512/p-14181-2/tree/057-2) | [#34](https://github.com/zoek1211/auth/issues/34) |
+| [`045`](https://github.com/zoek1211/auth/tree/045) | 쿠키 삭제 리팩토링: `setCookie` 빈 값 = 삭제, `deleteCookie` = `setCookie(name, null)` | 59강 | [`059`](https://github.com/jhs512/p-14181-2/tree/059) | [#35](https://github.com/zoek1211/auth/issues/35) |
 
 ---
 
@@ -2874,6 +2876,65 @@ public class ApiV1PostController { ... }
 **확인**
 - `./gradlew test` — 76개 통과 (SpringDocConfigTest 1개 추가)
 - bootRun → Swagger UI Authorize `user1` → 글 작성 201-1 (쿠키 없음)
+
+## 045 · 쿠키 삭제 리팩토링 (setCookie 빈 값 = 삭제)
+
+> 변경분: [`044...045`](https://github.com/zoek1211/auth/compare/044...045) · 강의 59강 · 강사 [`059`](https://github.com/jhs512/p-14181-2/tree/059)
+
+043 의 `deleteCookie` 는 `setCookie` 와 거의 같은 코드(`Path=/`, `HttpOnly`)를 따로 갖고 있습니다.
+삭제 쿠키는 **생성 쿠키와 Path 가 같아야** 지워지므로, 한쪽만 고치면 로그아웃이 조용히 실패합니다. "빈 값으로 setCookie = 삭제"로 합칩니다.
+
+**바꾼 점**
+- [`Rq.setCookie`](https://github.com/zoek1211/auth/blob/045/src/main/java/com/back/global/rq/Rq.java) — `null` 은 `""` 로, 값이 비어 있으면 `setMaxAge(0)`
+- `Rq.deleteCookie(name)` — `setCookie(name, null)` 한 줄
+- [`RqTest`](https://github.com/zoek1211/auth/blob/045/src/test/java/com/back/global/rq/RqTest.java) t7 (강의에 없음) — 값 있음 = 세션 쿠키(`maxAge -1`), `null`·`""`·`deleteCookie` = `maxAge 0`, 모두 `Path=/`·`HttpOnly`
+
+**핵심 코드**
+
+```java
+// Rq (045)
+public void setCookie(String name, String value) {
+    if (value == null) value = "";        // "값 없음"을 한 가지로
+
+    Cookie cookie = new Cookie(name, value);
+    cookie.setPath("/");
+    cookie.setHttpOnly(true);
+
+    if (value.isBlank()) {                // 값이 없다 = 지워라
+        cookie.setMaxAge(0);
+    }
+
+    resp.addCookie(cookie);
+}
+
+public void deleteCookie(String name) {
+    setCookie(name, null);                // 쿠키 규칙은 setCookie 한 곳에만
+}
+```
+
+**실행 확인** — 테스트를 먼저 044 코드에 돌려 실패를 보고, 바꾼 뒤 통과
+
+![RqTest t7: 044 코드에서 FAILED(값이 null), 045 에서 BUILD SUCCESSFUL](docs/images/rqtest-cookie.png)
+
+**코드 읽기**
+- **왜 MockMvc 가 아니라 RqTest?** 로그아웃 테스트(t16·t17)는 `deleteCookie` 만 지나갑니다. `setCookie(name, null)` 이라는 **새 계약**은 컨트롤러로는 드러나지 않아서 Rq 를 직접 불렀습니다.
+  `Rq` 의 `resp` 도 `req` 처럼 프록시라(048) `RequestContextHolder` 에 `ServletRequestAttributes(요청, 응답)` 을 넣으면 그 응답에 쿠키가 쌓입니다.
+- **`maxAge == -1`**: `Max-Age` 를 주지 않은 쿠키. 브라우저를 완전히 닫으면 사라지는 **세션 쿠키**입니다. (59강의 쿠키 만료기간)
+
+  | 종류 | 설정 | 언제 사라지나 | 예 |
+  |---|---|---|---|
+  | 세션 쿠키 | `Max-Age`/`Expires` 없음 | 브라우저를 완전히 닫을 때 | 자동 로그인 없는 로그인 — **지금 apiKey 쿠키** |
+  | 영구 쿠키 | `Max-Age=86400` 등 | 지정한 시간이 지날 때 (브라우저를 껐다 켜도 유지) | 자동 로그인, 장바구니 |
+  | (삭제) | `Max-Age=0` / 과거 `Expires` | 받자마자 | 로그아웃 |
+
+- 동작은 그대로입니다. 로그아웃 응답 헤더는 043 과 같고(`apiKey=; Expires=Thu, 01 Jan 1970 ...; Path=/; HttpOnly`), Postman 로그아웃 테스트도 그대로 통과합니다.
+
+**남은 문제** — 2부(HTTP ONLY 쿠키) 끝. 3부로
+- 인증이 필요한 **모든 요청**이 `SELECT ... FROM member WHERE api_key = ?` 를 실행한다 (61~62강) → 3부(046~): JWT 액세스 토큰
+
+**확인**
+- `./gradlew test` — 77개 통과 (RqTest t7 추가)
+- Postman CLI — requests 21 · assertions 23 · failed 0 (로그아웃 Set-Cookie 동일)
 
 ---
 

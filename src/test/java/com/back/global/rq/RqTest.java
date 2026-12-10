@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.context.request.RequestAttributes;
@@ -144,5 +145,32 @@ public class RqTest {
         duplicated.setCookies(new Cookie("apiKey", user1.getApiKey()), new Cookie("apiKey", "wrong-api-key"));
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(duplicated));
         assertThat(rq.getActor().getUsername()).isEqualTo("user1");
+    }
+
+    // ===== 59강: setCookie 의 빈 값 = 삭제 =====
+    @Test
+    @DisplayName("setCookie(값) 은 세션 쿠키, setCookie(null/\"\") 와 deleteCookie 는 지금 만료 — 모두 Path=/, HttpOnly (59강)")
+    void t7() {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        // Rq 의 resp 프록시는 RequestContextHolder 의 ServletRequestAttributes 에서 응답 객체를 꺼낸다 → 요청과 응답을 함께 넣는다
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest(), response));
+
+        rq.setCookie("a", "value");
+        rq.setCookie("b", null);
+        rq.setCookie("c", "");
+        rq.deleteCookie("d");
+
+        Cookie a = response.getCookie("a");
+        assertThat(a.getValue()).isEqualTo("value");
+        assertThat(a.getMaxAge()).isEqualTo(-1); // -1 = Max-Age 를 안 줌 = 세션 쿠키 (브라우저를 닫으면 사라짐)
+
+        for (String name : new String[]{"b", "c", "d"}) {
+            Cookie deleted = response.getCookie(name);
+            assertThat(deleted.getValue()).isEmpty();
+            assertThat(deleted.getMaxAge()).isEqualTo(0);
+            // 삭제 쿠키도 생성 쿠키와 같은 Path 여야 브라우저가 "같은 쿠키"로 보고 지운다
+            assertThat(deleted.getPath()).isEqualTo(a.getPath()).isEqualTo("/");
+            assertThat(deleted.isHttpOnly()).isTrue();
+        }
     }
 }
