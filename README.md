@@ -75,6 +75,7 @@
 - [3부 · Access Token(JWT) — 왜 JWT 인가 (60~63강)](#3부--access-tokenjwt--왜-jwt-인가-6063강)
 - [046 · jjwt + AuthTokenService + JWT 생성](#046--jjwt--authtokenservice--jwt-생성)
 - [047 · Ut.jwt.toString](#047--utjwttostring)
+- [048 · AuthTokenService.genAccessToken](#048--authtokenservicegenaccesstoken)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -416,6 +417,7 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`045`](https://github.com/zoek1211/auth/tree/045) | 쿠키 삭제 리팩토링: `setCookie` 빈 값 = 삭제, `deleteCookie` = `setCookie(name, null)` | 59강 | [`059`](https://github.com/jhs512/p-14181-2/tree/059) | [#35](https://github.com/zoek1211/auth/issues/35) |
 | [`046`](https://github.com/zoek1211/auth/tree/046) | jjwt 0.13.0 + 빈 `AuthTokenService` + jjwt 로 JWT 생성 테스트 (60~63강 이론은 README) | 60~65강 | [`064`](https://github.com/jhs512/p-14181-2/tree/064), [`065`](https://github.com/jhs512/p-14181-2/tree/065) | [#36](https://github.com/zoek1211/auth/issues/36) |
 | [`047`](https://github.com/zoek1211/auth/tree/047) | `Ut.jwt.toString(secret, expireSeconds, body)` — jjwt 빌더를 유틸로 | 66강 | [`066`](https://github.com/jhs512/p-14181-2/tree/066) | [#37](https://github.com/zoek1211/auth/issues/37) |
+| [`048`](https://github.com/zoek1211/auth/tree/048) | `AuthTokenService.genAccessToken(member)` — payload {id, username} | 67~68강 | [`068`](https://github.com/jhs512/p-14181-2/tree/068) | [#38](https://github.com/zoek1211/auth/issues/38) |
 
 ---
 
@@ -3070,6 +3072,55 @@ String jwt = Ut.jwt.toString(secret, expireSeconds, Map.of("name", "Paul", "age"
 
 **확인**
 - `./gradlew test` — 80개 통과 (t3 추가)
+
+## 048 · AuthTokenService.genAccessToken
+
+> 변경분: [`047...048`](https://github.com/zoek1211/auth/compare/047...048) · 강의 67~68강 · 강사 [`068`](https://github.com/jhs512/p-14181-2/tree/068)
+
+**67강(설명)**: 액세스 토큰 안에는 **회원 정보**가 들어 있어야 합니다. 그래야 서버가 토큰만 보고 "누구의 요청인지" 압니다.
+
+| | 로그인 시 발급 | 글 작성 시 | SQL |
+|---|---|---|---|
+| apiKey | `SELECT`(로그인) → apiKey 응답 | apiKey 로 회원 `SELECT` → 글 `INSERT` | 글 작성에 2번 |
+| accessToken | `SELECT`(로그인) → JWT 응답 | JWT 서명 확인 → payload 의 id·username 으로 작성자 → 글 `INSERT` | 글 작성에 **1번** |
+
+그래서 회원용 토큰을 만드는 `genAccessToken(member)` 을 추가합니다. payload = `{id, username}`.
+
+**바꾼 점**
+- [`AuthTokenService.genAccessToken(member)`](https://github.com/zoek1211/auth/blob/048/src/main/java/com/back/domain/member/member/service/AuthTokenService.java) — `Ut.jwt.toString(시크릿, 1년, {id, username})` (시크릿·만료는 임시로 코드에, 051 에서 설정 파일로)
+- [`AuthTokenServiceTest`](https://github.com/zoek1211/auth/blob/048/src/test/java/com/back/domain/member/member/service/AuthTokenServiceTest.java) t4 — user1 의 액세스 토큰 생성
+
+**핵심 코드**
+
+```java
+// AuthTokenService (048)
+public String genAccessToken(Member member) {
+    int id = member.getId();                 // 강사: long. 엔티티 id 가 int 라서 int
+    String username = member.getUsername();
+
+    return Ut.jwt.toString(
+            "abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz1234567890",   // 임시 → 051
+            60 * 60 * 24 * 365,                                                            // 임시 → 051
+            Map.of("id", id, "username", username)
+    );
+}
+```
+
+**실행 확인** — t4 가 만든 user1 의 액세스 토큰을 디코딩
+
+![액세스 토큰 payload: id 3, username user1, iat, exp](docs/images/jwt-access-token.png)
+
+**코드 읽기**
+- **왜 id 와 username 둘 다?** id 하나면 회원을 특정할 수는 있지만, 화면에 "user1" 을 보이려면 결국 SELECT 가 필요합니다(63강 1단계). 필요한 만큼 넣되 민감한 정보는 넣지 않습니다.
+  더 넣을수록 토큰이 길어지고(모든 요청에 실림), 회원 정보가 바뀌어도 토큰은 만료 전까지 옛 값을 들고 있다는 점도 고려합니다.
+- **`int id`**: JWT payload 는 JSON 이라 숫자는 꺼낼 때 크기에 맞는 타입(작으면 `Integer`)으로 돌아옵니다. 엔티티 id 가 `int` 이므로 처음부터 `int` 로 넣어야 072 의 `(int) payload.get("id")` 와 테스트 비교가 자연스럽습니다.
+- **시크릿이 코드에** 있습니다. 소스가 공개되면 누구나 user1 토큰을 위조할 수 있습니다 → 051 에서 설정 파일로. (운영이라면 설정 파일도 저장소 밖으로)
+
+**남은 문제**
+- 만들기만 하고 **검증·해석**을 못 한다. 받은 JWT 가 우리 키로 서명됐는지, 안에 누가 들어 있는지 → 049
+
+**확인**
+- `./gradlew test` — 81개 통과 (t4 추가)
 
 ---
 
