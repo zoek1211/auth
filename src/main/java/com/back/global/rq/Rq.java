@@ -74,6 +74,9 @@ public class Rq {
      *   <li>401-3 accessToken 으로 정하지 못했고, 그런 apiKey 를 가진 회원도 없음</li>
      * </ul>
      *
+     * <p>111~112강: 같은 인증을 {@code CustomAuthenticationFilter} 가 <b>먼저</b> 한다. 틀린 인증 정보는 필터에서 401 로 끝나므로
+     * 여기까지 오는 요청은 대부분 이미 확인된 것 — 지금은 중복이고, 다음 구간에서 필터 결과를 시큐리티에 넘기며 정리한다.
+     *
      * @return 인증된 회원 (절대 null 아님)
      */
     public Member getActor() {
@@ -171,8 +174,10 @@ public class Rq {
      *
      * <p>{@code addHeader} 가 아니라 {@code setHeader}: 같은 이름이 이미 있으면 <b>덮어쓴다</b>. 한 요청에서 두 번 불려도 헤더는 하나.
      * null 은 빈 값으로 통일한다 (setCookie 와 같은 규칙).
+     *
+     * <p>111강: {@code CustomAuthenticationFilter} 도 재발급한 토큰을 내려 줘야 해서 public 으로.
      */
-    private void setHeader(String name, String value) {
+    public void setHeader(String name, String value) {
         if (value == null) value = "";
 
         resp.setHeader(name, value);

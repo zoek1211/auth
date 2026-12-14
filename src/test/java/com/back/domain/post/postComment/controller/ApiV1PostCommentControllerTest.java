@@ -246,9 +246,10 @@ public class ApiV1PostCommentControllerTest {
                 .andDo(print());
 
         resultActions
-                .andExpect(handler().methodName("write"))
+                // 112강: 필터가 먼저 401-3 으로 응답한다 → 컨트롤러(write)까지 가지 않아 처리한 핸들러가 없다
+                .andExpect(result -> assertThat(result.getHandler()).isNull())
                 .andExpect(status().isUnauthorized())
-                // 29~30강: 401-1 "존재하지 않는 apiKey 입니다." → 33강: Rq 의 401-3
+                // 29~30강: 401-1 "존재하지 않는 apiKey 입니다." → 33강: Rq 의 401-3 → 112강: 필터의 401-3
                 .andExpect(jsonPath("$.resultCode").value("401-3"));
 
         assertThat(postService.findById(postId).get().getComments()).hasSize(commentCountBefore);
@@ -434,7 +435,8 @@ public class ApiV1PostCommentControllerTest {
                 .andDo(print());
 
         resultActions
-                .andExpect(handler().methodName("modify"))
+                // 112강: 필터가 먼저 401-3 으로 응답한다 → 컨트롤러(modify)까지 가지 않아 처리한 핸들러가 없다
+                .andExpect(result -> assertThat(result.getHandler()).isNull())
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-3"))
                 .andExpect(jsonPath("$.msg").value("API 키가 유효하지 않습니다."));
@@ -457,7 +459,8 @@ public class ApiV1PostCommentControllerTest {
                 .andDo(print());
 
         resultActions
-                .andExpect(handler().methodName("delete"))
+                // 112강: 필터가 먼저 401-3 으로 응답한다 → 컨트롤러(delete)까지 가지 않아 처리한 핸들러가 없다
+                .andExpect(result -> assertThat(result.getHandler()).isNull())
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-3"))
                 .andExpect(jsonPath("$.msg").value("API 키가 유효하지 않습니다."));

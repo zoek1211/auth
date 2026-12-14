@@ -4462,6 +4462,119 @@ if (!isApiKeyExists && !isAccessTokenExists) {
 - Postman CLI — requests 28 · assertions 33 · failed 0
 - bootRun → curl + 로그 (위 캡처)
 
+## 073 · 필터에서 인증·재발급, 실패하면 필터가 JSON 응답 (입구컷)
+
+> 변경분: [`072...073`](https://github.com/zoek1211/auth/compare/072...073) · 강의 111~112강 · 강사 [`111`](https://github.com/jhs512/p-14181-2/tree/111) · [`112`](https://github.com/jhs512/p-14181-2/tree/112)
+
+인증 정보가 하나라도 있으면 필터가 `Rq.getActor()` 와 **같은 규칙**으로 인증·재발급합니다.
+틀렸으면(형식 401-2, 없는 apiKey 401-3) **컨트롤러에 가기 전에** 필터가 직접 401 JSON 을 씁니다.
+시큐리티에 인증 결과를 넘기는 일은 아직 하지 않습니다(준비 완료 — 다음 구간).
+
+**바꾼 점**
+- [`CustomAuthenticationFilter`](https://github.com/zoek1211/auth/blob/073/src/main/java/com/back/global/security/CustomAuthenticationFilter.java)
+  - `MemberService` 주입
+  - `authenticate()`: accessToken payload → `new Member(id, username, name)`, 없거나 무효면 `findByApiKey` (없으면 401-3), 무효 토큰이면 재발급
+  - Bearer 형식이 아니면 401-2 를 **던진다** (071 에서 미뤄 둔 것)
+  - `doFilterInternal`: `try { authenticate } catch (ServiceException) { writeErrorResponse; return; }` 후 `doFilter`
+- [`Rq`](https://github.com/zoek1211/auth/blob/073/src/main/java/com/back/global/rq/Rq.java) — `setHeader` 를 **public** 으로 (필터가 재발급 토큰을 헤더로 내려 줌)
+- 테스트 (6개 수정 · 4개 추가)
+  - 글·댓글 작성/수정/삭제의 "없는 apiKey → 401-3" 6개: `handler().methodName(...)` → `result.getHandler()` 가 **null**
+    (필터가 막아 컨트롤러에 가지 않음. 강사 코드는 handler 검사를 지움)
+  - `SecurityConfigTest`
+    - t9: 401-2 를 필터가 응답하고 handler null
+    - **t11** 401-3 JSON 이 `application/json;charset=UTF-8` + 한글 msg
+    - **t12** 올바른 apiKey → 필터 인증 성공 → 컨트롤러
+    - **t13** apiKey 없이 무효 토큰만 → 401-3 (계약 변화 고정)
+    - **t14** 필터·Rq 중복 재발급: 쿠키 2개, 헤더 = 마지막 쿠키
+- Postman: "글 작성 - 없는 apiKey" 에 Content-Type·한글 msg 검사 추가 (assertions 33 → 34)
+
+**핵심 코드**
+
+```java
+// CustomAuthenticationFilter (073)
+@Override
+protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
+    logger.debug("Processing request for " + request.getRequestURI());
+
+    try {
+        authenticate(request);                        // 틀리면 ServiceException
+    } catch (ServiceException e) {
+        writeErrorResponse(response, e.getRsData());  // 112강: 필터 예외는 GlobalExceptionHandler 가 못 잡는다 → 직접 응답
+        return;                                       // 다음으로 넘기지 않는다 = 컨트롤러 실행 안 됨
+    }
+
+    filterChain.doFilter(request, response);          // try 밖: 아래(컨트롤러)의 예외를 "인증 실패" 로 바꾸지 않게
+}
+
+private void authenticate(HttpServletRequest request) {
+    // ... 071~072 와 같다: 통과 목록, 헤더/쿠키에서 꺼내기, 둘 다 없으면 return
+    Member member = null;
+    boolean isAccessTokenValid = false;
+
+    if (isAccessTokenExists) {
+        Map<String, Object> payload = memberService.payload(accessToken);
+        if (payload != null) {
+            member = new Member((int) payload.get("id"), (String) payload.get("username"), (String) payload.get("name"));
+            isAccessTokenValid = true;
+        }
+    }
+
+    if (member == null)
+        member = memberService.findByApiKey(apiKey)
+                .orElseThrow(() -> new ServiceException("401-3", "API 키가 유효하지 않습니다."));
+
+    if (isAccessTokenExists && !isAccessTokenValid) {   // 88강과 같은 재발급
+        String actorAccessToken = memberService.genAccessToken(member);
+        rq.setCookie("accessToken", actorAccessToken);
+        rq.setHeader("Authorization", actorAccessToken);
+    }
+}
+
+private void writeErrorResponse(HttpServletResponse response, RsData<Void> rsData) throws IOException {
+    response.setStatus(rsData.statusCode());                    // "401-3" → 401
+    response.setContentType("application/json;charset=UTF-8");  // 문자셋이 없으면 한글이 깨진다
+    response.getWriter().write("""
+            {
+                "resultCode": "%s",
+                "msg": "%s"
+            }
+            """.formatted(rsData.resultCode(), rsData.msg()));
+}
+```
+
+**문제 재현 — 111강 상태: 필터가 던지기만 하고 잡지 않으면**
+
+![필터의 ServiceException 401-3 → Servlet.service() threw exception → HTTP 500 Internal Server Error](docs/images/curl-filter-exception-500.png)
+
+**해결 후 (112강)** (apiKey 는 로컬 샘플 값)
+
+![없는 apiKey → 401 application/json;charset=UTF-8 401-3, Bearer 아님 → 401-2, user1 → 인증 성공, 비로그인 → 그냥 통과](docs/images/curl-filter-401-json.png)
+
+![Postman CLI: 작성 - 없는 apiKey (401-3) — 필터 응답: UTF-8 JSON, 한글 msg Pass, requests 28 assertions 34 failed 0](docs/images/postman-filter-401.png)
+
+**코드 읽기 — 111~112강**
+- **왜 500 이었나?** `@RestControllerAdvice`(`GlobalExceptionHandler`)는 **DispatcherServlet 안**(컨트롤러)에서 난 예외만 처리합니다. 필터는 그보다 바깥이라,
+  필터의 예외는 서블릿 컨테이너(톰캣)까지 올라가고 → 스프링 부트의 `/error` 가 500 을 냅니다. 그래서 필터 안에서 직접 잡아 응답을 씁니다.
+- **입구컷**: 틀린 신분증이면 건물(컨트롤러)에 들어가기도 전에 돌려보냅니다. 컨트롤러·서비스·DB 트랜잭션까지 갈 필요가 없습니다. 테스트에서는 `result.getHandler()` 가 null 인 것으로 확인합니다.
+- **`doFilter` 를 `try` 밖에 둔 이유**(강사 코드는 `work()` 안에서 `doFilter` 까지 하고 통째로 `try`):
+  안쪽 필터·컨트롤러에서 `ServiceException` 이 새어 나오면 그것까지 "인증 실패 JSON" 으로 바뀌어 원인이 가려집니다. 인증 단계만 감쌌습니다.
+- **`charset=UTF-8`**: `getWriter()` 는 `Content-Type` 의 문자셋으로 글자를 바이트로 바꿉니다. 문자셋이 없으면 서블릿 기본값 ISO-8859-1 이라 한글은 `?` 가 됩니다.
+  `jsonPath` 는 알아서 맞춰 읽어 통과해 버리므로, t11 은 바이트를 UTF-8 로 직접 읽어 확인합니다.
+- **계약 변화 하나 (t13)**: apiKey 없이 **무효** accessToken 만 보내면 V4 까지는 Rq 가 `401-1`(apiKey 필수)이었습니다.
+  이제는 필터가 먼저 `findByApiKey("")` 를 해서 `401-3` 입니다. 강사 코드와 같은 동작이라 그대로 두고 테스트로 고정했습니다. (유효한 토큰만 보내면 필터는 통과, Rq 가 여전히 401-1)
+- **아직 "준비 중"**: 인증은 필터에서 끝났지만 그 결과(회원)를 **시큐리티에 알려 주지 않았습니다**. 그래서
+  - 컨트롤러의 `rq.getActor()` 가 같은 인증을 한 번 더 합니다 (apiKey 인증이면 SELECT 도 두 번)
+  - 재발급도 두 번 → `Set-Cookie: accessToken` 이 2개 (t14). 브라우저는 같은 이름이면 **마지막** 값을, 헤더는 `setHeader` 라 하나만 남습니다.
+  - 시큐리티 설정은 여전히 `permitAll` — 인가는 컨트롤러 `if` 문
+  - 다음 구간: 필터가 인증 결과를 `SecurityContextHolder` 에 넣고, `rq.getActor()` 는 거기서 꺼내기만, 인가는 시큐리티 설정으로.
+
+**남은 문제** — 인증 중복(필터 + Rq), 인가는 아직 컨트롤러 `if` → 다음 구간
+
+**확인**
+- `./gradlew test` — 123개 통과 (4개 추가, 7개 수정)
+- Postman CLI — requests 28 · assertions 34 · failed 0
+- bootRun → 111강 상태 재현(임시 수정 후 되돌림), 112강 curl + 로그 (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점

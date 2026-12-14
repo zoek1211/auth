@@ -550,10 +550,16 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// 33강: Rq.getActor() — 형식은 맞지만 주인이 없는 키 → 401-3 (30강까지는 401-1)",
+                  "// 33강: 형식은 맞지만 주인이 없는 키 → 401-3 (30강까지는 401-1). 112강부터는 컨트롤러가 아니라 CustomAuthenticationFilter 가 응답",
                   "pm.test(\"401, resultCode 401-3\", () => {",
                   "  pm.response.to.have.status(401);",
                   "  pm.expect(pm.response.json().resultCode).to.eql(\"401-3\");",
+                  "});",
+                  "",
+                  "// 112강: 필터가 직접 쓴 JSON — 문자셋이 없으면 한글 msg 가 깨진다",
+                  "pm.test(\"필터 응답: UTF-8 JSON, 한글 msg\", () => {",
+                  "  pm.expect(pm.response.headers.get(\"Content-Type\")).to.eql(\"application/json;charset=UTF-8\");",
+                  "  pm.expect(pm.response.json().msg).to.eql(\"API 키가 유효하지 않습니다.\");",
                   "});"
                 ]
               }
@@ -674,7 +680,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// 33강: \"Bearer \" 없이 apiKey 만 보내면 401-2 (23~30강의 replace 방식에서는 통과했다)",
+                  "// 33강: \"Bearer \" 없이 apiKey 만 보내면 401-2 (23~30강의 replace 방식에서는 통과했다). 112강부터는 필터가 응답",
                   "pm.test(\"401, resultCode 401-2\", () => {",
                   "  pm.response.to.have.status(401);",
                   "  pm.expect(pm.response.json().resultCode).to.eql(\"401-2\");",

@@ -14,10 +14,13 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
 import jakarta.servlet.Filter;
 import jakarta.servlet.http.Cookie;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -154,13 +157,13 @@ public class SecurityConfigTest {
     }
 
     @Test
-    @DisplayName("Bearer 형식이 아닌 헤더는 필터가 막지 않고, 지금까지처럼 Rq 가 401-2 로 응답 (108강, 던지는 것은 112강)")
-    void t9(CapturedOutput output) throws Exception {
+    @DisplayName("Bearer 형식이 아닌 헤더 → 필터가 401-2 를 직접 응답, 컨트롤러까지 가지 않는다 (112강. 071~072 에서는 Rq 가 응답)")
+    void t9() throws Exception {
         mvc.perform(get("/api/v1/members/me").header("Authorization", "user1"))
+                .andExpect(result -> assertThat(result.getHandler()).isNull()) // DispatcherServlet 에 도착하지 않았다
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.resultCode").value("401-2"));
-
-        assertThat(output.getOut()).contains("Bearer 형식이 아님");
+                .andExpect(jsonPath("$.resultCode").value("401-2"))
+                .andExpect(jsonPath("$.msg").value("Authorization 헤더가 Bearer 형식이 아닙니다."));
     }
 
     @Test
@@ -179,5 +182,60 @@ public class SecurityConfigTest {
 
         // 두 요청 모두 필터는 "인증 정보 없음" 으로 통과시켰다 → 401-1 은 컨트롤러(Rq.getActor)가 낸 것
         assertThat(output.getOut().split("인증 정보 없음", -1).length - 1).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("없는 apiKey → 필터가 401-3 JSON 을 UTF-8 로 직접 응답, 컨트롤러는 실행되지 않는다 (111~112강)")
+    void t11() throws Exception {
+        MvcResult result = mvc.perform(get("/api/v1/members/me").header("Authorization", "Bearer wrong-api-key"))
+                .andExpect(result1 -> assertThat(result1.getHandler()).isNull())
+                .andExpect(status().isUnauthorized())
+                // 강사 코드는 application/json 만 지정. 문자셋이 없으면 서블릿 기본(ISO-8859-1)이라 한글 msg 가 ? 로 깨진다
+                .andExpect(header().string("Content-Type", "application/json;charset=UTF-8"))
+                .andExpect(jsonPath("$.resultCode").value("401-3"))
+                .andReturn();
+
+        // jsonPath 는 문자셋을 알아서 맞춰 읽으므로, 실제로 내려간 바이트를 UTF-8 로 읽어 한글을 따로 확인한다
+        assertThat(result.getResponse().getContentAsString(StandardCharsets.UTF_8)).contains("API 키가 유효하지 않습니다.");
+    }
+
+    @Test
+    @DisplayName("올바른 apiKey → 필터 인증 성공 후 컨트롤러까지 간다 (111강)")
+    void t12(CapturedOutput output) throws Exception {
+        mvc.perform(get("/api/v1/members/me").header("Authorization", "Bearer user1"))
+                .andExpect(handler().methodName("me"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("user1"));
+
+        assertThat(output.getOut()).contains("인증 성공 : user1");
+    }
+
+    @Test
+    @DisplayName("apiKey 없이 무효 accessToken 만 → 112강부터 필터가 401-3 (071 까지는 Rq 의 401-1, 강사 코드에 맞춤)")
+    void t13() throws Exception {
+        // 필터는 "무효 토큰 → apiKey 로 확인" 을 apiKey 가 빈 값인지 따지지 않고 한다 → findByApiKey("") 실패 → 401-3
+        // (Rq.getActor 는 apiKey 빈 값을 먼저 401-1 로 막았지만, 필터가 먼저 실행되므로 Rq 까지 오지 않는다)
+        mvc.perform(get("/api/v1/members/me").cookie(new Cookie("accessToken", "invalid.token.value")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-3"));
+    }
+
+    @Test
+    @DisplayName("무효 accessToken + 올바른 apiKey → 필터와 Rq 가 둘 다 재발급해도 응답 헤더와 마지막 쿠키가 같은 새 토큰 (111강, 남은 문제: 중복)")
+    void t14(CapturedOutput output) throws Exception {
+        MvcResult result = mvc.perform(get("/api/v1/members/me")
+                        .cookie(new Cookie("apiKey", "user1"), new Cookie("accessToken", "expired.or.forged")))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        // 필터(111강)와 Rq.getActor()(88강)가 각각 Set-Cookie 를 추가한다 → 브라우저는 같은 이름이면 마지막 값을 쓴다
+        Cookie[] accessTokenCookies = Arrays.stream(result.getResponse().getCookies())
+                .filter(cookie -> cookie.getName().equals("accessToken"))
+                .toArray(Cookie[]::new);
+        assertThat(accessTokenCookies).hasSize(2); // 중복 재발급의 흔적 — 다음 구간에서 Rq 쪽 인증을 없애면 1개
+        String lastCookieValue = accessTokenCookies[accessTokenCookies.length - 1].getValue();
+        // 헤더는 setHeader(덮어쓰기)라 하나
+        assertThat(result.getResponse().getHeader("Authorization")).isEqualTo(lastCookieValue);
+        assertThat(lastCookieValue).isNotBlank();
     }
 }

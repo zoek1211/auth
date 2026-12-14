@@ -264,10 +264,12 @@ public class ApiV1PostControllerTest {
                 )
                 .andDo(print());
 
-        // Rq.getActor() 의 ServiceException("401-3", ...) → GlobalExceptionHandler → HTTP 401 + RsData
+        // 33~111강: Rq.getActor() 의 ServiceException("401-3", ...) → GlobalExceptionHandler → HTTP 401 + RsData
+        // 112강~: 같은 판단을 CustomAuthenticationFilter 가 먼저 하고 직접 401 JSON 을 쓴다 (resultCode·msg 는 그대로)
         // (30강까지는 401-1 "존재하지 않는 apiKey 입니다.")
         resultActions
-                .andExpect(handler().methodName("write"))
+                // 112강: 필터가 먼저 401-3 으로 응답한다 → 컨트롤러(write)까지 가지 않아 처리한 핸들러가 없다
+                .andExpect(result -> assertThat(result.getHandler()).isNull())
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-3"))
                 .andExpect(jsonPath("$.msg").value("API 키가 유효하지 않습니다."));
@@ -595,7 +597,8 @@ public class ApiV1PostControllerTest {
                 .andDo(print());
 
         resultActions
-                .andExpect(handler().methodName("modify"))
+                // 112강: 필터가 먼저 401-3 으로 응답한다 → 컨트롤러(modify)까지 가지 않아 처리한 핸들러가 없다
+                .andExpect(result -> assertThat(result.getHandler()).isNull())
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-3"))
                 .andExpect(jsonPath("$.msg").value("API 키가 유효하지 않습니다."));
@@ -616,7 +619,8 @@ public class ApiV1PostControllerTest {
                 .andDo(print());
 
         resultActions
-                .andExpect(handler().methodName("delete"))
+                // 112강: 필터가 먼저 401-3 으로 응답한다 → 컨트롤러(delete)까지 가지 않아 처리한 핸들러가 없다
+                .andExpect(result -> assertThat(result.getHandler()).isNull())
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-3"))
                 .andExpect(jsonPath("$.msg").value("API 키가 유효하지 않습니다."));

@@ -1,6 +1,10 @@
 package com.back.global.security;
 
+import com.back.domain.member.member.entity.Member;
+import com.back.domain.member.member.service.MemberService;
+import com.back.global.exception.ServiceException;
 import com.back.global.rq.Rq;
+import com.back.global.rsData.RsData;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -11,6 +15,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 우리 인증 방식(apiKey·JWT·쿠키)을 시큐리티가 이해하도록 "번역" 할 커스텀 필터. (105강~)
@@ -19,8 +24,15 @@ import java.util.List;
  * 이 필터가 요청의 인증 정보를 읽어 처리해 둬야 한다(102강) → {@link SecurityConfig} 에서
  * {@code UsernamePasswordAuthenticationFilter} 앞에 끼운다.
  *
- * <p>지금(108~110강)은 요청에서 apiKey·accessToken 을 <b>꺼내 로그로 남기기만</b> 한다. 인증은 여전히 {@link Rq#getActor()}.
- * 인증 정보가 없는 요청(비로그인)은 막지 않고 통과시킨다(110강).
+ * <p>지금(111~112강) 하는 일:
+ * <ul>
+ *   <li>인증 정보가 없으면(비로그인) 그냥 통과 (110강)</li>
+ *   <li>있으면 {@link Rq#getActor()} 와 같은 규칙으로 인증하고, 무효 accessToken 이면 재발급 (111강)</li>
+ *   <li>인증 정보가 <b>틀렸으면</b> 컨트롤러까지 가지 않고 여기서 401 JSON 으로 응답 (112강)</li>
+ * </ul>
+ *
+ * <p>아직 인증 결과(회원)를 시큐리티에 알려 주지는 않는다. 그래서 컨트롤러의 {@code rq.getActor()} 가
+ * 같은 인증을 <b>한 번 더</b> 한다 — 다음 구간에서 이 필터 결과를 시큐리티 컨텍스트에 넣고 Rq 의 중복을 없앤다. (준비 단계)
  *
  * <p>{@link OncePerRequestFilter}: 한 요청에 <b>딱 한 번</b>만 실행되는 필터의 부모 클래스.
  * {@code @Component} 로 등록한 필터는 스프링 부트가 일반 서블릿 필터로도 자동 등록하는데, 시큐리티 체인에도 넣었으니
@@ -31,7 +43,7 @@ import java.util.List;
 public class CustomAuthenticationFilter extends OncePerRequestFilter {
     /**
      * 인증·인가 없이 열려 있어야 하는 API. (108강)
-     * 예: 로그인 요청에 만료된 accessToken 쿠키가 남아 있어도 로그인은 되어야 한다.
+     * 예: 로그인 요청에 만료된 accessToken 쿠키나 틀린 apiKey 쿠키가 남아 있어도 로그인은 되어야 한다.
      *
      * <p>강사 코드는 가입을 {@code /api/v1/members/join} 으로 적었지만, 실제 가입 URL 은 {@code POST /api/v1/members} 다
      * (V2 부터 그대로). 그래서 이 저장소는 실제 URL 을 적었다.
@@ -42,13 +54,18 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
             "/api/v1/members"
     );
 
-    // 108강: 요청 헤더·쿠키를 읽는 방법은 Rq 에 이미 있다 → 같은 코드를 또 쓰지 않고 빌려 쓴다.
+    // 108강: 요청 헤더·쿠키를 읽고(getHeader, getCookieValue), 응답에 쿠키·헤더를 쓰는(setCookie, setHeader) 방법은 Rq 에 이미 있다.
     // Rq 는 싱글톤이지만 안에 든 HttpServletRequest 는 프록시라, 호출할 때마다 "지금 처리 중인 요청" 으로 연결된다 (35강).
     // 주의: 이 주입 때문에 필터 → Rq → MemberService → PasswordEncoder 로 의존이 이어진다 → PasswordEncoder 는 AppConfig 에 (108-2)
     private final Rq rq;
+    // 111강: 토큰 해석(payload)·apiKey 조회·토큰 발급
+    private final MemberService memberService;
 
     /**
-     * 요청마다 한 번 실행된다. {@code filterChain.doFilter} 를 불러야 다음 필터 → ... → 컨트롤러로 요청이 이어진다.
+     * 요청마다 한 번 실행된다. 인증을 시도하고, 통과하면 {@code filterChain.doFilter} 로 다음 필터 → ... → 컨트롤러로 넘긴다.
+     *
+     * <p>112강: 인증 중 {@link ServiceException} 이 나면 다음으로 넘기지 않고 여기서 바로 오류 JSON 을 쓴다.
+     * 필터는 컨트롤러 <b>밖</b>이라 {@code GlobalExceptionHandler}({@code @RestControllerAdvice}) 가 잡아 주지 못하기 때문이다.
      */
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
@@ -56,37 +73,48 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
         // DEBUG 레벨이라 스프링 부트 기본(INFO)에서는 안 보인다 → application.yaml 에서 com.back 을 DEBUG 로 (105-4, 106강)
         logger.debug("Processing request for " + request.getRequestURI());
 
-        // 108강: API 가 아니면(Swagger·H2 콘솔·favicon 등) 우리 인증과 무관 → 바로 통과
-        if (!request.getRequestURI().startsWith("/api/")) {
-            filterChain.doFilter(request, response);
-            return; // doFilter 뒤에도 메서드는 계속 실행되므로 return 으로 끝내야 아래 코드가 돌지 않는다
+        try {
+            authenticate(request);
+        } catch (ServiceException e) {
+            // 112강: 잡지 않으면 예외가 서블릿 컨테이너까지 올라가 500 오류 페이지가 된다(111강 상태). 계약대로 401 JSON 을 직접 쓴다.
+            writeErrorResponse(response, e.getRsData());
+            return; // 다음 필터로 넘기지 않는다 = 컨트롤러는 실행되지 않는다 (107강 실험 1 과 같은 원리)
         }
 
-        // 108강: 인증이 필요 없는 API → 바로 통과
-        if (PERMIT_ALL_URIS.contains(request.getRequestURI())) {
-            filterChain.doFilter(request, response);
-            return;
-        }
+        // try 밖에 둔 이유: 이 아래(다른 필터·컨트롤러)에서 난 예외까지 "인증 실패" 로 바꿔 버리지 않게.
+        // 컨트롤러의 ServiceException 은 지금처럼 GlobalExceptionHandler 가 처리한다.
+        // 다음 필터로 넘긴다. 이 줄이 없으면 요청이 여기서 끝나 컨트롤러에 도착하지 못한다 (107강 실험 2)
+        filterChain.doFilter(request, response);
+    }
 
-        String apiKey = "";
-        String accessToken = "";
+    /**
+     * 요청의 인증 정보를 확인한다. 인증할 필요가 없는 요청이면 아무것도 하지 않고 돌아온다. (108~111강)
+     *
+     * @throws ServiceException 인증 정보를 보냈는데 틀렸을 때 (401-2 형식, 401-3 없는 apiKey)
+     */
+    private void authenticate(HttpServletRequest request) {
+        // 108강: API 가 아니면(Swagger·H2 콘솔·favicon 등) 우리 인증과 무관
+        if (!request.getRequestURI().startsWith("/api/")) return;
+
+        // 108강: 인증이 필요 없는 API
+        if (PERMIT_ALL_URIS.contains(request.getRequestURI())) return;
+
+        String apiKey;
+        String accessToken;
 
         // 108강: Rq.getActor() 와 같은 규칙 — 헤더가 있으면 헤더만, 없으면 쿠키
         String headerAuthorization = rq.getHeader("Authorization", "");
 
         if (!headerAuthorization.isBlank()) {
-            if (headerAuthorization.startsWith("Bearer ")) {
-                // "Bearer {apiKey} {accessToken}" → 최대 3조각 (75강)
-                String[] headerAuthorizationBits = headerAuthorization.split(" ", 3);
+            // 112강: 이제 필터가 예외를 JSON 으로 바꿀 수 있으므로 강사 코드처럼 여기서 던진다 (071 에서는 Rq 에 맡겼다)
+            if (!headerAuthorization.startsWith("Bearer "))
+                throw new ServiceException("401-2", "Authorization 헤더가 Bearer 형식이 아닙니다.");
 
-                apiKey = headerAuthorizationBits[1];
-                accessToken = headerAuthorizationBits.length == 3 ? headerAuthorizationBits[2] : "";
-            } else {
-                // 강사 코드는 여기서 401-2 를 던진다. 하지만 112강 전까지는 필터의 예외를 JSON 으로 바꿔 줄 곳이 없어서
-                // (GlobalExceptionHandler 는 컨트롤러 예외만 잡는다) 응답이 500 이 된다.
-                // → 지금은 기록만 하고 통과시켜 Rq.getActor() 가 지금처럼 401-2 를 응답하게 둔다. 던지는 것은 112강(073)에서.
-                logger.debug("Authorization 헤더가 Bearer 형식이 아님 → Rq 에서 401-2");
-            }
+            // "Bearer {apiKey} {accessToken}" → 최대 3조각 (75강)
+            String[] headerAuthorizationBits = headerAuthorization.split(" ", 3);
+
+            apiKey = headerAuthorizationBits[1];
+            accessToken = headerAuthorizationBits.length == 3 ? headerAuthorizationBits[2] : "";
         } else {
             apiKey = rq.getCookieValue("apiKey", "");
             accessToken = rq.getCookieValue("accessToken", "");
@@ -104,11 +132,63 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
         // (지금은 컨트롤러의 rq.getActor(), 나중에는 시큐리티 인가 설정). 신분증 확인 담당과 입장 결정 담당을 나눈다.
         if (!isApiKeyExists && !isAccessTokenExists) {
             logger.debug("인증 정보 없음 → 그냥 통과 (110강)");
-            filterChain.doFilter(request, response);
             return;
         }
 
-        // 다음 필터로 넘긴다. 이 줄이 없으면 요청이 여기서 끝나 컨트롤러에 도착하지 못한다 (107강 실험 2)
-        filterChain.doFilter(request, response);
+        // 111강: 여기부터 Rq.getActor() 의 인증 로직과 같다. (지금은 중복 — 다음 구간에서 Rq 쪽을 없앤다)
+        Member member = null;
+        boolean isAccessTokenValid = false;
+
+        // ① accessToken 우선: 유효하면 DB 조회 없이 payload 로 회원 객체를 만든다 (84강)
+        if (isAccessTokenExists) {
+            Map<String, Object> payload = memberService.payload(accessToken); // 위조·만료·형식 오류 → null
+
+            if (payload != null) {
+                int id = (int) payload.get("id");
+                String username = (String) payload.get("username");
+                String name = (String) payload.get("name");
+
+                member = new Member(id, username, name);
+                isAccessTokenValid = true;
+            }
+        }
+
+        // ② accessToken 이 없거나 무효면 apiKey 로. 보낸 apiKey 가 틀렸다 = "가짜 신분증" → 여기서 막는다
+        if (member == null) {
+            member = memberService
+                    .findByApiKey(apiKey)
+                    .orElseThrow(() -> new ServiceException("401-3", "API 키가 유효하지 않습니다."));
+        }
+
+        // ③ 88강: 토큰을 보냈는데 무효였다(만료 등) → apiKey 로 확인한 회원의 새 토큰을 쿠키·응답 헤더로 내려 준다
+        //    지금은 컨트롤러의 rq.getActor() 도 같은 판단을 해서 한 번 더 내려 준다(같은 이름이라 마지막 값이 남는다). 다음 구간에서 정리.
+        if (isAccessTokenExists && !isAccessTokenValid) {
+            String actorAccessToken = memberService.genAccessToken(member);
+
+            rq.setCookie("accessToken", actorAccessToken);
+            rq.setHeader("Authorization", actorAccessToken);
+        }
+
+        logger.debug("인증 성공 : " + member.getUsername());
+    }
+
+    /**
+     * 인증 실패를 컨트롤러 오류 응답과 같은 모양의 JSON 으로 쓴다. (112강)
+     *
+     * <p>{@code charset=UTF-8} 을 꼭 붙인다: 서블릿 응답의 기본 문자 인코딩은 ISO-8859-1 이라, 없으면 한글 msg 가 {@code ?} 로 깨진다.
+     * (강사 코드는 {@code application/json} 만 지정)
+     *
+     * <p>문자열 템플릿으로 JSON 을 만든다(강사 코드와 같은 방식). msg 는 코드에 적은 고정 문구라 따옴표가 없지만,
+     * 사용자 입력을 넣는다면 따옴표·역슬래시 이스케이프가 필요하다 → 그때는 Jackson 으로 직렬화해야 한다.
+     */
+    private void writeErrorResponse(HttpServletResponse response, RsData<Void> rsData) throws IOException {
+        response.setStatus(rsData.statusCode());               // "401-3" → 401
+        response.setContentType("application/json;charset=UTF-8");
+        response.getWriter().write("""
+                {
+                    "resultCode": "%s",
+                    "msg": "%s"
+                }
+                """.formatted(rsData.resultCode(), rsData.msg()));
     }
 }
