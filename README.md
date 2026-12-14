@@ -3760,6 +3760,43 @@ Map<String, Object> payload(String accessToken) {
 - `./gradlew test` — 93개 통과 (1개 추가)
 - bootRun → JWT 디코딩 + curl SQL 로그 (위 캡처)
 
+## 060 · 내 정보는 최신성 보장 — findById
+
+> 변경분: [`059...060`](https://github.com/zoek1211/auth/compare/059...060) · 강의 87강 · 강사 [`087`](https://github.com/jhs512/p-14181-2/tree/087)
+
+`내 정보 조회` 처럼 **지금 값**이 보장돼야 하는 곳은 JWT 에 의존하면 안 되고 DB 조회가 필수입니다.
+
+**바꾼 점**
+- [`ApiV1MemberController.me`](https://github.com/zoek1211/auth/blob/060/src/main/java/com/back/domain/member/member/controller/ApiV1MemberController.java) —
+  `rq.getActor()` → `memberService.findById(rq.getActor().getId()).get()`
+- 회원 t23: 토큰 인증의 `createDate`·`modifyDate` 가 채워짐 (057 의 남은 문제 해결)
+- 회원 **t24**(신규): 토큰의 `name` 이 옛 값("옛이름")이어도 응답은 DB 의 현재 이름
+
+**핵심 코드**
+
+```java
+// ApiV1MemberController.me (060)
+// rq.getActor() 는 인증(누구인가?)에만 쓰고, 보여 줄 정보는 그 id 로 DB 에서 (87강)
+Member actor = memberService.findById(rq.getActor().getId()).get();
+```
+
+**실행 확인**
+
+![토큰으로 내 정보 → select member where id=? 1회, createDate 채워짐](docs/images/curl-me-find-by-id.png)
+
+**코드 읽기**
+- **JWT = 발급 시점의 사진**: 이름을 바꿔도 이미 발급된 토큰은 만료될 때까지(최대 20분) 옛 이름을 갖고 있습니다. t24 가 이 상황을 흉내 냅니다.
+  글 작성자 이름처럼 "조금 늦게 반영돼도 되는" 곳은 토큰 값(059)을, 내 정보처럼 "지금 값" 이어야 하는 곳은 DB 값을 씁니다.
+- **인증과 정보 조회를 나눠 생각하기**: 인증(누구인가)은 여전히 토큰만으로 SQL 0회입니다. SELECT 1회는 **응답을 만들기 위한** 조회입니다.
+  057 이전(75강)의 "인증을 위해 findById" 와는 의미가 다릅니다.
+- `.get()` 이 실패하는 경우(토큰은 유효한데 그 사이 탈퇴한 회원)는 `NoSuchElementException` → 404-1 입니다(GlobalExceptionHandler).
+
+**남은 문제** — 토큰이 **만료**되면 apiKey 로 인증은 되지만 새 토큰을 주지 않아, 그 뒤 모든 요청이 apiKey SELECT 를 합니다 → 061
+
+**확인**
+- `./gradlew test` — 94개 통과 (1개 추가)
+- bootRun → curl (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점

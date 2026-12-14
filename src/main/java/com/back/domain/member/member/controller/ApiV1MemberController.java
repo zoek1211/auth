@@ -177,12 +177,17 @@ public class ApiV1MemberController {
      *
      * <p>인증은 글·댓글 API 와 똑같이 {@link Rq#getActor()} — 실패하면 401-1/2/3.
      * 응답은 {@link MemberDto}: 로그인 응답과 달리 apiKey 를 다시 주지 않는다. (이미 가지고 있으니 요청할 수 있었다)
+     *
+     * <p>87강: 내 정보는 <b>최신성</b>이 보장돼야 한다 → 토큰의 값이 아니라 DB 의 값.
+     * JWT 의 claims 는 "발급 시점" 의 사진이다. 그 뒤에 이름을 바꿨다면 토큰은 최대 20분 동안 옛 이름을 갖고 있다.
+     * 게다가 토큰에는 가입일(createDate) 같은 정보가 아예 없다(86강에서 일부러 안 넣음).
      */
     @GetMapping("/me")
     @Transactional(readOnly = true)
     @Operation(summary = "내 정보")
     public RsData<MemberDto> me() {
-        Member actor = rq.getActor();
+        // rq.getActor() 는 인증(누구인가?)에만 쓰고, 보여 줄 정보는 그 id 로 DB 에서 (87강)
+        Member actor = memberService.findById(rq.getActor().getId()).get();
 
         return new RsData<>(
                 "200-1",

@@ -22,7 +22,6 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.notNullValue;
-import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -656,10 +655,11 @@ public class ApiV1MemberControllerTest {
     // ===== 84강: DB 조회 없이 토큰으로 회원 객체 → 남은 문제 재현 =====
 
     @Test
-    @DisplayName("내 정보, 유효한 accessToken 으로 인증하면 가입일이 비어 있다 (84강의 남은 문제, 이름은 86강에서 해결 → 가입일은 87강)")
+    @DisplayName("내 정보, accessToken 으로 인증해도 DB 의 최신 정보 — 가입일·수정일까지 (87강, 84강의 남은 문제 해결)")
     void t23() throws Exception {
-        // 토큰으로 만든 회원 = new Member(id, username, name). DB 를 안 거쳤으니 createDate 는 null
-        // (057 에서는 name 도 null 이었다 → 86강(059)에서 토큰에 name 추가)
+        // 057: 토큰으로 만든 회원(new Member(id, username))이라 name·createDate 가 null
+        // 059: 토큰에 name 추가 → createDate 만 null
+        // 060(87강): 내 정보는 rq.getActor() 의 id 로 DB 에서 다시 찾는다 → 전부 채워진다
         mvc
                 .perform(
                         get("/api/v1/members/me")
@@ -669,9 +669,10 @@ public class ApiV1MemberControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(idOf("user1")))
                 .andExpect(jsonPath("$.data.name").value("유저1"))
-                .andExpect(jsonPath("$.data.createDate").value(nullValue()));
+                .andExpect(jsonPath("$.data.createDate").value(notNullValue()))
+                .andExpect(jsonPath("$.data.modifyDate").value(notNullValue()));
 
-        // 같은 회원을 apiKey 로만 인증하면(토큰 없음) DB 에서 찾으므로 다 채워져 있다
+        // apiKey 로만 인증해도(토큰 없음) 결과가 같다 — 인증 수단과 상관없이 DB 의 값
         mvc
                 .perform(
                         get("/api/v1/members/me")
@@ -680,5 +681,23 @@ public class ApiV1MemberControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.name").value("유저1"))
                 .andExpect(jsonPath("$.data.createDate").value(notNullValue()));
+    }
+
+    @Test
+    @DisplayName("내 정보, 토큰의 name 이 옛 값이어도 응답은 DB 의 현재 이름 (87강: JWT 는 발급 시점의 사진)")
+    void t24() throws Exception {
+        Member user1 = memberService.findByUsername("user1").get();
+        // 이름을 바꾸기 전에 발급된 토큰을 흉내: 서명은 정상, name 만 옛 값
+        String staleAccessToken = Ut.jwt.toString(jwtSecretKey, 60, Map.of("id", user1.getId(), "username", user1.getUsername(), "name", "옛이름"));
+
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .header("Authorization", "Bearer user1 " + staleAccessToken)
+                )
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("유저1"))
+                .andExpect(jsonPath("$.msg").value("유저1님의 정보입니다."));
     }
 }
