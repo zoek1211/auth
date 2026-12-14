@@ -15,12 +15,15 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.blankOrNullString;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
@@ -699,5 +702,81 @@ public class ApiV1MemberControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.name").value("유저1"))
                 .andExpect(jsonPath("$.msg").value("유저1님의 정보입니다."));
+    }
+
+    // ===== 88강: 액세스 토큰이 무효하면 apiKey 로 인증하고 새 토큰을 재발급 =====
+
+    @Test
+    @DisplayName("내 정보, 헤더 Bearer {apiKey} {무효 토큰} → 200 + 응답 헤더 Authorization·accessToken 쿠키로 새 토큰 (88강)")
+    void t25() throws Exception {
+        Member actor = memberService.findByUsername("user1").get();
+
+        MvcResult result = mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .header("Authorization", "Bearer " + actor.getApiKey() + " wrong-access-token")
+                )
+                .andDo(print())
+                .andExpect(handler().methodName("me"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Authorization", not(blankOrNullString())))
+                .andReturn();
+
+        Cookie accessTokenCookie = result.getResponse().getCookie("accessToken");
+        assertThat(accessTokenCookie.getValue()).isNotBlank();
+        assertThat(accessTokenCookie.getPath()).isEqualTo("/");
+        assertThat(accessTokenCookie.isHttpOnly()).isTrue();
+
+        // 헤더와 쿠키는 같은 새 토큰 → 클라이언트는 둘 중 편한 쪽을 쓰면 된다
+        String headerAuthorization = result.getResponse().getHeader("Authorization");
+        assertThat(headerAuthorization).isEqualTo(accessTokenCookie.getValue());
+
+        // 새 토큰은 진짜 user1 의 유효한 토큰 (다음 요청부터 다시 SQL 0회로 인증된다)
+        assertThat(memberService.payload(headerAuthorization))
+                .containsEntry("id", actor.getId())
+                .containsEntry("name", actor.getName());
+    }
+
+    @Test
+    @DisplayName("재발급은 '토큰을 보냈는데 무효' 일 때만 — 유효한 토큰, 토큰 없이 apiKey 만이면 재발급 없음 (88강)")
+    void t26() throws Exception {
+        // 유효한 토큰 → 바꿀 이유가 없다
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .header("Authorization", "Bearer user1 " + accessTokenOf("user1", 60))
+                )
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Authorization"))
+                .andExpect(cookie().doesNotExist("accessToken"));
+
+        // 토큰을 안 보냄 → 토큰을 쓰지 않는 클라이언트일 수 있으니 주지 않는다 (Postman 의 Bearer user1 등)
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .header("Authorization", "Bearer user1")
+                )
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Authorization"))
+                .andExpect(cookie().doesNotExist("accessToken"));
+    }
+
+    @Test
+    @DisplayName("쿠키 방식: 만료된 accessToken 쿠키 + apiKey 쿠키 → 200 + Set-Cookie 로 새 accessToken (브라우저는 할 일이 없다, 88강)")
+    void t27() throws Exception {
+        String expiredAccessToken = accessTokenOf("user2", -1);
+
+        MvcResult result = mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .cookie(new Cookie("apiKey", "user2"), new Cookie("accessToken", expiredAccessToken))
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("유저2"))
+                .andReturn();
+
+        String newAccessToken = result.getResponse().getCookie("accessToken").getValue();
+        assertThat(newAccessToken).isNotEqualTo(expiredAccessToken);
+        assertThat(memberService.payload(newAccessToken)).containsEntry("name", "유저2");
     }
 }

@@ -62,6 +62,10 @@ public class Rq {
      *   <li>accessToken 이 있고 <b>유효</b>하면(우리 키로 서명, 만료 전) → payload 의 id·username·name 으로 회원 객체를 <b>직접</b> 만든다 (84·86강, DB 조회 없음)</li>
      *   <li>아니면(없음, 만료, 위조) → apiKey 로 회원 (V3 까지와 같음). apiKey 는 만료된 액세스 토큰을 대신하는 리프레시 토큰 역할 (60강)</li>
      * </ol>
+     * <p><b>재발급</b> (88강): accessToken 이 <b>있었는데 무효</b>(만료·위조)여서 apiKey 로 인증했다면, 그 회원의 새 액세스 토큰을
+     * 응답 헤더 {@code Authorization} 과 {@code accessToken} 쿠키로 내려 준다. → 다음 요청부터 다시 토큰만으로(SQL 0회) 인증된다.
+     * (accessToken 을 아예 안 보낸 클라이언트에게는 주지 않는다 — 토큰을 쓰지 않는 클라이언트일 수 있다)
+     *
      * 실패하면 {@link ServiceException} → GlobalExceptionHandler 가 RsData + 401 로 응답.
      *
      * <ul>
@@ -104,9 +108,12 @@ public class Rq {
             throw new ServiceException("401-1", "로그인 후 이용해주세요.");
 
         Member member = null;
+        // 88강: "토큰을 보냈는가" 와 "그 토큰이 유효했는가" 를 따로 기억해 둔다 → 아래에서 재발급할지 정한다
+        boolean isAccessTokenExists = !accessToken.isBlank();
+        boolean isAccessTokenValid = false;
 
         // ③ accessToken 우선: 유효하면 apiKey 는 DB 에서 확인하지 않는다
-        if (!accessToken.isBlank()) {
+        if (isAccessTokenExists) {
             Map<String, Object> payload = memberService.payload(accessToken); // 위조·만료·형식 오류 → null
 
             if (payload != null) {
@@ -118,6 +125,8 @@ public class Rq {
                 // (75강의 findById 는 apiKey SELECT 를 id SELECT 로 바꿨을 뿐이었다)
                 // 이 객체에는 id·username·name 만 있다 — 가입일 등 최신 정보가 필요한 곳은 DB 에서 (87강)
                 member = new Member(id, username, name);
+
+                isAccessTokenValid = true;
             }
         }
 
@@ -126,6 +135,17 @@ public class Rq {
             member = memberService
                     .findByApiKey(apiKey)
                     .orElseThrow(() -> new ServiceException("401-3", "API 키가 유효하지 않습니다."));
+        }
+
+        // ⑤ 88강: 토큰을 보냈는데 무효였다 = 만료됐을 가능성이 크다 → apiKey(리프레시 토큰)로 확인한 회원의 새 토큰을 내려 준다
+        //    프론트가 "401 → 재발급 API → 원래 요청 재시도" 를 구현할 필요가 없다. 이 요청은 성공하고, 새 토큰도 함께 받는다.
+        //    - 쿠키 방식(브라우저): Set-Cookie 로 accessToken 쿠키가 자동으로 바뀐다 → 프론트는 할 일이 없다
+        //    - 헤더 방식(앱 등): 응답 헤더 Authorization 의 값으로 저장해 둔 토큰을 바꾼다
+        if (isAccessTokenExists && !isAccessTokenValid) {
+            String actorAccessToken = memberService.genAccessToken(member);
+
+            setCookie("accessToken", actorAccessToken);
+            setHeader("Authorization", actorAccessToken);
         }
 
         return member;
@@ -142,6 +162,18 @@ public class Rq {
                 .ofNullable(req.getHeader(name))          // null 일 수 있는 값을 감싼다
                 .filter(headerValue -> !headerValue.isBlank()) // 빈 값("  ")도 없는 것으로
                 .orElse(defaultValue);
+    }
+
+    /**
+     * 응답 헤더를 설정한다. (88강, 재발급한 액세스 토큰을 {@code Authorization} 헤더로 내려 줄 때)
+     *
+     * <p>{@code addHeader} 가 아니라 {@code setHeader}: 같은 이름이 이미 있으면 <b>덮어쓴다</b>. 한 요청에서 두 번 불려도 헤더는 하나.
+     * null 은 빈 값으로 통일한다 (setCookie 와 같은 규칙).
+     */
+    private void setHeader(String name, String value) {
+        if (value == null) value = "";
+
+        resp.setHeader(name, value);
     }
 
     /**

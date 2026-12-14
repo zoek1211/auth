@@ -3797,6 +3797,70 @@ Member actor = memberService.findById(rq.getActor().getId()).get();
 - `./gradlew test` — 94개 통과 (1개 추가)
 - bootRun → curl (위 캡처)
 
+## 061 · 액세스 토큰이 무효하면 apiKey 로 재발급 (응답 헤더 + 쿠키)
+
+> 변경분: [`060...061`](https://github.com/zoek1211/auth/compare/060...061) · 강의 88강 · 강사 [`088`](https://github.com/jhs512/p-14181-2/tree/088), [`088-2`](https://github.com/jhs512/p-14181-2/tree/088-2)
+
+토큰이 만료되면 지금까지는 apiKey 로 **인증만** 했습니다. 이제 그 자리에서 **새 액세스 토큰을 발급해 응답에 실어 줍니다.**
+다음 요청부터는 다시 토큰만으로(SQL 0회) 인증됩니다. 3부의 마지막 퍼즐입니다.
+
+**바꾼 점**
+- [`Rq.getActor`](https://github.com/zoek1211/auth/blob/061/src/main/java/com/back/global/rq/Rq.java)
+  - `isAccessTokenExists`, `isAccessTokenValid` 두 플래그
+  - 토큰이 **있었는데 무효**면 → `genAccessToken(member)` → `setCookie("accessToken", ...)` + `setHeader("Authorization", ...)`
+- `Rq.setHeader(name, value)` (private) — `resp.setHeader`, null 은 빈 값
+- 테스트 3개: t25(헤더 방식 재발급 — 헤더 == 쿠키, 새 토큰의 payload 가 user1), t26(유효한 토큰·토큰 없음 → 재발급 없음), t27(쿠키 방식 — 만료 쿠키 → 새 쿠키)
+
+**핵심 코드**
+
+```java
+// Rq.getActor (061)
+boolean isAccessTokenExists = !accessToken.isBlank();
+boolean isAccessTokenValid = false;
+
+if (isAccessTokenExists) {
+    Map<String, Object> payload = memberService.payload(accessToken);
+    if (payload != null) {
+        member = new Member(id, username, name);
+        isAccessTokenValid = true;
+    }
+}
+
+if (member == null)
+    member = memberService.findByApiKey(apiKey).orElseThrow(...);   // apiKey = 리프레시 토큰 역할
+
+// 88강: 토큰을 보냈는데 무효였다 = 만료됐을 가능성이 크다 → 새 토큰을 두 곳으로
+if (isAccessTokenExists && !isAccessTokenValid) {
+    String actorAccessToken = memberService.genAccessToken(member);
+
+    setCookie("accessToken", actorAccessToken);      // 브라우저: 쿠키가 자동으로 바뀐다
+    setHeader("Authorization", actorAccessToken);    // 앱 등: 이 값으로 저장해 둔 토큰을 바꾼다
+}
+```
+
+**실행 확인**
+
+![무효 토큰 → 200 + Set-Cookie·Authorization 새 토큰, SQL api_key 1회 / 새 토큰으로 → 인증 SQL 없음 / 유효하면 재발급 없음](docs/images/curl-reissue.png)
+
+**코드 읽기 — 재발급을 누가 하나?** (강의 노트 88강)
+
+| 방식 | 클라이언트가 할 일 |
+|---|---|
+| 프론트가 재발급 | 매 요청마다 `401` 이면 → 재발급 API 호출 → 새 토큰 저장 → **원래 요청 재시도**. 모든 fetch 에 이 로직이 필요하다 |
+| 백엔드가 재발급 v1 (`Authorization` 헤더) | 매 요청에 `Bearer {apiKey} {accessToken}`. 응답에 `Authorization` 헤더가 있으면 저장해 둔 토큰만 교체. **요청은 실패하지 않는다** |
+| 백엔드가 재발급 v2 (쿠키) | **아무것도 없음.** `credentials: "include"` 만. 쿠키가 따라가고, 새 토큰도 `Set-Cookie` 로 자동 교체. HttpOnly 라 JS 가 토큰을 만질 일도 없다 |
+
+- 이 저장소는 v1·v2 를 **둘 다** 지원합니다(헤더가 있으면 헤더, 없으면 쿠키 — 51강). 그래서 재발급도 두 곳으로 보냅니다.
+- **왜 "토큰이 있었는데 무효" 일 때만?** 토큰을 아예 안 보낸 클라이언트(예: Postman 의 `Bearer user1`)는 토큰을 쓰지 않는 쪽일 수 있습니다. 매번 새 토큰을 만들어 주는 것은 낭비입니다(t26).
+- **실행 캡처의 SQL 이 1회인 이유**: `findByApiKey` 로 읽은 회원이 영속성 컨텍스트(1차 캐시)에 있어서, `me()` 의 `findById` 는 SELECT 없이 캐시에서 꺼냅니다(같은 트랜잭션, 83강).
+- **브라우저 JS 로 `Authorization` 응답 헤더를 읽으려면**: 다른 도메인이면 CORS 의 `Access-Control-Expose-Headers: Authorization` 이 필요합니다. 쿠키 방식(v2)은 이 고민이 없습니다. (CORS 는 범위 밖)
+
+**남은 문제** — 실제로 **시간이 지나 만료된** 토큰에서도 되는지는 아직 눈으로 확인하지 않았습니다(테스트는 만료 -1초 토큰) → 062
+
+**확인**
+- `./gradlew test` — 97개 통과 (3개 추가)
+- bootRun → curl -i (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점
