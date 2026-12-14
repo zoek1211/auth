@@ -144,14 +144,26 @@ public class AuthTokenServiceTest {
                 .containsAllEntriesOf(
                         Map.of(
                                 "id", memberUser1.getId(),
-                                "username", memberUser1.getUsername()
+                                "username", memberUser1.getUsername(),
+                                "name", memberUser1.getName() // 86강
                         )
                 );
-        // Ut.jwt.payload 와 달리 회원 식별 정보만 (iat·exp 없음)
-        assertThat(parsedPayload).containsOnlyKeys("id", "username");
+        // Ut.jwt.payload 와 달리 회원 정보만 (iat·exp 없음)
+        assertThat(parsedPayload).containsOnlyKeys("id", "username", "name");
 
         // 무효 토큰이면 null (049 의 Ut.jwt.payload 규칙 그대로)
         assertThat(authTokenService.payload(accessToken + "x")).isNull();
+    }
+
+    @Test
+    @DisplayName("name 이 없는 토큰(86강 이전에 발급된 형식)은 서명이 맞아도 payload null → apiKey 로 인증하게 (강의에 없음)")
+    void t7() {
+        // 서명·만료는 정상이지만 claims 가 {id, username} 뿐인 토큰
+        String oldFormat = Ut.jwt.toString(secret, expireSeconds, Map.of("id", 3, "username", "user1"));
+
+        assertThat(Ut.jwt.isValid(secret, oldFormat)).isTrue();
+        // Map.of(..., "name", null) 은 NPE(→ 500) 이므로, 필요한 claim 이 빠진 토큰은 "무효" 로 본다
+        assertThat(authTokenService.payload(oldFormat)).isNull();
     }
 
     @Test

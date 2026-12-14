@@ -1,7 +1,6 @@
 package com.back.domain.post.post.controller;
 
 import com.back.domain.member.member.entity.Member;
-import com.back.domain.member.member.service.MemberService;
 import com.back.domain.post.post.dto.PostDto;
 import com.back.domain.post.post.entity.Post;
 import com.back.domain.post.post.service.PostService;
@@ -33,7 +32,6 @@ import java.util.List;
 @SecurityRequirement(name = "bearerAuth")
 public class ApiV1PostController {
     private final PostService postService;
-    private final MemberService memberService; // 85강: 작성자 이름을 DB 에서 (임시)
     // 요청 스코프 빈이지만 싱글톤 컨트롤러에 주입할 수 있다 → 실제로는 프록시가 들어온다. (31~32강)
     // MemberService 는 더 이상 필요 없다: 회원 찾기는 Rq 가 한다. (33강)
     private final Rq rq;
@@ -107,9 +105,9 @@ public class ApiV1PostController {
         // 이제 헤더 해석·회원 조회·401 처리는 전부 Rq 안에 있다.
         // → 인증 방식이 바뀌어도(쿠키, JWT ...) Rq 한 곳만 고치면 된다.
         //
-        // 85강: 84강부터 토큰으로 인증하면 rq.getActor() 는 id·username 만 있는 "사본" 이다.
-        // 응답의 작성자 이름(authorName)을 채우려고 id 로 DB 의 진짜 회원을 다시 찾는다. (임시 — 86강에서 토큰에 name 을 넣어 제거)
-        Member actor = memberService.findById(rq.getActor().getId()).get();
+        // 85강에서는 작성자 이름 때문에 findById 로 DB 의 진짜 회원을 다시 찾았다.
+        // 86강: 토큰에 name 이 들어 있어 rq.getActor() 만으로 이름까지 있다 → 다시 SQL 0회로 인증
+        Member actor = rq.getActor();
 
         Post post = postService.write(actor, reqBody.title, reqBody.content);
 

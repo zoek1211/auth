@@ -3704,6 +3704,62 @@ Member actor = memberService.findById(rq.getActor().getId()).get();
 - `./gradlew test` — 92개 통과
 - bootRun → curl (위 캡처)
 
+## 059 · JWT claims 에 name 추가, 글 작성은 다시 rq.getActor() 만
+
+> 변경분: [`058...059`](https://github.com/zoek1211/auth/compare/058...059) · 강의 86강 · 강사 [`086`](https://github.com/jhs512/p-14181-2/tree/086), [`086-2`](https://github.com/jhs512/p-14181-2/tree/086-2), [`086-3`](https://github.com/jhs512/p-14181-2/tree/086-3)
+
+작성자 이름은 글·댓글 응답마다 필요합니다. 매번 `findById`(058) 하느니 **토큰에 `name` 을 넣는 것이 가성비가 좋다**는 것이 86강의 결론입니다.
+
+**바꾼 점**
+- [`AuthTokenService`](https://github.com/zoek1211/auth/blob/059/src/main/java/com/back/domain/member/member/service/AuthTokenService.java)
+  - `genAccessToken`: payload `{id, username, name}`
+  - `payload`: `name` 도 꺼낸다. **`username`·`name` 이 없는 토큰은 null**(무효) — 강사 코드에 없는 처리
+- [`Member`](https://github.com/zoek1211/auth/blob/059/src/main/java/com/back/domain/member/member/entity/Member.java) — `Member(int id, String username, String name)`, `setName(name)`
+- [`Rq.getActor`](https://github.com/zoek1211/auth/blob/059/src/main/java/com/back/global/rq/Rq.java) — `new Member(id, username, name)`
+- [`ApiV1PostController.write`](https://github.com/zoek1211/auth/blob/059/src/main/java/com/back/domain/post/post/controller/ApiV1PostController.java) — 다시 `rq.getActor()` 만 (058 의 `MemberService` 주입 제거)
+- 테스트: `AuthTokenServiceTest` t4(`containsOnlyKeys("id","username","name")`), **t7**(name 없는 옛 형식 토큰 → null),
+  회원 t18·t19·t21·t22 에 이름 확인 복귀, t23 은 이제 "가입일만 null"
+
+**핵심 코드**
+
+```java
+// AuthTokenService (059)
+String genAccessToken(Member member) {
+    ...
+    return Ut.jwt.toString(secret, expireSeconds,
+            Map.of("id", id, "username", username, "name", name));   // 86강: name 추가
+}
+
+Map<String, Object> payload(String accessToken) {
+    ...
+    String name = (String) parsedPayload.get("name");
+
+    // 86강 이전 형식({id, username})의 토큰 → name 이 null → Map.of 가 NPE(500)
+    // "필요한 정보가 없는 토큰" = 무효로 본다 → Rq 는 apiKey 로 인증 (이 저장소에서 추가)
+    if (username == null || name == null) return null;
+
+    return Map.of("id", id, "username", username, "name", name);
+}
+```
+
+**실행 확인** — 토큰의 payload 에 `name` 이 보이고, 글 작성의 회원 SELECT 가 다시 사라졌습니다
+
+![payload = {username, id, name, iat, exp} / 토큰으로 글 작성 → insert post 만](docs/images/curl-jwt-name.png)
+
+**코드 읽기 — 86강: 정보표현 vs 쿼리 줄이기**
+- 이번엔 쿼리를 줄이려고 claims 를 늘렸지만, **"쿼리를 최대한 줄여야 한다" 는 강박은 갖지 말자**는 것이 강의의 당부입니다.
+- 둘이 충돌하면 **무조건 정보표현**이 이깁니다. 응답에 무엇을 담을지는 프론트엔드와의 약속이고, 쿼리가 몇 번 더 실행되는 것은 각 쿼리를 최적화하면 문제가 되지 않습니다.
+- `name` 정도는 거의 모든 응답에 쓰이고 짧으니 넣을 만하지만, 가입일처럼 가끔 쓰는 정보까지 넣으면 모든 요청의 쿠키가 무거워집니다(85강).
+- **옛 토큰 처리**: 059 를 배포하는 순간, 이미 발급된 `{id, username}` 토큰을 가진 사용자가 있습니다. 강사 코드는 `Map.of(..., "name", null)` 에서 NPE(500)가 납니다.
+  이 저장소는 그런 토큰을 "무효" 로 보고 apiKey 로 인증합니다(t7). 다음 커밋(061, 88강)부터는 그 자리에서 **새 형식 토큰이 재발급**됩니다.
+- `setName` 이 nickname 에 저장하는 것은 `getName` 이 nickname 을 돌려주는 것(7강)의 짝입니다. "이름 = nickname" 이라는 사실을 두 메서드만 압니다.
+
+**남은 문제** — 내 정보를 토큰으로 조회하면 `createDate`·`modifyDate` 가 null (회원 t23) → 060
+
+**확인**
+- `./gradlew test` — 93개 통과 (1개 추가)
+- bootRun → JWT 디코딩 + curl SQL 로그 (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점

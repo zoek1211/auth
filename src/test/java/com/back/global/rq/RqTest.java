@@ -185,7 +185,7 @@ public class RqTest {
     @DisplayName("유효한 accessToken 이면 DB 에 없는 회원이라도 getActor 가 돌려준다 = DB 를 조회하지 않았다는 증거 (84강)")
     void t8() {
         // 우리 시크릿으로 서명했지만 DB 에는 없는 회원(id 999999)의 토큰. 서명이 맞으니 "믿을 수 있는" payload 다 (76강)
-        String ghostAccessToken = Ut.jwt.toString(jwtSecretKey, 60, Map.of("id", 999999, "username", "ghost"));
+        String ghostAccessToken = Ut.jwt.toString(jwtSecretKey, 60, Map.of("id", 999999, "username", "ghost", "name", "유령"));
 
         MockHttpServletRequest request = new MockHttpServletRequest();
         // apiKey 자리도 아무 값 — 토큰이 유효하면 apiKey 는 DB 로 확인하지 않는다 (81강)
@@ -196,6 +196,7 @@ public class RqTest {
 
         assertThat(actor.getId()).isEqualTo(999999);
         assertThat(actor.getUsername()).isEqualTo("ghost");
+        assertThat(actor.getName()).isEqualTo("유령"); // 86강: name 도 토큰에서
         // DB 에서 왔다면 채워져 있을 값들이 비어 있다 → payload 만으로 만든 "신분증 사본"
         assertThat(actor.getCreateDate()).isNull();
         assertThat(actor.getApiKey()).isNull();

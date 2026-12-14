@@ -46,20 +46,21 @@ public class Member extends BaseEntity {
     private String apiKey;
 
     /**
-     * 액세스 토큰(JWT) payload 로 만드는 회원. <b>DB 를 거치지 않는다.</b> (84강)
+     * 액세스 토큰(JWT) payload 로 만드는 회원. <b>DB 를 거치지 않는다.</b> (84강, 86강에서 name 추가)
      *
      * <p>검증에 성공한 토큰의 {@code id}·{@code username} 은 우리 시크릿 키로 서명된 값이라 믿을 수 있다(76강).
      * 그래서 {@code findById} 로 SELECT 하지 않고 바로 객체를 만든다 → 인증에 SQL 0회.
      *
      * <p>주의: JPA 가 관리하는 엔티티(영속 상태)가 아니라 "신분증 사본" 이다.
      * <ul>
-     *   <li>{@code id}, {@code username} 외의 필드(nickname, createDate, apiKey 등)는 비어 있다 → 85·87강의 문제</li>
+     *   <li>{@code id}, {@code username}, {@code name} 외의 필드(createDate, apiKey 등)는 비어 있다 → 87강의 문제</li>
      *   <li>글 작성자 등 연관관계로 넘기면 Hibernate 는 id 가 있는 "준영속(detached)" 객체로 보고 FK(author_id)만 저장한다</li>
      * </ul>
      */
-    public Member(int id, String username) {
+    public Member(int id, String username, String name) {
         setId(id); // 084-2: 부모의 id 를 직접 건드리지 않고 protected 세터로
         this.username = username;
+        setName(name); // 86강: 토큰의 name 으로 → 글 작성 응답의 작성자 이름이 DB 없이 채워진다
     }
 
     public Member(String username, String password, String nickname) {
@@ -78,6 +79,14 @@ public class Member extends BaseEntity {
      */
     public String getName() {
         return nickname;
+    }
+
+    /**
+     * "이름" 을 바꾼다. (86강) {@link #getName()} 의 짝 — 이름이 nickname 에 저장된다는 사실을 이 두 메서드만 안다.
+     * 지금은 토큰으로 회원 객체를 만들 때만 쓴다.
+     */
+    public void setName(String name) {
+        this.nickname = name;
     }
 
     /**
