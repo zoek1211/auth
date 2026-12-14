@@ -300,6 +300,107 @@
           "response": []
         },
         {
+          "name": "내 정보 - 무효 accessToken → 재발급 (88강)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 콜렉션 레벨 스크립트가 먼저 실행되어 {{accessToken}} 은 이미 새 토큰이다",
+                  "const newAccessToken = pm.response.headers.get(\"Authorization\");",
+                  "",
+                  "pm.test(\"200, 응답 헤더 Authorization 에 새 JWT\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(newAccessToken).to.be.a(\"string\");",
+                  "  pm.expect(newAccessToken.split(\".\")).to.have.lengthOf(3);",
+                  "});",
+                  "",
+                  "pm.test(\"accessToken 쿠키도 같은 새 토큰, 콜렉션 변수도 교체됨\", () => {",
+                  "  const setCookie = pm.response.headers.filter(h => h.key.toLowerCase() === \"set-cookie\").map(h => h.value).join(\"\\n\");",
+                  "  pm.expect(setCookie).to.include(\"accessToken=\" + newAccessToken);",
+                  "  pm.expect(pm.collectionVariables.get(\"accessToken\")).to.eql(newAccessToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/members/me",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "members",
+                "me"
+              ]
+            },
+            "description": "88강. Authorization: Bearer {apiKey} {무효 토큰}. 토큰이 무효하면 apiKey 로 인증하고, 새 액세스 토큰을 응답 헤더 Authorization 과 accessToken 쿠키로 준다. 콜렉션의 Post-response 스크립트가 {{accessToken}} 을 새 토큰으로 바꾼다.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{apiKey}} wrong-access-token",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "내 정보 - 재발급 받은 토큰으로 (88강)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 유저1, 새 토큰이 유효하므로 재발급 없음\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.name).to.eql(\"유저1\");",
+                  "  pm.expect(pm.response.headers.has(\"Authorization\")).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/members/me",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "members",
+                "me"
+              ]
+            },
+            "description": "88강. 앞 요청에서 교체된 {{accessToken}} 으로. apiKey 가 틀려도 새 토큰이 유효하므로 유저1, 재발급은 없다.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "wrong-api-key {{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "내 정보 - 인증 없음 (401-1)",
           "event": [
             {
@@ -1142,5 +1243,27 @@
         "type": "string"
       }
     ]
-  }
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// 88강: 모든 요청의 Post-response — 응답 헤더에 새로 발급된 액세스 토큰이 있으면 콜렉션 변수를 갱신한다.",
+          "// 서버는 accessToken 이 무효(만료·위조)했고 apiKey 로 인증했을 때만 Authorization 응답 헤더를 준다.",
+          "const accessToken = pm.response.headers.get(\"Authorization\");",
+          "",
+          "// ✅ 헤더가 없으면 종료 (대부분의 응답)",
+          "if (!accessToken) {",
+          "  return;",
+          "}",
+          "",
+          "// ✅ 컬렉션 변수 저장 → 이후 {{accessToken}} 을 쓰는 요청은 새 토큰으로",
+          "pm.collectionVariables.set(\"accessToken\", accessToken);",
+          "console.log(`accessToken 교체 : ${accessToken}`);"
+        ]
+      }
+    }
+  ]
 }

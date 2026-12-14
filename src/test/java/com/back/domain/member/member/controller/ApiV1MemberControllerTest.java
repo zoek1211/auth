@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Arrays;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -778,5 +779,51 @@ public class ApiV1MemberControllerTest {
         String newAccessToken = result.getResponse().getCookie("accessToken").getValue();
         assertThat(newAccessToken).isNotEqualTo(expiredAccessToken);
         assertThat(memberService.payload(newAccessToken)).containsEntry("name", "유저2");
+    }
+
+    // ===== 89강: 정말로 만료되면 재발급되는가 — 브라우저 흐름 전체 =====
+
+    @Test
+    @DisplayName("로그인 → (20분 경과: 토큰 만료) → 요청 성공 + 새 토큰 쿠키 → 새 토큰으로 다시 SQL 없이 (89강, 브라우저 흐름)")
+    void t28() throws Exception {
+        // 1) 로그인: 브라우저는 apiKey·accessToken 쿠키를 받아 둔다
+        Cookie[] loginCookies = mvc
+                .perform(
+                        post("/api/v1/members/login")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "username": "user1",
+                                            "password": "1234"
+                                        }
+                                        """)
+                )
+                .andReturn()
+                .getResponse()
+                .getCookies();
+        Cookie apiKeyCookie = Arrays.stream(loginCookies).filter(c -> c.getName().equals("apiKey")).findFirst().get();
+
+        // 2) 20분이 지났다고 치고, accessToken 쿠키를 "이미 만료된 user1 토큰" 으로 바꿔 보낸다
+        //    (89강은 만료를 10초로 줄여 실제로 기다렸다. 테스트는 기다리지 않으려고 만료 시각이 과거인 토큰을 만든다)
+        MvcResult afterExpire = mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .cookie(apiKeyCookie, new Cookie("accessToken", accessTokenOf("user1", -1)))
+                )
+                .andExpect(status().isOk()) // 만료됐어도 요청은 실패하지 않는다 — apiKey 가 대신 인증
+                .andReturn();
+
+        Cookie reissuedCookie = afterExpire.getResponse().getCookie("accessToken");
+        assertThat(reissuedCookie).isNotNull();
+
+        // 3) 브라우저는 Set-Cookie 로 받은 새 토큰을 다음 요청에 싣는다 → 유효하므로 재발급 없음
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .cookie(apiKeyCookie, reissuedCookie)
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("유저1"))
+                .andExpect(cookie().doesNotExist("accessToken"));
     }
 }

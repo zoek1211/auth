@@ -3861,6 +3861,54 @@ if (isAccessTokenExists && !isAccessTokenValid) {
 - `./gradlew test` — 97개 통과 (3개 추가)
 - bootRun → curl -i (위 캡처)
 
+## 062 · 실제 만료 → 재발급 확인 (Postman 응답 헤더로 토큰 갱신)
+
+> 변경분: [`061...062`](https://github.com/zoek1211/auth/compare/061...062) · 강의 89강 · 강사 [`089`](https://github.com/jhs512/p-14181-2/tree/089), [`089-2`](https://github.com/jhs512/p-14181-2/tree/089-2)
+
+정말로 **시간이 지나** 만료된 토큰도 재발급되는지 눈으로 확인합니다. 강사는 설정 파일의 만료를 10초로 바꿨다가(089) 20분으로 되돌립니다(089-2).
+이 저장소는 설정 파일은 건드리지 않고 **실행 인자**로 10초를 줍니다. 결과가 같고 되돌릴 커밋도 필요 없습니다.
+
+**바꾼 점**
+- [`postman/auth.postman_collection.json`](https://github.com/zoek1211/auth/blob/062/postman/auth.postman_collection.json)
+  - **콜렉션 레벨 Post-response 스크립트**: 응답 헤더 `Authorization` 이 있으면 `{{accessToken}}` 교체 (강의 노트 88강)
+  - `내 정보 - 무효 accessToken → 재발급 (88강)`: `Bearer {{apiKey}} wrong-access-token` → 새 토큰이 헤더·쿠키·콜렉션 변수에
+  - `내 정보 - 재발급 받은 토큰으로 (88강)`: `Bearer wrong-api-key {{accessToken}}` → 200 유저1, 재발급 없음
+- 회원 **t28**: 로그인 → (만료) → 요청 성공 + 새 쿠키 → 새 쿠키로 재발급 없이 — 브라우저 흐름 전체
+
+**핵심 코드**
+
+```js
+// Postman 콜렉션 Post-response (모든 요청 뒤에 실행)
+const accessToken = pm.response.headers.get("Authorization");
+
+if (!accessToken) {      // 대부분의 응답은 여기서 끝
+  return;
+}
+
+pm.collectionVariables.set("accessToken", accessToken);   // 이후 {{accessToken}} 은 새 토큰
+```
+
+**실행 확인 ① — 만료 10초** (`--custom.accessToken.expirationSeconds=10`, curl 의 쿠키 저장소 `jar` = 브라우저)
+
+![로그인 → 바로: id SELECT / 11초 후: Set-Cookie 새 토큰 + api_key SELECT / 그 직후: 다시 id SELECT](docs/images/curl-expire-10s.png)
+
+**실행 확인 ② — Postman CLI** (2회 연속 requests 24 · assertions 29 · failed 0)
+
+![재발급 요청에서 accessToken 교체 로그, 다음 요청은 재발급 없음](docs/images/postman-reissue.png)
+
+**코드 읽기**
+- **사용자는 아무것도 하지 않았습니다.** 11초 뒤 요청도 200 이고, 쿠키 저장소의 토큰만 조용히 바뀌었습니다. 이것이 88강 표의 "백엔드 재발급 v2(쿠키)" 입니다.
+- **설정은 실행 인자로 덮어쓸 수 있다**: 스프링 부트는 `--키=값` 실행 인자가 `application.yaml` 보다 우선합니다. 실험 때문에 설정 파일을 바꿨다 되돌리는 커밋 두 개(089, 089-2)가 필요 없습니다.
+  운영에서 시크릿 키를 환경 변수로 덮어쓰는 것(V4 Open Question 3)도 같은 원리입니다.
+- **Postman 콜렉션 스크립트의 실행 순서**: 콜렉션 → 폴더 → 요청 순으로 실행됩니다. 그래서 요청의 테스트에서 이미 교체된 `{{accessToken}}` 을 확인할 수 있습니다.
+- t28 은 기다리지 않으려고 "만료 시각이 과거인 토큰" 으로 20분 경과를 흉내 냅니다. 서버 입장에서 둘은 같습니다(`exp` 만 봄).
+
+**Part A 완료** — 3부 「Access Token(JWT)」 끝. 유효한 토큰: 인증 SQL 0회 / 만료·위조: apiKey 로 인증 + 재발급 / apiKey 없음: 401-1.
+
+**확인**
+- `./gradlew test` — 98개 통과 (1개 추가)
+- bootRun(만료 10초) → curl (캡처 ①), Postman CLI 2회 연속 (캡처 ②)
+
 ---
 
 ## 자주 헷갈리는 점
