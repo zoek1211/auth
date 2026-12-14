@@ -4117,6 +4117,91 @@ public AdmPostCountResBody count() {
 - Postman CLI — requests 28 · assertions 33 · failed 0
 - bootRun → Swagger UI (위 캡처)
 
+## 068 · 스프링 시큐리티 도입 + SecurityConfig (전부 허용, CSRF off, H2 iframe)
+
+> 변경분: [`067...068`](https://github.com/zoek1211/auth/compare/067...068) · 강의 96~103강 · 강사 [`096`](https://github.com/jhs512/p-14181-2/tree/096), [`097`](https://github.com/jhs512/p-14181-2/tree/097)
+
+**바꾼 점**
+- [`build.gradle.kts`](https://github.com/zoek1211/auth/blob/068/build.gradle.kts) — `spring-boot-starter-security`, `spring-boot-starter-security-test` (버전은 부트가 관리)
+- [`SecurityConfig`](https://github.com/zoek1211/auth/blob/068/src/main/java/com/back/global/security/SecurityConfig.java) (신규) — `permitAll`, `frameOptions(sameOrigin)`, `csrf.disable`
+- [`SecurityConfigTest`](https://github.com/zoek1211/auth/blob/068/src/test/java/com/back/global/security/SecurityConfigTest.java) (신규, 강의에 없음) — 공개 API 200·`WWW-Authenticate` 없음, CSRF 토큰 없이 POST 200, `X-Frame-Options: SAMEORIGIN`
+
+강사는 의존성(096)과 설정(097)을 나눴지만, 의존성만 넣으면 **테스트 107개 중 76개가 실패**합니다(401·302). 각 커밋은 테스트를 통과해야 하므로 한 커밋으로 합치고, 096 상태는 아래 캡처로 남겼습니다.
+
+**96강 — 의존성만 넣었을 때** (아무 설정 없음)
+
+![콘솔에 generated security password / 글 목록 401 + WWW-Authenticate: Basic / 로그인 API 도 401 / 브라우저 요청은 302 /login](docs/images/curl-security-default.png)
+
+브라우저로 `/api/v1/posts` 를 열면 시큐리티가 만든 로그인 폼으로 보내집니다.
+
+![Please sign in — 시큐리티 기본 로그인 폼](docs/images/security-default-login.png)
+
+**핵심 코드**
+
+```java
+// SecurityConfig (068)
+@Bean
+public SecurityFilterChain filterChain(HttpSecurity http) {
+    http
+            .authorizeHttpRequests(auth -> auth
+                    .requestMatchers("/favicon.ico").permitAll()
+                    .requestMatchers("/h2-console/**").permitAll()
+                    .requestMatchers("/**").permitAll()          // 지금은 전부 허용 — 인가는 아직 컨트롤러가
+                    .anyRequest().authenticated()
+            )
+            .headers(headers -> headers
+                    .frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)   // H2 콘솔은 iframe
+            )
+            .csrf(AbstractHttpConfigurer::disable);              // 98강
+
+    return http.build();
+}
+```
+
+**97강 — 설정 후**
+
+![글 목록 200 + X-Frame-Options SAMEORIGIN / CSRF 토큰 없이 로그인 200](docs/images/curl-security-config.png)
+
+**코드 읽기 — 96~103강 이론**
+- **96강 — 시큐리티는 우리를 모른다**: 의존성을 넣는 순간 시큐리티는 "로그인한 사람만 모든 기능" 이라는 **자기 규칙**으로 움직입니다.
+  자체 user 테이블(콘솔의 generated password)을 갖고, 우리 apiKey·JWT·쿠키는 모릅니다. 그래서 우리 로그인 API 조차 막혔습니다.
+
+  | | 직접 구현(지금) | 스프링 시큐리티(목표) |
+  |---|---|---|
+  | 방식 | 컨트롤러 안의 if 문 | 설정·어노테이션으로 **선언** |
+  | 위치 | 각 액션 메서드 | **필터** — 컨트롤러 전 |
+  | 변경 | 여러 곳 수정 | 설정 한 곳 |
+  | 일관성 | 개발자마다 다름 | 프레임워크가 보장 |
+- **97강 — 설정 세 가지**
+  - `permitAll`: 아직 시큐리티가 우리 인증을 이해하지 못하므로 일단 다 열고, 지금처럼 컨트롤러가 인증·인가합니다.
+  - `frameOptions(sameOrigin)`: 시큐리티는 기본으로 `X-Frame-Options: DENY`(클릭재킹 방어)를 붙입니다. H2 콘솔은 화면을 iframe 으로 그리므로 같은 사이트 안에서는 허용.
+  - `csrf.disable`: 켜 두면 POST·PUT·DELETE 에 시큐리티가 발급한 CSRF 토큰이 필요합니다. REST API 는 그 토큰을 받을 폼 페이지가 없습니다.
+- **98강 — REST API 에서 CSRF 방어를 안 해도 되는 이유, 쿠키의 SameSite**
+
+  | SameSite | 쿠키 전송 | 보안 |
+  |---|---|---|
+  | `None` | 다른 사이트에서 온 요청에도 (HTTPS 필수) | 낮음 |
+  | `Lax` (2020년 이후 브라우저 **기본값**) | 같은 사이트 + 다른 사이트의 **링크·GET 폼**만 | 보통 |
+  | `Strict` | 같은 사이트만 | 높음 |
+
+  CSRF 는 "다른 사이트가 내 브라우저의 쿠키를 이용해 몰래 **POST**" 하는 공격입니다. `Lax` 면 다른 사이트의 POST 에는 쿠키가 실리지 않습니다.
+  전제: 상태를 바꾸는 요청은 GET 이 아닌 POST·PUT·DELETE 로(이 API 가 그렇다), CORS 로 허용 도메인을 엄격히.
+
+  | 상황 | 추천 저장소 |
+  |---|---|
+  | 프론트·백 도메인을 맞출 수 있다 (`www.slog.gg` ↔ `api.slog.gg`) | **쿠키**(HttpOnly, SameSite=Lax) + fetch `credentials: "include"` |
+  | 그 외 | **localStorage** + `Authorization` 헤더 |
+- **99강 — 미래의 모습**: `ApiV1AdmPostController` 에서 `rq` 와 첫 세 줄이 사라진 코드(067 참고). 지금: 요청 → **컨트롤러에서** 인증·인가 / 목표: 요청 → **시큐리티가** 인증·인가 → 컨트롤러.
+  시큐리티가 모르는 것: DB(Member), JWT(accessToken), apiKey(refreshToken), 둘을 같이 쓴다는 것, 헤더와 쿠키를 둘 다 허용한다는 것.
+- **100강 — 필터와 인터셉터**: 필터는 요청이 서버에 닿자마자(DispatcherServlet 전) 가로채는 "정문 경비", 인터셉터는 그 다음(컨트롤러 직전)의 "교실 앞 선생님". 시큐리티의 인증·인가는 **필터**에서 일어납니다. 권한이 없으면 액션 메서드는 아예 실행되지 않습니다.
+- **101~103강 — 우리가 시큐리티에 맞춘다**: 시큐리티의 필터 중 `UsernamePasswordAuthenticationFilter` 근처에서 "인증됐나" 를 판단합니다. 그 **전에** 우리 필터가 JWT·apiKey 를 해석해 시큐리티가 이해하는 형태로 바꿔 줘야 합니다.
+  타임리프(폼 로그인·세션)는 시큐리티 기본 기능만으로 되지만, REST API + JWT 는 이 "번역" 작업이 필요해서 일이 많습니다 → 070~073.
+
+**확인**
+- `./gradlew test` — 110개 통과 (3개 추가). 의존성만 넣은 상태에서는 76개 실패를 확인한 뒤 설정을 추가
+- Postman CLI — requests 28 · assertions 33 · failed 0
+- bootRun → curl (위 캡처 2장), 브라우저 기본 로그인 폼
+
 ---
 
 ## 자주 헷갈리는 점
