@@ -650,4 +650,68 @@ public class ApiV1PostControllerTest {
                 .andExpect(jsonPath("$.data.authorId").value(actor.getId()))
                 .andExpect(jsonPath("$.data.authorName").value(actor.getName()));
     }
+
+    // ===== 81강: accessToken 이 유효하면 apiKey 가 틀려도 요청은 성공한다 =====
+
+    @Test
+    @DisplayName("글 작성, 헤더 Bearer {틀린 apiKey} {유효한 accessToken} → 201-1, 작성자 = 토큰의 주인 (81강)")
+    void t23() throws Exception {
+        Member actor = memberService.findByUsername("user1").get();
+        // 로그인 응답과 똑같은 방법으로 만든 진짜 토큰 (74강)
+        String actorAccessToken = memberService.genAccessToken(actor);
+
+        ResultActions resultActions = mvc
+                .perform(
+                        post("/api/v1/posts")
+                                // apiKey 자리는 아무 값. 토큰이 "우리가 발급한 user1" 을 이미 증명하므로 apiKey 는 DB 로 확인하지 않는다
+                                .header("Authorization", "Bearer wrong-api-key " + actorAccessToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "title": "제목",
+                                            "content": "내용"
+                                        }
+                                        """)
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(handler().handlerType(ApiV1PostController.class))
+                .andExpect(handler().methodName("write"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.resultCode").value("201-1"))
+                .andExpect(jsonPath("$.data.authorId").value(actor.getId()))
+                .andExpect(jsonPath("$.data.authorName").value(actor.getName()));
+    }
+
+    @Test
+    @DisplayName("글 작성, 쿠키 apiKey=틀림 + accessToken=유효 → 201-1 (81강, 브라우저 흐름)")
+    void t24() throws Exception {
+        Member actor = memberService.findByUsername("user1").get();
+        String actorAccessToken = memberService.genAccessToken(actor);
+
+        ResultActions resultActions = mvc
+                .perform(
+                        post("/api/v1/posts")
+                                .cookie(
+                                        new Cookie("apiKey", "wrong-api-key"),
+                                        new Cookie("accessToken", actorAccessToken)
+                                )
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "title": "제목",
+                                            "content": "내용"
+                                        }
+                                        """)
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(handler().handlerType(ApiV1PostController.class))
+                .andExpect(handler().methodName("write"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.authorId").value(actor.getId()))
+                .andExpect(jsonPath("$.data.authorName").value(actor.getName()));
+    }
 }
