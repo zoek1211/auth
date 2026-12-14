@@ -59,7 +59,7 @@ public class Rq {
      *
      * <p>회원을 정하는 순서 (75강 "accessToken 우선, apiKey 필수"):
      * <ol>
-     *   <li>accessToken 이 있고 <b>유효</b>하면(우리 키로 서명, 만료 전) → payload 의 id 로 회원</li>
+     *   <li>accessToken 이 있고 <b>유효</b>하면(우리 키로 서명, 만료 전) → payload 의 id·username 으로 회원 객체를 <b>직접</b> 만든다 (84강, DB 조회 없음)</li>
      *   <li>아니면(없음, 만료, 위조) → apiKey 로 회원 (V3 까지와 같음). apiKey 는 만료된 액세스 토큰을 대신하는 리프레시 토큰 역할 (60강)</li>
      * </ol>
      * 실패하면 {@link ServiceException} → GlobalExceptionHandler 가 RsData + 401 로 응답.
@@ -111,9 +111,12 @@ public class Rq {
 
             if (payload != null) {
                 int id = (int) payload.get("id");
-                // 임시 코드: 아직은 id 로 SELECT 한다. (apiKey SELECT 를 id SELECT 로 바꿨을 뿐)
-                // 76강 이후 payload(id, username)만으로 회원 객체를 만들어 DB 조회를 없앤다.
-                member = memberService.findById(id).orElse(null);
+                String username = (String) payload.get("username");
+
+                // 84강: findById 없이 payload 로 바로 회원 객체를 만든다 → 유효한 토큰이면 인증에 SQL 0회.
+                // (75강의 findById 는 apiKey SELECT 를 id SELECT 로 바꿨을 뿐이었다)
+                // 대신 이 객체에는 id·username 만 있다 — 이름·가입일이 필요한 곳은 85~87강에서 해결
+                member = new Member(id, username);
             }
         }
 

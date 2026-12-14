@@ -69,7 +69,8 @@ public class MemberService {
         return authTokenService.payload(accessToken);
     }
 
-    // 75강: 액세스 토큰 payload 의 id 로 회원 찾기 (임시: 76강 이후 DB 조회 없이 회원 객체를 만든다)
+    // id 로 회원 찾기. 75강에서 Rq 가 쓰려고 추가 → 84강부터 Rq 는 DB 없이 토큰으로 회원 객체를 만들어 여기를 안 쓴다.
+    // DB 의 "진짜" 회원이 필요할 때(이름·가입일 등 토큰에 없는 정보) 쓴다. (85·87강)
     public Optional<Member> findById(int id) {
         return memberRepository.findById(id);
     }

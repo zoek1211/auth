@@ -21,6 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -525,6 +527,11 @@ public class ApiV1MemberControllerTest {
 
     // ===== 75강: getActor — accessToken 우선, apiKey 필수 =====
 
+    /** 테스트용: 샘플 회원의 id */
+    private int idOf(String username) {
+        return memberService.findByUsername(username).get().getId();
+    }
+
     /** 테스트용: 설정 파일의 시크릿으로 username 회원의 액세스 토큰을 만든다. expireSeconds 가 음수면 이미 만료된 토큰. */
     private String accessTokenOf(String username, int expireSeconds) {
         Member member = memberService.findByUsername(username).get();
@@ -542,7 +549,8 @@ public class ApiV1MemberControllerTest {
                 )
                 .andDo(print())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.name").value("유저1"));
+                // 84강(057)부터 토큰으로 만든 회원에는 이름이 없다 → "누구인지" 는 id 로 확인 (이름은 86강)
+                .andExpect(jsonPath("$.data.id").value(idOf("user1")));
     }
 
     @Test
@@ -555,7 +563,7 @@ public class ApiV1MemberControllerTest {
                 )
                 .andDo(print())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.name").value("유저1"));
+                .andExpect(jsonPath("$.data.id").value(idOf("user1")));
     }
 
     @Test
@@ -599,7 +607,7 @@ public class ApiV1MemberControllerTest {
                 )
                 .andDo(print())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.name").value("유저3"));
+                .andExpect(jsonPath("$.data.id").value(idOf("user3")));
 
         mvc
                 .perform(
@@ -637,6 +645,34 @@ public class ApiV1MemberControllerTest {
                                 .cookie(cookies)
                 )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.name").value("유저2"));
+                .andExpect(jsonPath("$.data.id").value(idOf("user2")));
+    }
+
+    // ===== 84강: DB 조회 없이 토큰으로 회원 객체 → 남은 문제 재현 =====
+
+    @Test
+    @DisplayName("내 정보, 유효한 accessToken 으로 인증하면 이름·가입일이 비어 있다 (84강의 남은 문제 → 86·87강에서 해결)")
+    void t23() throws Exception {
+        // 토큰으로 만든 회원 = new Member(id, username). DB 를 안 거쳤으니 nickname·createDate 는 null
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .header("Authorization", "Bearer user1 " + accessTokenOf("user1", 60))
+                )
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(idOf("user1")))
+                .andExpect(jsonPath("$.data.name").value(nullValue()))
+                .andExpect(jsonPath("$.data.createDate").value(nullValue()));
+
+        // 같은 회원을 apiKey 로만 인증하면(토큰 없음) DB 에서 찾으므로 다 채워져 있다
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .header("Authorization", "Bearer user1")
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("유저1"))
+                .andExpect(jsonPath("$.data.createDate").value(notNullValue()));
     }
 }

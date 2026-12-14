@@ -45,6 +45,23 @@ public class Member extends BaseEntity {
     @Column(unique = true)
     private String apiKey;
 
+    /**
+     * 액세스 토큰(JWT) payload 로 만드는 회원. <b>DB 를 거치지 않는다.</b> (84강)
+     *
+     * <p>검증에 성공한 토큰의 {@code id}·{@code username} 은 우리 시크릿 키로 서명된 값이라 믿을 수 있다(76강).
+     * 그래서 {@code findById} 로 SELECT 하지 않고 바로 객체를 만든다 → 인증에 SQL 0회.
+     *
+     * <p>주의: JPA 가 관리하는 엔티티(영속 상태)가 아니라 "신분증 사본" 이다.
+     * <ul>
+     *   <li>{@code id}, {@code username} 외의 필드(nickname, createDate, apiKey 등)는 비어 있다 → 85·87강의 문제</li>
+     *   <li>글 작성자 등 연관관계로 넘기면 Hibernate 는 id 가 있는 "준영속(detached)" 객체로 보고 FK(author_id)만 저장한다</li>
+     * </ul>
+     */
+    public Member(int id, String username) {
+        setId(id); // 084-2: 부모의 id 를 직접 건드리지 않고 protected 세터로
+        this.username = username;
+    }
+
     public Member(String username, String password, String nickname) {
         this.username = username;
         this.password = password;

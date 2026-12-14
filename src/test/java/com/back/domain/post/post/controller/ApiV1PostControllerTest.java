@@ -5,6 +5,7 @@ import com.back.domain.member.member.service.MemberService;
 import com.back.domain.post.post.entity.Post;
 import com.back.domain.post.post.service.PostService;
 import org.hamcrest.Matchers;
+import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,8 @@ public class ApiV1PostControllerTest {
     private PostService postService;
     @Autowired
     private MemberService memberService;
+    @Autowired
+    private EntityManager em; // 057: 영속성 컨텍스트를 비우고 DB 에서 다시 읽어 보려고
 
     // 테스트용: 샘플 회원의 apiKey 조회 (apiKey 는 실행할 때마다 새로 발급되는 UUID 라 하드코딩할 수 없다)
     private String apiKeyOf(String username) {
@@ -681,7 +684,17 @@ public class ApiV1PostControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.resultCode").value("201-1"))
                 .andExpect(jsonPath("$.data.authorId").value(actor.getId()))
-                .andExpect(jsonPath("$.data.authorName").value(actor.getName()));
+                // 84강(057)의 남은 문제: 토큰으로 만든 회원에는 이름이 없어 응답의 작성자 이름이 비어 있다 → 85강에서 해결
+                .andExpect(jsonPath("$.data.authorName").value(Matchers.nullValue()));
+
+        // 같은 트랜잭션(영속성 컨텍스트) 안에서는 방금 저장한 Post 객체가 그대로 돌아온다 → author 도 토큰으로 만든 그 객체(이름 없음)
+        assertThat(postService.findLatest().get().getAuthor().getName()).isNull();
+
+        // DB 에 반영(flush)하고 1차 캐시를 비운(clear) 뒤 다시 읽으면 author_id 로 진짜 회원을 찾는다
+        // → id 만 있는 회원 객체로도 FK(author_id)는 제대로 저장됐다
+        em.flush();
+        em.clear();
+        assertThat(postService.findLatest().get().getAuthor().getName()).isEqualTo(actor.getName());
     }
 
     @Test
@@ -712,6 +725,6 @@ public class ApiV1PostControllerTest {
                 .andExpect(handler().methodName("write"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.authorId").value(actor.getId()))
-                .andExpect(jsonPath("$.data.authorName").value(actor.getName()));
+                .andExpect(jsonPath("$.data.authorName").value(Matchers.nullValue())); // 057 의 남은 문제 (t23 참고)
     }
 }

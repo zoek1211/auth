@@ -9,6 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -19,7 +20,10 @@ import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import com.back.standard.util.Ut;
+
 import java.lang.reflect.Proxy;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -44,6 +48,8 @@ public class RqTest {
     private ApplicationContext context;
     @Autowired
     private MemberService memberService;
+    @Value("${custom.jwt.secretKey}")
+    private String jwtSecretKey;
 
     @AfterEach
     void clearRequest() {
@@ -172,5 +178,27 @@ public class RqTest {
             assertThat(deleted.getPath()).isEqualTo(a.getPath()).isEqualTo("/");
             assertThat(deleted.isHttpOnly()).isTrue();
         }
+    }
+
+    // ===== 84강: 유효한 액세스 토큰이면 DB 를 보지 않는다 =====
+    @Test
+    @DisplayName("유효한 accessToken 이면 DB 에 없는 회원이라도 getActor 가 돌려준다 = DB 를 조회하지 않았다는 증거 (84강)")
+    void t8() {
+        // 우리 시크릿으로 서명했지만 DB 에는 없는 회원(id 999999)의 토큰. 서명이 맞으니 "믿을 수 있는" payload 다 (76강)
+        String ghostAccessToken = Ut.jwt.toString(jwtSecretKey, 60, Map.of("id", 999999, "username", "ghost"));
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        // apiKey 자리도 아무 값 — 토큰이 유효하면 apiKey 는 DB 로 확인하지 않는다 (81강)
+        request.addHeader("Authorization", "Bearer wrong-api-key " + ghostAccessToken);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+        Member actor = rq.getActor();
+
+        assertThat(actor.getId()).isEqualTo(999999);
+        assertThat(actor.getUsername()).isEqualTo("ghost");
+        // DB 에서 왔다면 채워져 있을 값들이 비어 있다 → payload 만으로 만든 "신분증 사본"
+        assertThat(actor.getCreateDate()).isNull();
+        assertThat(actor.getApiKey()).isNull();
+        assertThat(memberService.findById(999999)).isEmpty();
     }
 }

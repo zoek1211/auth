@@ -3613,6 +3613,64 @@ mvc.perform(
 **확인**
 - `./gradlew test` — 90개 통과 (2개 추가)
 
+## 057 · DB 조회 없이 accessToken 으로 회원 객체 생성
+
+> 변경분: [`056...057`](https://github.com/zoek1211/auth/compare/056...057) · 강의 82~84강 · 강사 [`084`](https://github.com/jhs512/p-14181-2/tree/084), [`084-2`](https://github.com/jhs512/p-14181-2/tree/084-2)
+
+82강: 토큰 인증에서도 `findById` 가 실행되고 있다 → 84강: payload 의 `id`·`username` 으로 **회원 객체를 직접 만든다.** 이제 유효한 토큰이면 인증에 SQL 이 한 번도 실행되지 않습니다.
+
+**바꾼 점**
+- [`Member`](https://github.com/zoek1211/auth/blob/057/src/main/java/com/back/domain/member/member/entity/Member.java) — 생성자 `Member(int id, String username)` (DB 를 거치지 않는 "신분증 사본")
+- [`BaseEntity`](https://github.com/zoek1211/auth/blob/057/src/main/java/com/back/global/jpa/entity/BaseEntity.java) — `id` 에 `@Setter(PROTECTED)` (084: 필드를 protected → 084-2: 필드는 private, 세터만 protected)
+- [`Rq.getActor`](https://github.com/zoek1211/auth/blob/057/src/main/java/com/back/global/rq/Rq.java) — `findById(id)` → `new Member(id, username)`
+- 테스트
+  - `RqTest` t8: DB 에 **없는** 회원(id 999999)의 토큰도 통과 → DB 를 조회하지 않았다는 증거
+  - 회원 t23 · 글 t23: **남은 문제 재현** — 토큰으로 인증하면 내 정보의 `name`·`createDate`, 글 작성 응답의 `authorName` 이 null
+  - 회원 t18·t19·t21·t22: "누구인지" 를 `name` 대신 `id` 로 확인 (이 시점의 계약, 059 에서 이름도 다시 확인)
+
+**핵심 코드**
+
+```java
+// Rq.getActor (057)
+if (payload != null) {
+    int id = (int) payload.get("id");
+    String username = (String) payload.get("username");
+
+    // 84강: findById 없이 바로 객체 → 유효한 토큰이면 인증에 SQL 0회
+    member = new Member(id, username);
+}
+
+// Member (057)
+public Member(int id, String username) {
+    setId(id);              // BaseEntity 의 @Setter(PROTECTED) — 자식만 쓸 수 있다
+    this.username = username;
+}
+```
+
+**실행 확인** — 같은 user1 인데 apiKey 로 오면 SELECT 1번, 토큰으로 오면 0번
+
+![apiKey → select member where api_key / 토큰 → SQL 없음, name null / 글 작성 → insert post 만, authorName null](docs/images/curl-token-no-select.png)
+
+**코드 읽기**
+- **왜 믿어도 되나?** 서명 검증에 성공한 payload 는 우리 시크릿 키로만 만들 수 있습니다(76강). DB 에 "정말 3번 회원이 user1 이냐" 고 물을 필요가 없습니다.
+  RqTest t8 은 이것을 극단적으로 보여 줍니다: DB 에 없는 999999번 회원도 토큰만 맞으면 통과합니다. (그러니 **시크릿 키가 새면 끝**입니다)
+- **영속 상태가 아닌 엔티티**: `new Member(id, username)` 은 JPA 가 모르는 객체입니다. 그래도 글을 저장할 수 있는 이유는 Hibernate 가 id 가 0 이 아닌 객체를
+  "DB 에 이미 있는(detached) 회원" 으로 보고, `post.author_id` 에 **id 만** 쓰기 때문입니다.
+- **같은 트랜잭션 함정** (글 t23): 저장 직후 같은 영속성 컨텍스트에서 글을 다시 읽으면 author 는 여전히 "이름 없는 사본" 입니다.
+  `em.flush(); em.clear();` 로 1차 캐시를 비우고 다시 읽어야 DB 의 진짜 회원(이름 있음)이 나옵니다. 테스트에 이 과정을 그대로 남겨 두었습니다.
+- **084 → 084-2**: 처음엔 `BaseEntity.id` 필드를 `protected` 로 열었습니다. 그러면 모든 자식이 아무 데서나 `id = ...` 를 쓸 수 있습니다.
+  필드는 `private` 로 되돌리고 **세터만** `protected` 로 열면, "id 를 바꾸는 곳" 이 `setId` 호출로 드러나 검색할 수 있습니다.
+- **83강(트랜잭션 중첩)**: `@Transactional` 메서드가 다른 `@Transactional` 메서드를 불러도 실제 트랜잭션은 **가장 바깥 하나**이고, 영속성 컨텍스트도 그 트랜잭션과 생사를 같이합니다.
+  위 "같은 트랜잭션 함정" 이 생기는 이유가 이것입니다(테스트 메서드의 `@Transactional` 이 컨트롤러·서비스까지 감쌈).
+
+**남은 문제** (위 캡처의 null 들)
+- 글 작성 응답의 `authorName` 이 null → 058
+- 내 정보의 `name`·`createDate` 가 null → 059(이름), 060(가입일)
+
+**확인**
+- `./gradlew test` — 92개 통과 (2개 추가, 6개는 이 시점 계약에 맞게 수정)
+- bootRun → curl + SQL 로그 (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점
