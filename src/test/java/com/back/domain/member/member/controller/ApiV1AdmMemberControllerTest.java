@@ -35,12 +35,18 @@ public class ApiV1AdmMemberControllerTest {
     @Autowired
     private MockMvc mvc;
 
+    /** 테스트용: 샘플 회원의 apiKey (test 프로필에서는 username 과 같지만, 그 사실에 기대지 않고 DB 에서 읽는다) */
+    private String apiKeyOf(String username) {
+        return memberService.findByUsername(username).get().getApiKey();
+    }
+
     @Test
     @DisplayName("다건조회 → 200, MemberWithUsernameDto 목록 (90강)")
     void t1() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
                         get("/api/v1/adm/members")
+                                .header("Authorization", "Bearer " + apiKeyOf("admin")) // 93강: 관리자로
                 )
                 .andDo(print());
 
@@ -75,6 +81,7 @@ public class ApiV1AdmMemberControllerTest {
         ResultActions resultActions = mvc
                 .perform(
                         get("/api/v1/adm/members/" + id)
+                                .header("Authorization", "Bearer " + apiKeyOf("admin"))
                 )
                 .andDo(print());
 
@@ -97,11 +104,57 @@ public class ApiV1AdmMemberControllerTest {
         mvc
                 .perform(
                         get("/api/v1/adm/members/" + Integer.MAX_VALUE)
+                                .header("Authorization", "Bearer " + apiKeyOf("admin"))
                 )
                 .andDo(print())
                 .andExpect(handler().methodName("getItem"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.resultCode").value("404-1"))
                 .andExpect(jsonPath("$.msg").value("해당 데이터가 존재하지 않습니다."));
+    }
+
+    // ===== 93강: 관리자만 =====
+
+    @Test
+    @DisplayName("다건조회, 일반 회원 → 403-1 권한이 없습니다. (93강)")
+    void t3() throws Exception {
+        mvc
+                .perform(
+                        get("/api/v1/adm/members")
+                                .header("Authorization", "Bearer " + apiKeyOf("user1"))
+                )
+                .andDo(print())
+                // 컨트롤러 안에서 거절한다 → handler 는 getItems (4부에서 시큐리티로 옮기면 컨트롤러에 오기 전에 막힌다)
+                .andExpect(handler().handlerType(ApiV1AdmMemberController.class))
+                .andExpect(handler().methodName("getItems"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.resultCode").value("403-1"))
+                .andExpect(jsonPath("$.msg").value("권한이 없습니다."));
+    }
+
+    @Test
+    @DisplayName("단건조회, 일반 회원 → 403-1 (93강)")
+    void t4() throws Exception {
+        mvc
+                .perform(
+                        get("/api/v1/adm/members/1")
+                                .header("Authorization", "Bearer " + apiKeyOf("user1"))
+                )
+                .andDo(print())
+                .andExpect(handler().methodName("getItem"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.resultCode").value("403-1"))
+                .andExpect(jsonPath("$.msg").value("권한이 없습니다."));
+    }
+
+    @Test
+    @DisplayName("다건·단건, 인증 정보 없음 → 401-1 (403 이 아니라 401: 누군지부터 모른다, 강의에 없음)")
+    void t6() throws Exception {
+        for (String url : new String[]{"/api/v1/adm/members", "/api/v1/adm/members/1"}) {
+            mvc
+                    .perform(get(url))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.resultCode").value("401-1"));
+        }
     }
 }

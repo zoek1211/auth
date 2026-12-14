@@ -99,4 +99,18 @@ public class Member extends BaseEntity {
     public void modifyApiKey(String apiKey) {
         this.apiKey = apiKey;
     }
+
+    /**
+     * 관리자인가? (93강)
+     *
+     * <p>아직 권한(role) 컬럼이 없어서 username 으로 정한다: {@code system}, {@code admin}.
+     * 규칙을 엔티티 한 곳에 두면, 나중에 권한 컬럼이 생겨도 이 메서드만 바꾸면 된다(부르는 쪽은 그대로).
+     * 토큰으로 만든 회원 객체(84강)도 username 은 있으므로 DB 조회 없이 판단할 수 있다.
+     */
+    public boolean isAdmin() {
+        if ("system".equals(username)) return true; // 상수를 앞에: username 이 null 이어도 NPE 없음
+        if ("admin".equals(username)) return true;
+
+        return false;
+    }
 }

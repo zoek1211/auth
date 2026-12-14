@@ -4035,6 +4035,49 @@ public MemberWithUsernameDto getItem(@PathVariable int id) {
 - `./gradlew test` — 101개 통과 (2개 추가)
 - 실행 확인은 066 캡처(관리자·일반 회원 비교)에 함께
 
+## 066 · 관리자 API 는 관리자만 — Member.isAdmin(), 403-1
+
+> 변경분: [`065...066`](https://github.com/zoek1211/auth/compare/065...066) · 강의 93강 · 강사 [`093`](https://github.com/jhs512/p-14181-2/tree/093), [`093-2`](https://github.com/jhs512/p-14181-2/tree/093-2)
+
+**바꾼 점**
+- [`Member.isAdmin()`](https://github.com/zoek1211/auth/blob/066/src/main/java/com/back/domain/member/member/entity/Member.java) — username 이 `system`·`admin` 이면 true
+- [`ApiV1AdmMemberController`](https://github.com/zoek1211/auth/blob/066/src/main/java/com/back/domain/member/member/controller/ApiV1AdmMemberController.java) — 두 메서드 모두 `rq.getActor()` + `if (!actor.isAdmin()) throw 403-1`
+- 테스트: 관리자 테스트는 admin 으로, t3·t4(user1 → 403-1), **t6**(인증 없음 → 401-1), **`MemberTest`**(신규, isAdmin 단위 테스트)
+- Postman: **`관리자`** 폴더 — 회원 다건(admin 200), 일반 회원(403-1), 회원 단건(admin 200)
+
+**핵심 코드**
+
+```java
+// ApiV1AdmMemberController (066) — 두 메서드에 똑같이
+Member actor = rq.getActor();                         // 인증: 너는 누구니? (실패 → 401)
+
+if (!actor.isAdmin())                                 // 인가: 여기 들어올 수 있니? (실패 → 403)
+    throw new ServiceException("403-1", "권한이 없습니다.");
+
+// Member (066)
+public boolean isAdmin() {
+    if ("system".equals(username)) return true;
+    if ("admin".equals(username)) return true;
+    return false;
+}
+```
+
+**실행 확인**
+
+![admin → 200 / user1 → 403-1 / 인증 없음 → 401-1 / 단건 200 / 없는 id 404-1](docs/images/curl-adm-members.png)
+
+**코드 읽기**
+- **401 vs 403**: 401 은 "누군지 모름"(인증 실패 — 로그인하면 해결될 수도), 403 은 "누군지 알지만 권한 없음"(인가 실패 — 로그인해도 안 됨). t6 이 순서를 고정합니다: 인증 정보가 없으면 권한을 따지기 전에 401.
+- **`isAdmin()` 이 엔티티에 있는 이유**: "누가 관리자인가" 는 회원의 규칙입니다(36강의 `checkActorCanModify` 와 같은 생각). 권한 컬럼이 생기면 이 메서드만 바뀝니다.
+  username 만으로 판단하므로 **토큰으로 만든 회원 객체(84강)도 DB 없이** 판단할 수 있습니다(`MemberTest`).
+- **이 커밋의 진짜 주제는 "복붙"** 입니다. 두 메서드 첫머리의 세 줄이 똑같습니다. 관리자 API 가 10개면 30줄, 하나라도 빠뜨리면 그 API 는 063 처럼 누구에게나 열립니다.
+  90강 노트의 말 그대로 "스프링 시큐리티가 없다면 관리자용 컨트롤러의 모든 엔드포인트마다 인증/인가 체크 로직을 구현해야 한다" 입니다.
+
+**확인**
+- `./gradlew test` — 105개 통과 (4개 추가)
+- Postman CLI — requests 27 · assertions 32 · failed 0
+- bootRun → curl (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점

@@ -1134,6 +1134,154 @@
       ]
     },
     {
+      "name": "관리자",
+      "item": [
+        {
+          "name": "회원 다건 (93강)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200, RsData 없이 배열, username 포함\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.be.an(\"array\");",
+                  "  pm.expect(body.map(m => m.username)).to.include.members([\"system\", \"admin\", \"user1\"]);",
+                  "  pm.expect(body[0].apiKey).to.be.undefined;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/adm/members",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "adm",
+                "members"
+              ]
+            },
+            "description": "90·93강. 관리자(admin)만. 개발 모드 샘플 회원의 apiKey = username (53강) 이라 Bearer admin.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "admin",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "회원 다건 - 일반 회원 (403-1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"403, resultCode 403-1 권한이 없습니다.\", () => {",
+                  "  pm.response.to.have.status(403);",
+                  "  pm.expect(pm.response.json().resultCode).to.eql(\"403-1\");",
+                  "  pm.expect(pm.response.json().msg).to.eql(\"권한이 없습니다.\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/adm/members",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "adm",
+                "members"
+              ]
+            },
+            "description": "93강. 로그인은 했지만(user1) 관리자가 아니다 → 403-1",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "user1",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "회원 단건 (92강)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200, 1번 회원 system\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().username).to.eql(\"system\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/adm/members/1",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "adm",
+                "members",
+                "1"
+              ]
+            },
+            "description": "92·93강. 1번 회원 = system",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "admin",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "auth": {
+        "type": "noauth"
+      }
+    },
+    {
       "name": "로그아웃",
       "description": "55강. 콜렉션 변수 apiKey 를 비우므로 맨 마지막에 실행한다. 폴더는 No Auth.",
       "auth": {
