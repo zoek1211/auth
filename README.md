@@ -138,17 +138,25 @@
 | [041](#041--샘플-회원-apikey--username)~[042](#042--appconfig-운영-모드가-아닐-때만) | `Authorization: Bearer user1` | 샘플 회원 apiKey = username (운영 제외) | 로그아웃이 없다 (HttpOnly 쿠키는 JS 로 못 지움) |
 | [043](#043--로그아웃-쿠키-삭제)~[045](#045--쿠키-삭제-리팩토링-setcookie-빈-값--삭제) | `DELETE /members/logout` | 서버가 쿠키를 **지금 만료**로 덮어씀, Swagger Authorize 버튼 | 인증마다 apiKey 로 **SELECT** |
 | [046](#046--jjwt--authtokenservice--jwt-생성)~[051](#051--시크릿-키만료기간을-설정-파일로) | (서버 내부) | JWT 생성·검증(`Ut.jwt`, `AuthTokenService`), 시크릿·20분 설정 | 아직 발급·사용하지 않음 |
-| [052](#052--로그인-시-accesstoken-발급-로그아웃-시-삭제)~[053](#053--getactor-accesstoken-우선-apikey-필수) | `Bearer {apiKey} {accessToken}` **또는** 쿠키 2개 | 로그인 때 JWT 발급, **accessToken 우선**·apiKey 필수 | 유효 토큰도 아직 `findById` SELECT, 만료 시 재발급 없음 (76강~) |
+| [052](#052--로그인-시-accesstoken-발급-로그아웃-시-삭제)~[053](#053--getactor-accesstoken-우선-apikey-필수) | `Bearer {apiKey} {accessToken}` **또는** 쿠키 2개 | 로그인 때 JWT 발급, **accessToken 우선**·apiKey 필수 | 유효 토큰도 아직 `findById` SELECT, 만료 시 재발급 없음 |
+| [056](#056--accesstoken-이-유효하면-apikey-가-틀려도-글-작성-성공)~[059](#059--jwt-claims-에-name-추가-글-작성은-다시-rqgetactor-만) | (같음) | 유효한 토큰이면 payload 로 `new Member(id, username, name)` — **DB 조회 0회** | 토큰 속 정보는 발급 시점의 값, 만료되면 매번 apiKey SELECT |
+| [060](#060--내-정보는-최신성-보장--findbyid) | `GET /members/me` | 내 정보만은 `findById` 로 **최신값** | (같음) |
+| [061](#061--액세스-토큰이-무효하면-apikey-로-재발급-응답-헤더--쿠키)~[062](#062--실제-만료--재발급-확인-postman-응답-헤더로-토큰-갱신) | `Bearer {apiKey} {만료된 토큰}` | apiKey 로 확인 후 **새 토큰 재발급** (응답 헤더 `Authorization` + 쿠키) | 인증·인가가 컨트롤러 액션마다 `if` 문 |
+| [063](#063--관리자용-회원-다건조회-get-apiv1admmembers)~[067](#067--관리자용-글-수-get-apiv1admpostscount) | `GET /api/v1/adm/**` + `Bearer admin` | 관리자 API, `isAdmin()` 아니면 **403-1** | 같은 `if` 문이 관리자 API 마다 반복 |
+| [068](#068--스프링-시큐리티-도입--securityconfig-전부-허용-csrf-off-h2-iframe)~[069](#069--비밀번호-암호화-bcrypt-checkpassword) | (같음) | **스프링 시큐리티** 도입(일단 전부 허용), 비밀번호 **BCrypt** | 시큐리티는 우리 토큰을 모른다 |
+| [070](#070--customauthenticationfilter-를-시큐리티-체인에-끼우기-로그-레벨-debug)~[073](#073--필터에서-인증재발급-실패하면-필터가-json-응답-입구컷) | (같음) | **`CustomAuthenticationFilter`** 가 컨트롤러 전에 인증·재발급, 틀리면 401 JSON (입구컷) | 필터와 `Rq` 가 **같은 인증을 두 번**, 인가는 아직 `if` 문 (113강~) |
 
 ### 로그인부터 글 수정까지의 흐름
 
-최종 단계(053)에서 로그인하고, 그 인증 정보로 글을 수정하는 과정입니다. **인증(401)** 과 **인가(403)** 가 순서대로 일어납니다.
+최종 단계(073)에서 로그인하고, 그 인증 정보로 글을 수정하는 과정입니다. **인증(401)** 과 **인가(403)** 가 순서대로 일어납니다.
+073 부터는 요청이 컨트롤러에 닿기 전에 시큐리티 필터 체인의 **`CustomAuthenticationFilter`** 가 먼저 인증합니다(틀리면 여기서 끝). 컨트롤러의 `rq.getActor()` 도 같은 규칙으로 한 번 더 확인합니다(중복, 113강~ 에서 정리).
 앱은 응답 본문의 apiKey·accessToken 을 `Authorization: Bearer {apiKey} {accessToken}` 으로, 브라우저는 서버가 심은 HttpOnly 쿠키 2개를 자동으로 보냅니다.
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant C as 클라이언트<br/>(브라우저 / 앱·Postman·curl)
+    participant F as CustomAuthenticationFilter<br/>(시큐리티 필터 체인)
     participant MC as ApiV1MemberController
     participant PC as ApiV1PostController.modify
     participant RQ as Rq (싱글톤)
@@ -156,32 +164,37 @@ sequenceDiagram
     participant P as Post (엔티티)
     participant H as GlobalExceptionHandler
 
-    C->>MC: POST /api/v1/members/login<br/>{"username","password"}
-    alt username 없음 / 비밀번호 틀림
-        MC-->>H: throw ServiceException("401-1" / "401-2")
+    C->>F: POST /api/v1/members/login<br/>{"username","password"}
+    F->>MC: 로그인은 통과 목록 → 그대로 넘김
+    alt username 없음 / 비밀번호 틀림 (BCrypt matches)
+        MC-->>H: throw ServiceException("401-1")
         H-->>C: 401 (쿠키 없음)
     end
-    MC->>MS: genAccessToken(member) → AuthTokenService → Ut.jwt (JWT, 20분)
+    MC->>MS: genAccessToken(member) → JWT {id, username, name}, 20분
     MC->>RQ: rq.setCookie("apiKey", ...), rq.setCookie("accessToken", ...)
     MC-->>C: 200 · data = { item, apiKey, accessToken }<br/>Set-Cookie: apiKey=...; Path=/; HttpOnly<br/>Set-Cookie: accessToken=...; Path=/; HttpOnly
     Note over C: 앱: 본문의 apiKey·accessToken 저장<br/>브라우저: 쿠키 자동 저장 (JS 로는 못 읽음)
 
-    C->>PC: PUT /api/v1/posts/1<br/>Authorization: Bearer {apiKey} {accessToken}<br/>또는 Cookie: apiKey=...; accessToken=...
-    PC->>RQ: rq.getActor()  ① 인증
-    alt apiKey 없음 / 헤더가 Bearer 아님
-        RQ-->>H: throw ServiceException("401-1" / "401-2")
-        H-->>C: 401
+    C->>F: PUT /api/v1/posts/1<br/>Authorization: Bearer {apiKey} {accessToken}<br/>또는 Cookie: apiKey=...; accessToken=...
+    Note over F: ① 인증 (컨트롤러 전)
+    alt 인증 정보 없음 (비로그인)
+        F->>PC: 그냥 통과 → rq.getActor() 가 401-1
     end
-    RQ->>MS: payload(accessToken) — 서명·만료 확인 (DB 없음)
+    alt 헤더가 Bearer 아님
+        F-->>C: 401 · 401-2 JSON (필터가 직접 응답)
+    end
+    F->>MS: payload(accessToken) — 서명·만료 확인 (DB 없음)
     alt accessToken 유효
-        RQ->>MS: findById(payload.id) (75강 임시 SELECT)
+        Note over F: new Member(id, username, name) — SQL 0회
     else 없음·만료·위조
-        RQ->>MS: findByApiKey(apiKey)
+        F->>MS: findByApiKey(apiKey)
         alt 없는 apiKey
-            RQ-->>H: throw ServiceException("401-3")
-            H-->>C: 401 · 401-3 "API 키가 유효하지 않습니다."
+            F-->>C: 401 · 401-3 "API 키가 유효하지 않습니다." (컨트롤러에 안 감)
         end
+        Note over F: 토큰이 무효였으면 새 토큰 발급<br/>→ 응답 헤더 Authorization + Set-Cookie accessToken
     end
+    F->>PC: 통과
+    PC->>RQ: rq.getActor() — 같은 규칙으로 회원 확인 (지금은 중복)
     RQ-->>PC: actor (요청자)
     PC->>P: post.checkActorCanModify(actor)  ② 인가
     alt 작성자가 아님
@@ -195,8 +208,10 @@ sequenceDiagram
 
 - **성공**: 컨트롤러가 `RsData` 를 *반환* → [`ResponseAspect`](src/main/java/com/back/global/aspect/ResponseAspect.java) 가 resultCode 앞자리로 상태코드를 설정
 - **실패**: 컨트롤러(또는 `Rq`)가 예외를 *던짐* → 반환값이 없으니 Aspect 는 동작하지 않음 → [`GlobalExceptionHandler`](src/main/java/com/back/global/globalExceptionHandler/GlobalExceptionHandler.java) 가 직접 설정
-- **인증 코드의 위치**: 016~024 는 컨트롤러 메서드마다(6곳), 026 부터는 [`Rq.getActor()`](src/main/java/com/back/global/rq/Rq.java) 한 곳 (037 부터 헤더 + 쿠키, 053 부터 accessToken 우선)
-- **인가 코드의 위치**: 021~029 는 컨트롤러(4곳), 030 부터는 엔티티 [`Post`](src/main/java/com/back/domain/post/post/entity/Post.java)·[`PostComment`](src/main/java/com/back/domain/post/postComment/entity/PostComment.java) 의 `checkActorCanModify/Delete`
+- **필터의 실패**(073~): 필터는 컨트롤러 바깥이라 `GlobalExceptionHandler` 가 못 잡는다 → [`CustomAuthenticationFilter`](src/main/java/com/back/global/security/CustomAuthenticationFilter.java) 가 401 JSON 을 직접 씀 (`data` 필드 없음)
+- **인증 코드의 위치**: 016~024 는 컨트롤러 메서드마다(6곳), 026 부터는 [`Rq.getActor()`](src/main/java/com/back/global/rq/Rq.java) 한 곳 (037 부터 헤더 + 쿠키, 053 부터 accessToken 우선, 057 부터 유효 토큰은 DB 조회 없음, 061 부터 재발급).
+  073 부터는 같은 인증을 [`CustomAuthenticationFilter`](src/main/java/com/back/global/security/CustomAuthenticationFilter.java) 가 컨트롤러 **전에** 먼저 한다 (지금은 `Rq` 와 중복)
+- **인가 코드의 위치**: 021~029 는 컨트롤러(4곳), 관리자 API(066~)는 컨트롤러의 `isAdmin()` 검사, 030 부터 글·댓글은 엔티티 [`Post`](src/main/java/com/back/domain/post/post/entity/Post.java)·[`PostComment`](src/main/java/com/back/domain/post/postComment/entity/PostComment.java) 의 `checkActorCanModify/Delete`
 
 ### 응답 양식: RsData 와 resultCode
 
