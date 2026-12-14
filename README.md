@@ -3671,6 +3671,39 @@ public Member(int id, String username) {
 - `./gradlew test` — 92개 통과 (2개 추가, 6개는 이 시점 계약에 맞게 수정)
 - bootRun → curl + SQL 로그 (위 캡처)
 
+## 058 · 글 작성 응답의 작성자 이름 — findById (임시)
+
+> 변경분: [`057...058`](https://github.com/zoek1211/auth/compare/057...058) · 강의 85강 · 강사 [`085`](https://github.com/jhs512/p-14181-2/tree/085)
+
+057 의 남은 문제 중 하나: 토큰으로 글을 쓰면 응답의 `authorName` 이 null. 가장 쉬운 해결은 **DB 에서 진짜 회원을 다시 찾는 것**입니다.
+
+**바꾼 점**
+- [`ApiV1PostController.write`](https://github.com/zoek1211/auth/blob/058/src/main/java/com/back/domain/post/post/controller/ApiV1PostController.java) —
+  `rq.getActor()` → `memberService.findById(rq.getActor().getId()).get()`
+- 글 t23·t24: `authorName` null → `유저1`
+
+**핵심 코드**
+
+```java
+// ApiV1PostController.write (058)
+// 토큰으로 인증하면 rq.getActor() 는 id·username 만 있는 "사본" → 이름을 채우려고 DB 의 진짜 회원을 다시 찾는다 (임시)
+Member actor = memberService.findById(rq.getActor().getId()).get();
+```
+
+**실행 확인**
+
+![토큰으로 글 작성 → select member where id=? 후 insert post, authorName 채워짐](docs/images/curl-write-find-by-id.png)
+
+**코드 읽기 — 85강: 그럼 JWT 에 정보를 많이 넣으면 되지 않나?**
+- 쿠키는 **모든 요청에 자동으로** 실립니다(44강). 토큰에 claims 를 많이 넣을수록 글 목록 조회, 이미지 요청처럼 **인증과 상관없는 요청까지** 무거워집니다.
+- 그래서 "필요한 것만" 넣어야 합니다. 어디까지가 "필요한 것" 인지가 86강의 주제입니다.
+
+**남은 문제** — 84강에서 없앤 회원 SELECT 가 글 작성에서 (id 로) 다시 생겼습니다 → 059
+
+**확인**
+- `./gradlew test` — 92개 통과
+- bootRun → curl (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점

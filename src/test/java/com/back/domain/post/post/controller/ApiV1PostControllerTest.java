@@ -684,14 +684,11 @@ public class ApiV1PostControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.resultCode").value("201-1"))
                 .andExpect(jsonPath("$.data.authorId").value(actor.getId()))
-                // 84강(057)의 남은 문제: 토큰으로 만든 회원에는 이름이 없어 응답의 작성자 이름이 비어 있다 → 85강에서 해결
-                .andExpect(jsonPath("$.data.authorName").value(Matchers.nullValue()));
+                // 85강(058): 컨트롤러가 findById 로 DB 의 진짜 회원을 찾아 작성자로 쓴다 → 이름이 채워진다
+                // (057 에서는 토큰으로 만든 회원에 이름이 없어 null 이었다)
+                .andExpect(jsonPath("$.data.authorName").value(actor.getName()));
 
-        // 같은 트랜잭션(영속성 컨텍스트) 안에서는 방금 저장한 Post 객체가 그대로 돌아온다 → author 도 토큰으로 만든 그 객체(이름 없음)
-        assertThat(postService.findLatest().get().getAuthor().getName()).isNull();
-
-        // DB 에 반영(flush)하고 1차 캐시를 비운(clear) 뒤 다시 읽으면 author_id 로 진짜 회원을 찾는다
-        // → id 만 있는 회원 객체로도 FK(author_id)는 제대로 저장됐다
+        // DB 에 반영(flush)하고 1차 캐시를 비운(clear) 뒤 다시 읽어도 author_id 로 같은 작성자
         em.flush();
         em.clear();
         assertThat(postService.findLatest().get().getAuthor().getName()).isEqualTo(actor.getName());
@@ -725,6 +722,6 @@ public class ApiV1PostControllerTest {
                 .andExpect(handler().methodName("write"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.authorId").value(actor.getId()))
-                .andExpect(jsonPath("$.data.authorName").value(Matchers.nullValue())); // 057 의 남은 문제 (t23 참고)
+                .andExpect(jsonPath("$.data.authorName").value(actor.getName())); // 058: findById 로 해결 (t23 참고)
     }
 }
