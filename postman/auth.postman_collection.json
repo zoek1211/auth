@@ -1275,6 +1275,52 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "글 수 (94강)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200, all = 숫자\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().all).to.be.a(\"number\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseURL}}/api/v1/adm/posts/count",
+              "host": [
+                "{{baseURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "adm",
+                "posts",
+                "count"
+              ]
+            },
+            "description": "94강. 관리자용 통계. 응답은 {\"all\": 전체 글 수}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "admin",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
         }
       ],
       "auth": {

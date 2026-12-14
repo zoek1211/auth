@@ -4078,6 +4078,45 @@ public boolean isAdmin() {
 - Postman CLI — requests 27 · assertions 32 · failed 0
 - bootRun → curl (위 캡처)
 
+## 067 · 관리자용 글 수 GET /api/v1/adm/posts/count
+
+> 변경분: [`066...067`](https://github.com/zoek1211/auth/compare/066...067) · 강의 94~95강 · 강사 [`094`](https://github.com/jhs512/p-14181-2/tree/094), [`094-2`](https://github.com/jhs512/p-14181-2/tree/094-2), [`094-3`](https://github.com/jhs512/p-14181-2/tree/094-3)
+
+**바꾼 점**
+- [`ApiV1AdmPostController`](https://github.com/zoek1211/auth/blob/067/src/main/java/com/back/domain/post/post/controller/ApiV1AdmPostController.java) (신규) — `GET /api/v1/adm/posts/count` → `AdmPostCountResBody(long all)`, 관리자만
+- [`ApiV1AdmPostControllerTest`](https://github.com/zoek1211/auth/blob/067/src/test/java/com/back/domain/post/post/controller/ApiV1AdmPostControllerTest.java) (신규) — t1(admin 200), **t2**(user1 403-1, 인증 없음 401-1 — 강사 094-3 에 없는 테스트)
+- Postman `관리자` 폴더에 `글 수 (94강)`
+
+**핵심 코드**
+
+```java
+// ApiV1AdmPostController.count (067)
+@GetMapping("/count")
+@Transactional(readOnly = true)
+public AdmPostCountResBody count() {
+    Member actor = rq.getActor();                         // ┐ 93강과 똑같은 세 줄 (입구컷, 95강)
+    if (!actor.isAdmin())                                 // │
+        throw new ServiceException("403-1", "권한이 없습니다.");  // ┘
+
+    return new AdmPostCountResBody(postService.count());  // 여기까지 왔으면 관리자
+}
+```
+
+**실행 확인** — Swagger UI 에서 Authorize(`user1`) → 글 수 → 403-1
+
+![Swagger: Bearer user1 로 /api/v1/adm/posts/count → 403 권한이 없습니다.](docs/images/swagger-adm-count-403.png)
+
+**코드 읽기**
+- **95강 — 입구컷을 초반에 할수록 이후 로직이 간결해진다**: "안 되면 끝" 인 검사(인증·인가·존재 여부)를 맨 앞에서 `throw` 하면, 나머지 코드는 `if` 중첩 없이 "정상인 경우" 만 다룹니다.
+  더 앞으로 당기면? 컨트롤러에 들어오기도 **전**(필터) — 그것이 스프링 시큐리티입니다.
+- **숫자 하나를 왜 객체로?** `{"all": 7}` 처럼 감싸 두면 "오늘 쓴 글 수" 같은 통계를 필드로 추가해도 기존 클라이언트가 깨지지 않습니다.
+- **99강의 "미래의 모습"** (강의 노트): 이 컨트롤러에서 `private final Rq rq;` 와 첫 세 줄을 지운 코드입니다. 시큐리티가 컨트롤러 앞에서 인증·인가를 끝내 주면 컨트롤러는 **자기 일만** 합니다.
+
+**확인**
+- `./gradlew test` — 107개 통과 (2개 추가)
+- Postman CLI — requests 28 · assertions 33 · failed 0
+- bootRun → Swagger UI (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점
