@@ -4421,6 +4421,47 @@ public PasswordEncoder passwordEncoder() {
 - Postman CLI — requests 28 · assertions 33 · failed 0
 - bootRun → 순환참조 재현(임시 상태), 해결 후 curl + 로그 (위 캡처)
 
+## 072 · 인증 정보가 없는 요청은 필터가 그냥 통과시킨다
+
+> 변경분: [`071...072`](https://github.com/zoek1211/auth/compare/071...072) · 강의 110강 · 강사 [`110`](https://github.com/jhs512/p-14181-2/tree/110)
+
+apiKey 도 accessToken 도 없으면(비로그인) 필터는 **막지 않고** 다음으로 넘깁니다.
+
+**바꾼 점**
+- [`CustomAuthenticationFilter`](https://github.com/zoek1211/auth/blob/072/src/main/java/com/back/global/security/CustomAuthenticationFilter.java) — 둘 다 비었으면 `doFilter` 후 `return`
+- 테스트: `SecurityConfigTest` **t10** — 비로그인으로 글 단건(200)·글 작성(401-1) 요청 → 필터가 두 번 다 통과시켰고, 401-1 은 컨트롤러가 냄
+
+**핵심 코드**
+
+```java
+// CustomAuthenticationFilter (072)
+boolean isApiKeyExists = !apiKey.isBlank();
+boolean isAccessTokenExists = !accessToken.isBlank();
+
+// 로그인 안 한 요청 → 막지 않는다. "누구인지 확인" 만 필터의 일, "들어가도 되는지" 는 다른 곳의 일
+if (!isApiKeyExists && !isAccessTokenExists) {
+    filterChain.doFilter(request, response);
+    return;
+}
+```
+
+**실행 확인**
+
+![비로그인 글 단건 200, 글 작성 401-1 — 필터 로그는 둘 다 "인증 정보 없음 → 그냥 통과"](docs/images/curl-filter-anonymous.png)
+
+**코드 읽기 — 110강**
+- **왜 막지 않나?** 글 목록·단건 조회처럼 **비로그인도 쓰는 API** 가 있습니다. 필터가 "로그인한 사람만" 통과시키면 그런 API 가 전부 막힙니다.
+- **역할 분리**: 이 필터는 **신분증 확인 담당**입니다(누구인가). **입장 결정 담당**(들어가도 되나)은 따로 있습니다.
+  지금은 컨트롤러의 `rq.getActor()` 가, 다음 구간에서는 시큐리티 인가 설정(`authorizeHttpRequests`)이 맡습니다. 위 캡처의 401-1 은 컨트롤러가 낸 것입니다.
+- **그럼 언제 막나?** 인증 정보를 **보냈는데 틀렸을 때**(없는 apiKey 등)입니다. "모르는 사람" 과 "가짜 신분증" 은 다릅니다 → 073
+
+**남은 문제** — 인증 정보가 있어도 아직 아무것도 하지 않습니다(로그만) → 073
+
+**확인**
+- `./gradlew test` — 119개 통과 (1개 추가)
+- Postman CLI — requests 28 · assertions 33 · failed 0
+- bootRun → curl + 로그 (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점

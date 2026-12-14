@@ -19,7 +19,8 @@ import java.util.List;
  * 이 필터가 요청의 인증 정보를 읽어 처리해 둬야 한다(102강) → {@link SecurityConfig} 에서
  * {@code UsernamePasswordAuthenticationFilter} 앞에 끼운다.
  *
- * <p>지금(108강)은 요청에서 apiKey·accessToken 을 <b>꺼내 로그로 남기기만</b> 한다. 인증은 여전히 {@link Rq#getActor()}.
+ * <p>지금(108~110강)은 요청에서 apiKey·accessToken 을 <b>꺼내 로그로 남기기만</b> 한다. 인증은 여전히 {@link Rq#getActor()}.
+ * 인증 정보가 없는 요청(비로그인)은 막지 않고 통과시킨다(110강).
  *
  * <p>{@link OncePerRequestFilter}: 한 요청에 <b>딱 한 번</b>만 실행되는 필터의 부모 클래스.
  * {@code @Component} 로 등록한 필터는 스프링 부트가 일반 서블릿 필터로도 자동 등록하는데, 시큐리티 체인에도 넣었으니
@@ -94,6 +95,18 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
         // 108강: 제대로 꺼냈는지 눈으로 확인하는 용도. 비밀값이므로 운영(INFO)에서는 찍히지 않는 DEBUG 로만.
         logger.debug("apiKey : " + apiKey);
         logger.debug("accessToken : " + accessToken);
+
+        boolean isApiKeyExists = !apiKey.isBlank();
+        boolean isAccessTokenExists = !accessToken.isBlank();
+
+        // 110강: 인증 정보가 하나도 없다 = 로그인 안 한 요청. 막지 않고 그냥 통과시킨다.
+        // 글 목록·단건 조회처럼 비로그인도 쓰는 API 가 있다. "누구인지 확인" 은 이 필터, "들어가도 되는지" 판단은 다른 곳의 일
+        // (지금은 컨트롤러의 rq.getActor(), 나중에는 시큐리티 인가 설정). 신분증 확인 담당과 입장 결정 담당을 나눈다.
+        if (!isApiKeyExists && !isAccessTokenExists) {
+            logger.debug("인증 정보 없음 → 그냥 통과 (110강)");
+            filterChain.doFilter(request, response);
+            return;
+        }
 
         // 다음 필터로 넘긴다. 이 줄이 없으면 요청이 여기서 끝나 컨트롤러에 도착하지 못한다 (107강 실험 2)
         filterChain.doFilter(request, response);

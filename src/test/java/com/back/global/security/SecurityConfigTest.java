@@ -162,4 +162,22 @@ public class SecurityConfigTest {
 
         assertThat(output.getOut()).contains("Bearer 형식이 아님");
     }
+
+    @Test
+    @DisplayName("인증 정보가 하나도 없는 요청은 필터가 막지 않는다 — 공개 API 는 200, 로그인 필요 API 는 지금처럼 Rq 가 401-1 (110강)")
+    void t10(CapturedOutput output) throws Exception {
+        mvc.perform(get("/api/v1/posts/1"))
+                .andExpect(status().isOk());
+
+        mvc.perform(post("/api/v1/posts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "제목", "content": "내용"}
+                                """))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-1"));
+
+        // 두 요청 모두 필터는 "인증 정보 없음" 으로 통과시켰다 → 401-1 은 컨트롤러(Rq.getActor)가 낸 것
+        assertThat(output.getOut().split("인증 정보 없음", -1).length - 1).isEqualTo(2);
+    }
 }
