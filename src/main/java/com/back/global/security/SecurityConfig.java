@@ -9,6 +9,7 @@ import org.springframework.security.config.annotation.web.configurers.HeadersCon
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
  * 스프링 시큐리티 설정. (97강)
@@ -23,6 +24,8 @@ import org.springframework.security.web.SecurityFilterChain;
 @Configuration
 @RequiredArgsConstructor
 public class SecurityConfig {
+    private final CustomAuthenticationFilter customAuthenticationFilter; // 105강
+
     /**
      * 비밀번호 암호화기. (104강)
      *
@@ -63,7 +66,10 @@ public class SecurityConfig {
                 // CSRF 토큰 검사 끔 (98강): 켜 두면 POST/PUT/DELETE 에 시큐리티가 발급한 CSRF 토큰이 없으면 403.
                 // 이 API 는 폼 페이지를 서버가 그려 주지 않으므로 토큰을 받을 곳이 없다.
                 // 쿠키 인증을 쓰지만 브라우저 기본 SameSite=Lax 라서 다른 사이트의 POST 에는 쿠키가 실리지 않는다 → README 98강 표
-                .csrf(AbstractHttpConfigurer::disable);
+                .csrf(AbstractHttpConfigurer::disable)
+                // 105강: 우리 필터를 UsernamePasswordAuthenticationFilter "앞" 에.
+                // 시큐리티가 인증 여부를 판단하는 필터들보다 먼저 우리 인증 정보(apiKey·JWT)를 처리해 두기 위해 (102강)
+                .addFilterBefore(customAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }

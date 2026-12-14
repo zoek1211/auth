@@ -4262,6 +4262,72 @@ public void checkPassword(Member member, String password) {
 - Postman CLI — requests 28 · assertions 33 · failed 0
 - bootRun → H2 콘솔, curl (위 캡처)
 
+## 070 · CustomAuthenticationFilter 를 시큐리티 체인에 끼우기 (로그 레벨 DEBUG)
+
+> 변경분: [`069...070`](https://github.com/zoek1211/auth/compare/069...070) · 강의 105~107강 · 강사 [`105`](https://github.com/jhs512/p-14181-2/tree/105) ~ [`107`](https://github.com/jhs512/p-14181-2/tree/107)
+
+시큐리티는 우리 토큰(apiKey·JWT)을 모릅니다(99강). 시큐리티가 "인증됐나?" 를 판단하기 **전에** 우리 방식대로 인증을 처리해 줄
+**커스텀 필터**의 자리를 먼저 만듭니다. 이번 단계의 필터는 아직 로그만 남기고 통과시킵니다.
+
+**바꾼 점**
+- [`CustomAuthenticationFilter`](https://github.com/zoek1211/auth/blob/070/src/main/java/com/back/global/security/CustomAuthenticationFilter.java) (새 파일) — `OncePerRequestFilter` 를 상속하는 `@Component`. 요청 URL 을 DEBUG 로그로 남기고 `filterChain.doFilter`
+- [`SecurityConfig`](https://github.com/zoek1211/auth/blob/070/src/main/java/com/back/global/security/SecurityConfig.java) — `.addFilterBefore(customAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)`
+- [`application.yaml`](https://github.com/zoek1211/auth/blob/070/src/main/resources/application.yaml) — `logging.level.com.back: DEBUG` (106강)
+- 테스트: `SecurityConfigTest` **t4**(체인 안 위치: SecurityContextHolderFilter 뒤 · AuthorizationFilter 앞), **t5**(한 요청에 로그가 **정확히 한 번**)
+
+**핵심 코드**
+
+```java
+// CustomAuthenticationFilter (070)
+@Component
+@RequiredArgsConstructor
+public class CustomAuthenticationFilter extends OncePerRequestFilter {   // 한 요청에 딱 한 번
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
+        logger.debug("Processing request for " + request.getRequestURI());   // DEBUG → yaml 에서 com.back 을 DEBUG 로
+        filterChain.doFilter(request, response);   // 다음 필터로. 빠지면 컨트롤러에 못 간다 (107강 실험 2)
+    }
+}
+
+// SecurityConfig (070)
+http
+    ...
+    // 시큐리티의 "아이디/비밀번호 로그인" 필터보다 먼저 → 인가 판단 전에 우리 인증을 끝내 둘 자리
+    .addFilterBefore(customAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+```
+
+```yaml
+# application.yaml (070)
+logging:
+  level:
+    com.back: DEBUG   # 우리 패키지만 DEBUG. 전체를 DEBUG 로 하면 스프링 로그에 묻힌다
+```
+
+**실행 확인** — 평소 상태: 응답은 그대로, 로그에 한 줄
+
+![curl /api/v1/posts/1 → 정상 응답, 로그 DEBUG Processing request for /api/v1/posts/1](docs/images/curl-filter-debug-log.png)
+
+**107강 실험** (커밋하지 않은 임시 수정으로 실행한 뒤 되돌림)
+
+![실험1: /api/ 면 필터가 404-1 메롱 을 직접 응답 / 실험2: doFilter 주석 → 200 인데 본문 0바이트](docs/images/curl-filter-experiment.png)
+
+**코드 읽기 — 105~107강**
+- **왜 `UsernamePasswordAuthenticationFilter` 앞인가?** 시큐리티 체인 끝의 `AuthorizationFilter` 가 "이 요청은 인증돼 있나?" 를 봅니다.
+  그 전에 우리 필터가 요청의 apiKey·토큰을 읽어 "이 사람은 user1" 이라고 알려 줘야 합니다(102강). 기준이 된 필터는 시큐리티 기본 로그인 폼을 처리하는 필터로,
+  "인증을 처리하는 필터들이 모인 위치" 를 가리키는 표지판 역할입니다. t4 가 실제 체인에서 위치를 확인합니다.
+- **`OncePerRequestFilter` 인 이유**: `@Component` 로 등록한 `Filter` 는 스프링 부트가 **일반 서블릿 필터로도 자동 등록**합니다.
+  시큐리티 체인에도 넣었으니 그냥 `Filter` 라면 같은 요청에 두 번 불립니다. 부모 클래스가 "이미 실행됨" 표시를 요청에 남겨 두 번째를 건너뜁니다 → t5 가 "로그 정확히 한 번" 으로 확인.
+- **`System.out.println` 대신 `logger.debug`**(105강): 레벨로 켜고 끌 수 있고, 시간·스레드·클래스가 같이 찍힙니다. 기본 레벨이 INFO 라 DEBUG 는 안 보이므로 yaml 에서 우리 패키지만 DEBUG 로 낮췄습니다(106강).
+- **필터는 컨트롤러 "앞" 에 있다**(실험 1): 필터가 응답을 직접 쓰고 `return` 하면 컨트롤러는 실행조차 안 됩니다. 112강에서 "인증 실패를 필터가 JSON 으로 바로 응답" 하는 것이 이 원리입니다.
+- **`doFilter` 를 안 부르면**(실험 2): 다음 필터 → 컨트롤러로 이어지지 않고, 아무도 응답을 쓰지 않아 빈 200 이 나갑니다. 필터의 기본 규칙은 "할 일을 하고 반드시 넘긴다" 입니다.
+
+**남은 문제** — 필터가 아직 아무것도 안 합니다. 다음은 요청에서 apiKey·accessToken 을 꺼내기 → 071
+
+**확인**
+- `./gradlew test` — 114개 통과 (2개 추가)
+- Postman CLI — requests 28 · assertions 33 · failed 0
+- bootRun → curl + 로그, 107강 실험 2개 (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점

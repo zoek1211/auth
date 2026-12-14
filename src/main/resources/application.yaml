@@ -22,6 +22,9 @@ springdoc:
   default-produces-media-type: application/json;charset=UTF-8
 logging:
   level:
+    # 105~106강: 우리 코드(com.back) 의 logger.debug 를 보이게. 부트 기본은 INFO 라서 DEBUG 는 출력되지 않는다
+    # 운영(prod)에서는 INFO 이상만 남기는 것이 보통 — 지금은 모든 프로필 공통
+    com.back: DEBUG
     org.hibernate.orm.jdbc.bind: TRACE
     org.hibernate.orm.jdbc.extract: TRACE
     org.springframework.transaction.interceptor: TRACE
