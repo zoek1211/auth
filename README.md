@@ -3909,6 +3909,62 @@ pm.collectionVariables.set("accessToken", accessToken);   // 이후 {{accessToke
 - `./gradlew test` — 98개 통과 (1개 추가)
 - bootRun(만료 10초) → curl (캡처 ①), Postman CLI 2회 연속 (캡처 ②)
 
+# V5 · Part B — 스프링 시큐리티 도입 준비 (90~112강)
+
+> 4부 「스프링 시큐리티」 · 이슈 #51~#61. 관리자 API 로 "액션마다 인증/인가" 문제를 만들고, 시큐리티·BCrypt·커스텀 인증 필터를 **준비**합니다.
+> 아직 시큐리티로 인가하지는 않습니다(전부 `permitAll`) — 113강 이후.
+
+## 063 · 관리자용 회원 다건조회 GET /api/v1/adm/members
+
+> 변경분: [`062...063`](https://github.com/zoek1211/auth/compare/062...063) · 강의 90강 · 강사 [`090`](https://github.com/jhs512/p-14181-2/tree/090), [`090-2`](https://github.com/jhs512/p-14181-2/tree/090-2), [`090-3`](https://github.com/jhs512/p-14181-2/tree/090-3)
+
+**바꾼 점**
+- [`ApiV1AdmMemberController`](https://github.com/zoek1211/auth/blob/063/src/main/java/com/back/domain/member/member/controller/ApiV1AdmMemberController.java) (신규) — `GET /api/v1/adm/members` → `List<MemberWithUsernameDto>`
+- [`MemberWithUsernameDto`](https://github.com/zoek1211/auth/blob/063/src/main/java/com/back/domain/member/member/dto/MemberWithUsernameDto.java) (신규) — `MemberDto` + `username`
+- `MemberService.findAll()`
+- [`ApiV1AdmMemberControllerTest`](https://github.com/zoek1211/auth/blob/063/src/test/java/com/back/domain/member/member/controller/ApiV1AdmMemberControllerTest.java) t1 — 목록 전체 필드, password·apiKey 없음
+
+**핵심 코드**
+
+```java
+// ApiV1AdmMemberController (063)
+@RestController
+@RequestMapping("/api/v1/adm/members")       // /adm/ 으로 일반 API 와 경로를 나눈다
+public class ApiV1AdmMemberController {
+    @GetMapping
+    @Transactional(readOnly = true)
+    public List<MemberWithUsernameDto> getItems() {          // RsData 없이 DTO 그대로
+        return memberService.findAll().stream()
+                .map(MemberWithUsernameDto::new)
+                .toList();
+    }
+}
+```
+
+**실행 확인**
+
+![인증 없이 /api/v1/adm/members → 모든 회원의 username](docs/images/curl-adm-members-open.png)
+
+**코드 읽기**
+- **DTO 를 하나 더 만든 이유**: `MemberDto` 는 최소공개원칙(18강)으로 `username` 을 뺐습니다. 관리자에게는 아이디가 필요하지만,
+  `MemberDto` 에 넣으면 그것을 쓰는 **모든 응답**에 아이디가 새어 나갑니다. "누가 보느냐" 에 따라 DTO 를 나눕니다.
+- **`/adm/` 경로**: 관리자 API 를 경로로 구분해 두면, 나중에 시큐리티에서 `/api/v1/adm/**` 한 줄로 "관리자만" 을 걸 수 있습니다(4부의 목표).
+- **90강 — 시큐리티가 말하는 인증·인가·로그인**
+
+  | 용어 | 뜻 | 질문 |
+  |---|---|---|
+  | 인증 | 매 요청마다, 요청에 담긴 인증정보가 유효한지 확인하고 **누가 보냈는지** 알아내기 | "이 요청을 보낸 너는 누구니?" |
+  | 인가 | 인증 후, 그 사람이 **이 URL(액션)** 에 접근할 권한이 있는지 | "너가 누군지는 알겠고, 여기 들어올 수 있니?" |
+  | 로그인 | username·password 를 주고 **인증정보를 받는** 행위 | (인증과 전혀 다르다) |
+
+  "글 수정 시 작성자 본인인가" 도 넓은 의미의 인가지만, 시큐리티의 인가는 **URL 접근 권한만** 뜻합니다. 그래서 `checkActorCanModify`(36강)는 계속 엔티티에 남습니다.
+
+**남은 문제** — 로그인도 안 한 사람이 **모든 회원의 아이디**를 볼 수 있습니다(위 캡처) → 066(93강). 그 전에 내 정보(064)와 단건조회(065)부터.
+
+**확인**
+- `./gradlew test` — 99개 통과 (1개 추가)
+- bootRun → curl (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점

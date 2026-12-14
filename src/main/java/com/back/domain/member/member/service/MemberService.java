@@ -6,6 +6,7 @@ import com.back.global.exception.ServiceException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -73,5 +74,10 @@ public class MemberService {
     // DB 의 "진짜" 회원이 필요할 때(이름·가입일 등 토큰에 없는 정보) 쓴다. (85·87강)
     public Optional<Member> findById(int id) {
         return memberRepository.findById(id);
+    }
+
+    // 90강: 관리자용 회원 목록
+    public List<Member> findAll() {
+        return memberRepository.findAll();
     }
 }
