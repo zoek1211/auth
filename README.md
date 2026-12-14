@@ -1,12 +1,13 @@
 # auth — 스프링부트 인증/인가 학습 저장소
 
-[slog 14181 「스프링부트, 인증, 인가」](https://www.slog.gg/p/14181) 1부(API KEY), 2부(HTTP ONLY 쿠키), 3부(Access Token) 앞부분 **1~75강**을 반영한 저장소입니다.
+[slog 14181 「스프링부트, 인증, 인가」](https://www.slog.gg/p/14181) 1부(API KEY), 2부(HTTP ONLY 쿠키), 3부(Access Token), 4부(스프링 시큐리티) 도입 준비까지 **1~112강**을 반영한 저장소입니다.
 기반 코드는 [jhs512/p-14172-2 `068`](https://github.com/jhs512/p-14172-2/tree/068),
 비교 기준은 강사 저장소 [jhs512/p-14181-2](https://github.com/jhs512/p-14181-2) 입니다.
 
 인증 수단이 **username → username+password → apiKey → 로그인으로 apiKey 발급 → Authorization 헤더** 로
 진화하고, 그 위에 **인가(작성자 본인만 수정·삭제)** 를 붙인 뒤 인증 코드를 **`Rq`** 로 모으고,
-권한 체크를 **엔티티**로 옮기고, 브라우저를 위한 **HttpOnly 쿠키** 인증과 로그아웃을 더한 뒤, 마지막으로 DB 조회 없이 검증할 수 있는 **JWT 액세스 토큰**을 도입하는 과정을 커밋 하나하나로 남겼습니다.
+권한 체크를 **엔티티**로 옮기고, 브라우저를 위한 **HttpOnly 쿠키** 인증과 로그아웃을 더한 뒤, DB 조회 없이 검증할 수 있는 **JWT 액세스 토큰**을 도입하고, 토큰만으로 회원 객체를 만들어 **SQL 0회 인증**과 만료 시 **자동 재발급**을 완성한 뒤,
+관리자 API 로 "액션마다 인증·인가 `if` 문" 의 한계를 드러내고 **스프링 시큐리티**·**BCrypt**·**커스텀 인증 필터**를 준비하는 과정을 커밋 하나하나로 남겼습니다.
 각 단계마다 **핵심 코드 · 코드 읽기 · 남은 문제**를 정리해서, README 만 따라 읽어도 흐름이 잡히도록 했습니다.
 
 | 구간 | 강의 | 스펙 | 계획 | 태그 |
@@ -15,6 +16,7 @@
 | V2 · 회원가입 · 로그인 · 헤더 · 인가 · Rq | 18~34강 | [`SPEC-V2.md`](SPEC-V2.md) | [`tasks/plan-v2.md`](tasks/plan-v2.md) | `011`~`017` (Part A, 18~24강), `018`~`027` (Part B, 25~34강) |
 | V3 · Rq 싱글톤 · 엔티티 권한 · 내 정보 · HttpOnly 쿠키 | 35~52강 | [`SPEC-V3.md`](SPEC-V3.md) | [`tasks/plan-v3.md`](tasks/plan-v3.md) | `028`~`039` (Part A 35~40강 `029`~`034`, Part B 41~52강 `035`~`038`) |
 | V4 · 샘플 apiKey · 로그아웃 · Swagger 인증 · JWT 액세스 토큰 | 53~75강 | [`SPEC-V4.md`](SPEC-V4.md) | [`tasks/plan-v4.md`](tasks/plan-v4.md) | `040`~`054` (Part A 53~59강 `041`~`045`, Part B 60~75강 `046`~`053`) |
+| V5 · 토큰 고속 인증 · 재발급 · 관리자 API · 스프링 시큐리티 준비 | 76~112강 | [`SPEC-V5.md`](SPEC-V5.md) | [`tasks/plan-v5.md`](tasks/plan-v5.md) | `055`~`074` (Part A 76~89강 `056`~`062`, Part B 90~112강 `063`~`073`) |
 
 작업 흐름(스펙 → 이슈 → 빌드, 커밋·주석·README 규칙)은 [`CLAUDE.md`](CLAUDE.md) 에 정리했습니다.
 
@@ -83,6 +85,28 @@
 - [052 · 로그인 시 accessToken 발급, 로그아웃 시 삭제](#052--로그인-시-accesstoken-발급-로그아웃-시-삭제)
 - [053 · getActor: accessToken 우선, apiKey 필수](#053--getactor-accesstoken-우선-apikey-필수)
 - [054 · 정리: V4 강의 코드와 다른 점](#054--정리-v4-강의-코드와-다른-점)
+- [V5 · Part A — 액세스 토큰 고속 인증 · 재발급 (76~89강)](#v5--part-a--액세스-토큰-고속-인증--재발급-7689강)
+- [3부 계속 · 지금까지의 JWT 와 리프레시 토큰 (76~80강)](#3부-계속--지금까지의-jwt-와-리프레시-토큰-7680강)
+- [056 · accessToken 이 유효하면 apiKey 가 틀려도 글 작성 성공](#056--accesstoken-이-유효하면-apikey-가-틀려도-글-작성-성공)
+- [057 · DB 조회 없이 accessToken 으로 회원 객체 생성](#057--db-조회-없이-accesstoken-으로-회원-객체-생성)
+- [058 · 글 작성 응답의 작성자 이름 — findById (임시)](#058--글-작성-응답의-작성자-이름--findbyid-임시)
+- [059 · JWT claims 에 name 추가, 글 작성은 다시 rq.getActor() 만](#059--jwt-claims-에-name-추가-글-작성은-다시-rqgetactor-만)
+- [060 · 내 정보는 최신성 보장 — findById](#060--내-정보는-최신성-보장--findbyid)
+- [061 · 액세스 토큰이 무효하면 apiKey 로 재발급 (응답 헤더 + 쿠키)](#061--액세스-토큰이-무효하면-apikey-로-재발급-응답-헤더--쿠키)
+- [062 · 실제 만료 → 재발급 확인 (Postman 응답 헤더로 토큰 갱신)](#062--실제-만료--재발급-확인-postman-응답-헤더로-토큰-갱신)
+- [V5 · Part B — 스프링 시큐리티 도입 준비 (90~112강)](#v5--part-b--스프링-시큐리티-도입-준비-90112강)
+- [063 · 관리자용 회원 다건조회 GET /api/v1/adm/members](#063--관리자용-회원-다건조회-get-apiv1admmembers)
+- [064 · 내 정보 응답 간소화 (MemberWithUsernameDto, RsData 없이)](#064--내-정보-응답-간소화-memberwithusernamedto-rsdata-없이)
+- [065 · 관리자용 회원 단건조회 GET /api/v1/adm/members/{id}](#065--관리자용-회원-단건조회-get-apiv1admmembersid)
+- [066 · 관리자 API 는 관리자만 — Member.isAdmin(), 403-1](#066--관리자-api-는-관리자만--memberisadmin-403-1)
+- [067 · 관리자용 글 수 GET /api/v1/adm/posts/count](#067--관리자용-글-수-get-apiv1admpostscount)
+- [068 · 스프링 시큐리티 도입 + SecurityConfig (전부 허용, CSRF off, H2 iframe)](#068--스프링-시큐리티-도입--securityconfig-전부-허용-csrf-off-h2-iframe)
+- [069 · 비밀번호 암호화 (BCrypt, checkPassword)](#069--비밀번호-암호화-bcrypt-checkpassword)
+- [070 · CustomAuthenticationFilter 를 시큐리티 체인에 끼우기 (로그 레벨 DEBUG)](#070--customauthenticationfilter-를-시큐리티-체인에-끼우기-로그-레벨-debug)
+- [071 · 필터가 apiKey·accessToken 을 읽는다 + PasswordEncoder 를 AppConfig 로 (순환참조 해결)](#071--필터가-apikeyaccesstoken-을-읽는다--passwordencoder-를-appconfig-로-순환참조-해결)
+- [072 · 인증 정보가 없는 요청은 필터가 그냥 통과시킨다](#072--인증-정보가-없는-요청은-필터가-그냥-통과시킨다)
+- [073 · 필터에서 인증·재발급, 실패하면 필터가 JSON 응답 (입구컷)](#073--필터에서-인증재발급-실패하면-필터가-json-응답-입구컷)
+- [074 · 정리: V5 강의 코드와 다른 점](#074--정리-v5-강의-코드와-다른-점)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -241,7 +265,7 @@ public Object handleResponse(ProceedingJoinPoint joinPoint) throws Throwable {
 
 처음 실행할 때 [`BaseInitData`](src/main/java/com/back/global/initData/BaseInitData.java) 가 샘플 회원 5명과 글/댓글을 만듭니다.
 
-| id | username | nickname | password | apiKey (dev·test, 041~) |
+| id | username | nickname | password (DB 에는 BCrypt 해시, 069~) | apiKey (dev·test, 041~) |
 |---|---|---|---|---|
 | 1 | system | 시스템 | 1234 | `system` |
 | 2 | admin | 관리자 | 1234 | `admin` |
@@ -251,6 +275,8 @@ public Object handleResponse(ProceedingJoinPoint joinPoint) throws Throwable {
 
 > 샘플 회원은 로그인하지 않아도 `Authorization: Bearer user1` 로 바로 요청할 수 있습니다(041). 운영(prod) 프로필에서는 UUID 그대로입니다(042).
 > **V3 이하에서 만든 `db_dev.mv.db` 가 있으면** 회원이 이미 있어 샘플 데이터 생성을 건너뛰므로 apiKey 가 UUID 로 남습니다. 파일을 지우고 다시 실행하세요.
+> **V4 이하에서 만든 `db_dev.mv.db` 가 있으면** 비밀번호가 평문 `1234` 로 남아 있어 **로그인이 401-1** 입니다(069 부터 BCrypt 로 비교). 역시 파일을 지우고 다시 실행하세요.
+> 관리자 API(`/api/v1/adm/**`, 063~)는 `admin`·`system` 만 쓸 수 있습니다 → `Authorization: Bearer admin`.
 
 ### 2. 회원가입 · 로그인으로 apiKey 받기 (Swagger UI)
 
@@ -289,8 +315,11 @@ Swagger UI 에서 인증하는 방법은 두 가지입니다.
 4. `글/수정 - 남의 글 (403)`, `댓글/삭제 - 남의 댓글 (403)` 등으로 인가 실패를 확인 (27~30강, 삭제는 403-2)
 5. `회원/내 정보` (40강), `회원/내 정보 - 쿠키로 인증 (51강)` — 후자는 헤더 없이 Postman 쿠키 저장소의 `apiKey` 쿠키로 인증
 6. `회원/내 정보 - accessToken 우선 (75강)` — `Bearer wrong-api-key {{accessToken}}`: apiKey 가 틀려도 로그인 때 저장한 accessToken 으로 200 (053)
-7. `로그아웃/로그아웃` (55강) — 쿠키 2개 삭제 + 콜렉션 변수 `apiKey`·`accessToken` 비우기. 그래서 콜렉션 **맨 끝**에 있습니다 (043)
-8. 로그인 body 를 `user2` 로 바꿔 다시 로그인 → 이후 요청은 모두 `유저2` 의 신분으로
+7. `회원/내 정보 - 무효 accessToken → 재발급 (88강)` — `Bearer {{apiKey}} wrong-access-token`: 200 + 응답 헤더 `Authorization` 에 새 토큰.
+   콜렉션 Post-response 스크립트가 그 값으로 `accessToken` 변수를 갱신하고, 다음 요청 `재발급 받은 토큰으로` 가 그 토큰으로 200 (061~062)
+8. `관리자/회원 다건 (93강)` 등 — `Bearer admin` 이면 200, `회원 다건 - 일반 회원` 은 `Bearer user1` 이라 403-1 (063~067)
+9. `로그아웃/로그아웃` (55강) — 쿠키 2개 삭제 + 콜렉션 변수 `apiKey`·`accessToken` 비우기. 그래서 콜렉션 **맨 끝**에 있습니다 (043)
+10. 로그인 body 를 `user2` 로 바꿔 다시 로그인 → 이후 요청은 모두 `유저2` 의 신분으로
 
 > Postman 도 브라우저처럼 **쿠키 저장소**가 있어, 로그인 후에는 모든 요청에 `apiKey` 쿠키가 동행합니다(50강).
 > 그래서 "인증 없음 (401-1)" 을 확인하는 요청은 Pre-request 스크립트에서 쿠키를 지우고 보냅니다. ([037](#037--인증-시-헤더가-없으면-apikey-쿠키-사용))
@@ -299,8 +328,9 @@ Swagger UI 에서 인증하는 방법은 두 가지입니다.
 |---|---|
 | 콜렉션 | Bearer Token `{{apiKey}}` |
 | `회원` 폴더 | No Auth (가입·로그인은 apiKey 가 없을 때 하는 요청) |
+| `관리자` 폴더 | No Auth — 요청마다 `Bearer admin` 또는 `Bearer user1` (샘플 apiKey) |
 | `로그아웃` 폴더 | No Auth |
-| 그 밖의 요청 | Inherit (예외: `작성 - 없는 apiKey`·`내 정보`·`accessToken 우선` 은 요청 수준에서 덮어쓰기, `Bearer 아님`·`쿼리스트링` 은 No Auth) |
+| 그 밖의 요청 | Inherit (예외: `작성 - 없는 apiKey`·`내 정보`·`accessToken 우선`·`재발급` 요청들은 요청 수준에서 덮어쓰기, `Bearer 아님`·`쿼리스트링` 은 No Auth) |
 
 **Postman CLI 로 컬렉션 전체 실행** (`./gradlew bootRun` 상태에서, 몇 번을 실행해도 같은 결과)
 
@@ -308,7 +338,7 @@ Swagger UI 에서 인증하는 방법은 두 가지입니다.
 postman collection run postman/auth.postman_collection.json
 ```
 
-![Postman CLI: 회원 폴더(가입, 로그인+accessToken, 내 정보, 쿠키, accessToken 우선, 인증 없음) + 로그아웃 폴더 · requests 22 · assertions 26 · failed 0](docs/images/postman-cli-v4.png)
+![Postman CLI: 회원 폴더(재발급 2개 포함) + 관리자 폴더(200, 403-1) + 로그아웃 폴더 · requests 28 · assertions 34 · failed 0](docs/images/postman-cli-v5.png)
 
 ### 4. curl 로 확인
 
@@ -333,15 +363,29 @@ curl -s localhost:8080/api/v1/members/me -b "accessToken=$T"
 curl -s -b jar.txt -c jar.txt -X DELETE localhost:8080/api/v1/members/logout
 curl -s localhost:8080/api/v1/members/me -b jar.txt
 
-# 6) 인증 실패 401-2 (Bearer 아님) / 401-3 (없는 키), 인가 실패 403-1 / 403-2 (3번 글의 작성자는 user2 → user1 로)
+# 6) 인증 실패 401-2 (Bearer 아님) / 401-3 (없는 키) — 073 부터 필터가 컨트롤러 전에 응답(data 필드 없음)
+#    인가 실패 403-1 / 403-2 (3번 글의 작성자는 user2 → user1 로)
 curl -s localhost:8080/api/v1/members/me -H "Authorization: user1"
 curl -s localhost:8080/api/v1/members/me -b 'apiKey=wrong-api-key'
 curl -s -X PUT localhost:8080/api/v1/posts/3 -H "Authorization: Bearer user1" \
   -H 'Content-Type: application/json' -d '{"title":"hacked","content":"hacked"}'
 curl -s -X DELETE localhost:8080/api/v1/posts/3 -H "Authorization: Bearer user1"
+
+# 7) 무효 accessToken + 유효 apiKey → 200 + 새 토큰 (응답 헤더 Authorization, Set-Cookie accessToken) (061)
+curl -s -D - -o /dev/null localhost:8080/api/v1/members/me -H "Authorization: Bearer user1 wrong-access-token" | grep -i -E '^(authorization|set-cookie)'
+
+# 8) 관리자 API: admin 200 / user1 403-1 (063~067)
+curl -s localhost:8080/api/v1/adm/posts/count -H "Authorization: Bearer admin"
+curl -s localhost:8080/api/v1/adm/members -H "Authorization: Bearer user1"
 ```
 
-![curl: Bearer user1, 로그인, 헤더·쿠키 인증, accessToken 우선, 토큰만 401-1, 로그아웃 후 401-1](docs/images/curl-v4.png)
+![curl: Bearer user1, 로그인, 헤더·쿠키 인증, accessToken 우선, 토큰만 401-1, 로그아웃 후 401-1, 필터 401-2·401-3, 재발급, 관리자 API](docs/images/curl-v5.png)
+
+<details><summary>V4 시점 캡처 (054)</summary>
+
+![curl V4](docs/images/curl-v4.png)
+
+</details>
 
 | 상황 | HTTP | resultCode | 어디서 걸리나 |
 |---|---|---|---|
@@ -458,6 +502,26 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`052`](https://github.com/zoek1211/auth/tree/052) | 로그인 시 accessToken 발급(본문 + 쿠키), 로그아웃 시 삭제, AuthTokenService package-private | 74강 | [`074`](https://github.com/jhs512/p-14181-2/tree/074), [`074-2`](https://github.com/jhs512/p-14181-2/tree/074-2) | [#42](https://github.com/zoek1211/auth/issues/42) |
 | [`053`](https://github.com/zoek1211/auth/tree/053) | `Rq.getActor`: accessToken 우선, apiKey 필수 (헤더 `Bearer {apiKey} {accessToken}`, 쿠키 2개) | 75강 | [`075`](https://github.com/jhs512/p-14181-2/tree/075) | [#43](https://github.com/zoek1211/auth/issues/43) |
 | [`054`](https://github.com/zoek1211/auth/tree/054) | 정리: V4 강의 코드와 다른 점, 계획 체크, README 개요·흐름도·실행 방법·Q&A | - | - | - |
+| [`055`](https://github.com/zoek1211/auth/tree/055) | docs: V5 스펙·계획 (`SPEC-V5.md`, `tasks/plan-v5.md`), 이슈 #44~#61 | - | - | - |
+| [`056`](https://github.com/zoek1211/auth/tree/056) | accessToken 이 유효하면 apiKey 가 틀려도 글 작성 성공 (테스트로 확인) | 76~81강 | [`081`](https://github.com/jhs512/p-14181-2/tree/081) | [#44](https://github.com/zoek1211/auth/issues/44) |
+| [`057`](https://github.com/zoek1211/auth/tree/057) | DB 조회 없이 payload 로 `new Member(id, username)` — 유효 토큰 인증 SQL 0회 | 82~84강 | [`084`](https://github.com/jhs512/p-14181-2/tree/084), [`084-2`](https://github.com/jhs512/p-14181-2/tree/084-2) | [#45](https://github.com/zoek1211/auth/issues/45) |
+| [`058`](https://github.com/zoek1211/auth/tree/058) | 글 작성 응답의 작성자 이름 — `findById` (임시) | 85강 | [`085`](https://github.com/jhs512/p-14181-2/tree/085) | [#46](https://github.com/zoek1211/auth/issues/46) |
+| [`059`](https://github.com/zoek1211/auth/tree/059) | JWT claims 에 `name` 추가, 글 작성은 다시 `rq.getActor()` 만 | 86강 | [`086`](https://github.com/jhs512/p-14181-2/tree/086), [`086-2`](https://github.com/jhs512/p-14181-2/tree/086-2), [`086-3`](https://github.com/jhs512/p-14181-2/tree/086-3) | [#47](https://github.com/zoek1211/auth/issues/47) |
+| [`060`](https://github.com/zoek1211/auth/tree/060) | 내 정보는 최신성 보장 — `findById` | 87강 | [`087`](https://github.com/jhs512/p-14181-2/tree/087) | [#48](https://github.com/zoek1211/auth/issues/48) |
+| [`061`](https://github.com/zoek1211/auth/tree/061) | 무효 accessToken + 유효 apiKey → 새 토큰을 `Authorization` 응답 헤더 + 쿠키로 재발급 | 88강 | [`088`](https://github.com/jhs512/p-14181-2/tree/088), [`088-2`](https://github.com/jhs512/p-14181-2/tree/088-2) | [#49](https://github.com/zoek1211/auth/issues/49) |
+| [`062`](https://github.com/zoek1211/auth/tree/062) | 실제 만료(10초 실험) → 재발급 확인, Postman 이 응답 헤더로 토큰 갱신 | 89강 | [`089`](https://github.com/jhs512/p-14181-2/tree/089), [`089-2`](https://github.com/jhs512/p-14181-2/tree/089-2) | [#50](https://github.com/zoek1211/auth/issues/50) |
+| [`063`](https://github.com/zoek1211/auth/tree/063) | 관리자용 회원 다건조회 `GET /api/v1/adm/members` + `MemberWithUsernameDto` | 90강 | [`090`](https://github.com/jhs512/p-14181-2/tree/090), [`090-2`](https://github.com/jhs512/p-14181-2/tree/090-2), [`090-3`](https://github.com/jhs512/p-14181-2/tree/090-3) | [#51](https://github.com/zoek1211/auth/issues/51) |
+| [`064`](https://github.com/zoek1211/auth/tree/064) | 내 정보 응답 간소화 (`MemberWithUsernameDto`, RsData 없이) | 91강 | [`091`](https://github.com/jhs512/p-14181-2/tree/091), [`091-2`](https://github.com/jhs512/p-14181-2/tree/091-2) | [#52](https://github.com/zoek1211/auth/issues/52) |
+| [`065`](https://github.com/zoek1211/auth/tree/065) | 관리자용 회원 단건조회 `GET /api/v1/adm/members/{id}` | 92강 | [`092`](https://github.com/jhs512/p-14181-2/tree/092), [`092-2`](https://github.com/jhs512/p-14181-2/tree/092-2) | [#53](https://github.com/zoek1211/auth/issues/53) |
+| [`066`](https://github.com/zoek1211/auth/tree/066) | 관리자 API 는 관리자만 — `Member.isAdmin()`, 403-1 | 93강 | [`093`](https://github.com/jhs512/p-14181-2/tree/093), [`093-2`](https://github.com/jhs512/p-14181-2/tree/093-2) | [#54](https://github.com/zoek1211/auth/issues/54) |
+| [`067`](https://github.com/zoek1211/auth/tree/067) | 관리자용 글 수 `GET /api/v1/adm/posts/count` | 94~95강 | [`094`](https://github.com/jhs512/p-14181-2/tree/094), [`094-2`](https://github.com/jhs512/p-14181-2/tree/094-2), [`094-3`](https://github.com/jhs512/p-14181-2/tree/094-3) | [#55](https://github.com/zoek1211/auth/issues/55) |
+| [`068`](https://github.com/zoek1211/auth/tree/068) | 스프링 시큐리티 도입 + `SecurityConfig` (전부 허용, CSRF off, H2 iframe) | 96~103강 | [`096`](https://github.com/jhs512/p-14181-2/tree/096), [`097`](https://github.com/jhs512/p-14181-2/tree/097) | [#56](https://github.com/zoek1211/auth/issues/56) |
+| [`069`](https://github.com/zoek1211/auth/tree/069) | 비밀번호 BCrypt 암호화, `checkPassword` (401-1) | 104강 | [`104`](https://github.com/jhs512/p-14181-2/tree/104) | [#57](https://github.com/zoek1211/auth/issues/57) |
+| [`070`](https://github.com/zoek1211/auth/tree/070) | `CustomAuthenticationFilter` 를 `UsernamePasswordAuthenticationFilter` 앞에 + 로그 DEBUG | 105~107강 | [`105`](https://github.com/jhs512/p-14181-2/tree/105)~[`105-4`](https://github.com/jhs512/p-14181-2/tree/105-4), [`107`](https://github.com/jhs512/p-14181-2/tree/107)~[`107-3`](https://github.com/jhs512/p-14181-2/tree/107-3) | [#58](https://github.com/zoek1211/auth/issues/58) |
+| [`071`](https://github.com/zoek1211/auth/tree/071) | 필터가 apiKey·accessToken 읽기 + `PasswordEncoder` 를 `AppConfig` 로 (순환참조 해결) | 108~109강 | [`108`](https://github.com/jhs512/p-14181-2/tree/108), [`108-2`](https://github.com/jhs512/p-14181-2/tree/108-2) | [#59](https://github.com/zoek1211/auth/issues/59) |
+| [`072`](https://github.com/zoek1211/auth/tree/072) | 인증 정보가 없는 요청은 필터 통과 | 110강 | [`110`](https://github.com/jhs512/p-14181-2/tree/110) | [#60](https://github.com/zoek1211/auth/issues/60) |
+| [`073`](https://github.com/zoek1211/auth/tree/073) | 필터에서 인증·재발급, 실패하면 필터가 401 JSON (입구컷) | 111~112강 | [`111`](https://github.com/jhs512/p-14181-2/tree/111), [`112`](https://github.com/jhs512/p-14181-2/tree/112) | [#61](https://github.com/zoek1211/auth/issues/61) |
+| [`074`](https://github.com/zoek1211/auth/tree/074) | 정리: V5 강의 코드와 다른 점, 계획 체크, README 개요·실행 방법·Q&A | - | - | - |
 
 ---
 
@@ -4575,6 +4639,55 @@ private void writeErrorResponse(HttpServletResponse response, RsData<Void> rsDat
 - Postman CLI — requests 28 · assertions 34 · failed 0
 - bootRun → 111강 상태 재현(임시 수정 후 되돌림), 112강 curl + 로그 (위 캡처)
 
+## 074 · 정리: V5 강의 코드와 다른 점
+
+> 변경분: [`073...074`](https://github.com/zoek1211/auth/compare/073...074)
+
+강사 저장소 [`112`](https://github.com/jhs512/p-14181-2/tree/112) 와 이 저장소 [`073`](https://github.com/zoek1211/auth/tree/073) 의 메인 코드를 주석·import 를 빼고 비교했습니다.
+**API 계약은 같습니다.** URL, 헤더 형식, resultCode·msg, 응답 필드(`MemberWithUsernameDto`, `AdmPostCountResBody.all`), JWT claims(`id`, `username`, `name`), 재발급 규칙, 클래스 이름이 일치합니다.
+V4 까지의 표에 적은 차이 외에 새로 생긴 차이는 아래 표가 전부입니다.
+
+> 태그 번호 주의: 이 저장소 태그(`055`~`074`)는 **커밋 일련번호**, 강사 태그(`081`~`112`)는 **강의 번호**입니다.
+
+| 구분 | 강사 코드 (`081`~`112`) | 이 저장소 (`056`~`073`) |
+|---|---|---|
+| 81~84강 테스트 | 테스트 → 구현을 다른 태그로 | 커밋 하나씩. **`RqTest` t8**: DB 에 없는 id(999999)의 토큰도 인증 통과 = DB 를 안 본다는 증명 |
+| 84~86강 테스트 | 같은 트랜잭션에서 작성자 확인 | `em.flush(); em.clear();` 후 확인 (영속성 컨텍스트가 토큰으로 만든 객체를 돌려주는 함정, 057) |
+| 86강 `payload()` | `name` 이 없는 토큰도 payload 반환 (`name` = null) | `username`·`name` 중 하나라도 없으면 **null**(무효 토큰) → apiKey 로 인증·재발급. `AuthTokenServiceTest` t7 |
+| 87~88강 테스트 | - | 회원 t23·t24(토큰 인증에도 DB 최신값), **t25~t28** (재발급 헤더·쿠키, 재발급 토큰 재사용, 로그인→만료→재발급 흐름) |
+| 89강 만료 실험 | `089`(만료 10초) → `089-2`(20분 복구) 두 커밋 | 설정은 그대로, 실행 인자 `--custom.accessToken.expirationSeconds=10` 로 확인(캡처) + 만료 토큰 테스트 |
+| 89강 Postman | (GUI 설명) | **콜렉션 수준 Post-response** 스크립트가 응답 `Authorization` 헤더로 `accessToken` 변수 갱신, 재발급 요청 2개 |
+| 90~94강 Swagger | 새 관리자 API 에 `@Operation` 없음 | `@Operation(summary = ...)` 추가 (다른 API 와 같은 모양) |
+| 94-3강 테스트 | 글 수 API 권한 테스트 없음 | `ApiV1AdmPostControllerTest` t2: user1 → 403-1, 인증 없음 → 401-1 (SPEC OQ4) |
+| 96~97강 커밋 | `096`(의존성만, 테스트 76개 실패) → `097`(SecurityConfig) | 커밋 하나(068). 기본 동작(로그인 폼·401)은 실행 캡처로 |
+| 104강 테스트 | - | `MemberServiceTest` t9(`$2a$` 형식, 같은 비밀번호도 회원마다 다른 해시), t10(`checkPassword`) |
+| 105~107강 | 필터 등록 | + `SecurityConfigTest` **t4**(체인 안 위치), **t5**(`OncePerRequestFilter` → 로그 정확히 1번). 107강 실험은 임시 수정으로 실행 후 되돌리고 캡처 |
+| 108강 통과 목록 | `/api/v1/members/join` (없는 URL) | **`/api/v1/members`** (실제 가입 URL, SPEC OQ1). t8: 잘못된 헤더로도 가입 201 |
+| 108강 Bearer 형식 오류 | 필터가 바로 401-2 를 던짐 → 112강 전까지 **500** | 071~072 는 기록만 하고 `Rq` 가 401-2 → 073 에서 던짐 (각 커밋 테스트 통과) |
+| 108·111강 커밋 | `108`(순환참조로 앱 안 뜸), `111`(t11 실패) | `108`+`108-2`, `111`+`112` 를 각각 합침. 실패 화면은 README 에 재현 캡처 |
+| 112강 구조 | `work()` 안에서 `doFilter` 까지 하고 통째로 `try` | `authenticate()` 만 `try`, `doFilter` 는 **try 밖** (아래 필터·컨트롤러의 예외를 인증 실패로 바꾸지 않게) |
+| 112강 응답 | `application/json` | **`application/json;charset=UTF-8`** (문자셋이 없으면 한글 msg 가 `?`, SPEC OQ2). t11 이 바이트를 UTF-8 로 읽어 확인 |
+| 112강 테스트 | 글 작성 401-3 의 `handler()` 검사를 **삭제** | 글·댓글 작성/수정/삭제 6개를 `result.getHandler()` 가 **null** 로 바꿔 "컨트롤러에 안 갔다" 를 검사. t12~t14 추가 |
+| 112강 계약 변화 | (설명 없음) | apiKey 없이 무효 토큰만 → `401-1` 에서 `401-3` 으로 바뀌는 것을 t13 으로 고정 |
+| 로그 레벨 | `com.back: DEBUG` (공통 `application.yaml`) | 같음. 필터가 apiKey·토큰을 DEBUG 로 찍으므로 주석·README 에 "운영에서는 INFO" 를 명시 (SPEC OQ3: prod 전용 설정 파일은 아직 없어 강의대로 둠) |
+| 주석 | 거의 없음 | 강의 번호와 이유 (detached 회원 객체, 재발급 조건, 순환참조, `OncePerRequestFilter`, 필터 예외와 `@RestControllerAdvice`, charset) |
+
+**계획 체크**: [`tasks/plan-v5.md`](tasks/plan-v5.md) 모두 완료, [`SPEC-V5.md`](SPEC-V5.md) Success Criteria 모두 확인 (push 는 요청 시)
+
+**테스트 수 변화**: 88 (053) → 90 (056) → 92 (057) → 92 (058) → 93 (059) → 94 (060) → 97 (061) → 98 (062) → 99 (063) → 99 (064) → 101 (065) → 105 (066) → 107 (067) → 110 (068) → 112 (069) → 114 (070) → 118 (071) → 119 (072) → **123 (073)**
+
+**Postman CLI**: requests 22 · assertions 26 (V4 끝) → 24 · 29 (062, 재발급) → 27 · 32 (066, 관리자) → 28 · 33 (067) → **requests 28 · assertions 34 · failed 0** (073)
+
+![Postman CLI V5: 회원(재발급 포함)·관리자·로그아웃 폴더 Pass, requests 28 · assertions 34 · failed 0](docs/images/postman-cli-v5.png)
+
+**V5 를 마친 상태 — "준비 중"**
+- 인증: 필터가 먼저 하고(틀리면 입구컷), 컨트롤러의 `rq.getActor()` 가 **한 번 더** 합니다(중복).
+- 인가: 시큐리티 설정은 `permitAll` 그대로, 관리자·작성자 확인은 컨트롤러·엔티티의 `if` 문.
+- 시큐리티는 아직 "누가 로그인했는지" 모릅니다(`SecurityContextHolder` 가 비어 있음).
+
+**범위 밖 (113강~)**: 필터가 인증 결과를 `SecurityContextHolder` 에 저장, `rq.getActor()` 는 거기서 꺼내기만, `authorizeHttpRequests`·`hasRole` 로 관리자 경로 인가,
+시큐리티 기본 401/403 응답을 RsData 로(EntryPoint·AccessDeniedHandler), CORS, 쿠키 `Secure`·`SameSite`, 운영 로그 레벨 분리
+
 ---
 
 ## 자주 헷갈리는 점
@@ -4700,8 +4813,38 @@ V3 이하에서 만든 `db_dev.mv.db` 를 쓰고 있는 경우입니다. 샘플 
 
 **Q. 액세스 토큰을 도입했는데 SQL 이 줄지 않았어요.**
 맞습니다. 75강은 토큰의 `id` 로 `findById` 를 합니다(apiKey SELECT → id SELECT). 강사도 "임시코드"라고 적어 둔 부분이고,
-payload 만으로 회원 객체를 만들어 SELECT 를 없애는 것은 다음 구간(76강~)입니다.
+payload 만으로 회원 객체를 만들어 SELECT 를 없애는 것은 V5 의 [057](#057--db-조회-없이-accesstoken-으로-회원-객체-생성)(84강)에서 했습니다 → 유효한 토큰이면 인증 SQL 0회.
 
 **Q. payload 의 `id` 는 `(int)` 로 꺼내지는데 `iat` 는 `ClassCastException` 이 나요.**
 jjwt 는 `iat`·`exp` 를 `Long` 으로 돌려줍니다. 숫자 클레임은 `((Number) claims.get("iat")).longValue()` 처럼 `Number` 로 받는 편이 안전합니다.
 `id` 는 048 에서 `int` 로 넣었기 때문에 `Integer` 로 돌아옵니다. ([051](#051--시크릿-키만료기간을-설정-파일로))
+
+**Q. 토큰으로 만든 회원(`new Member(id, username, name)`)으로 글을 쓰면 저장이 되나요? 응답의 작성자 이름이 null 이에요.**
+저장은 됩니다. 글 테이블에는 작성자의 **id(FK)** 만 들어가므로, id 만 맞으면 JPA 는 그 객체가 DB 에서 온 것인지 따지지 않습니다.
+이름이 null 이었던 이유는 claims 에 `name` 이 없었기 때문이고(058 → 059 에서 `name` 추가로 해결),
+테스트에서 같은 트랜잭션 안에서 글을 다시 읽으면 영속성 컨텍스트가 **토큰으로 만든 그 객체**를 그대로 돌려줍니다 → `em.flush(); em.clear();` 후에 읽어야 DB 의 진짜 작성자가 나옵니다. ([057](#057--db-조회-없이-accesstoken-으로-회원-객체-생성))
+
+**Q. 토큰에 이름이 들어 있는데, 내 정보는 왜 굳이 DB 를 조회하나요?**
+토큰은 발급 시점의 사진입니다. 닉네임을 바꿔도 토큰이 만료(20분)될 때까지 옛 이름이 남습니다. 인증(누구인가)에는 충분하지만,
+"내 정보" 처럼 **최신 값**이 중요한 화면은 `findById` 로 읽습니다. ([060](#060--내-정보는-최신성-보장--findbyid), 87강)
+
+**Q. 시큐리티를 넣고 `SecurityConfig` 로 전부 허용했는데도 콘솔에 `Using generated security password` 가 나와요.**
+`UserDetailsService` 빈이 없으면 스프링 부트가 **메모리 사용자(user / 랜덤 비밀번호)** 를 자동으로 만들기 때문입니다. 우리 API 는 그 사용자를 쓰지 않으므로 무시해도 됩니다. ([068](#068--스프링-시큐리티-도입--securityconfig-전부-허용-csrf-off-h2-iframe))
+
+**Q. 시큐리티를 넣었더니 H2 콘솔이 빈 화면이에요.**
+H2 콘솔은 화면을 `<iframe>` 으로 그립니다. 시큐리티 기본 헤더 `X-Frame-Options: DENY` 가 iframe 을 막으므로 `frameOptions(sameOrigin)` 으로 같은 출처만 허용합니다. ([068](#068--스프링-시큐리티-도입--securityconfig-전부-허용-csrf-off-h2-iframe))
+
+**Q. 업데이트 후 `user1 / 1234` 로그인이 401-1 이에요.**
+069 부터 비밀번호를 BCrypt 해시로 저장·비교합니다. 그 전에 만든 `db_dev.mv.db` 에는 평문 `1234` 가 들어 있어 `matches` 가 false 입니다. 파일을 지우고 다시 실행하세요. ([069](#069--비밀번호-암호화-bcrypt-checkpassword))
+
+**Q. 필터에 `Rq` 를 주입했더니 `The dependencies of some of the beans ... form a cycle` 로 서버가 안 떠요.**
+필터 → `Rq` → `MemberService` → `PasswordEncoder`(SecurityConfig 의 `@Bean`) → `SecurityConfig` → 필터 로 고리가 생겼습니다.
+`PasswordEncoder` 를 아무것도 주입받지 않는 `AppConfig` 로 옮겨 고리를 끊습니다. `allow-circular-references` 는 최후의 수단입니다. ([071](#071--필터가-apikeyaccesstoken-을-읽는다--passwordencoder-를-appconfig-로-순환참조-해결))
+
+**Q. `@RestControllerAdvice` 가 있는데 필터에서 던진 `ServiceException` 은 500 이 돼요.**
+`@RestControllerAdvice` 는 DispatcherServlet **안**(컨트롤러)의 예외만 처리합니다. 필터는 그 바깥이라 예외가 톰캣까지 올라갑니다.
+필터 안에서 `try/catch` 로 잡아 응답을 직접 써야 합니다. 이때 `Content-Type` 에 `charset=UTF-8` 이 없으면 한글 msg 가 `?` 로 깨집니다. ([073](#073--필터에서-인증재발급-실패하면-필터가-json-응답-입구컷))
+
+**Q. 무효 토큰으로 요청했더니 `Set-Cookie: accessToken=...` 이 두 번 와요.**
+지금은 필터(111강)와 `rq.getActor()`(88강)가 **같은 인증을 두 번** 하고, 재발급도 각자 합니다. 브라우저는 같은 이름의 쿠키면 마지막 값을 저장하므로 동작에는 문제가 없습니다.
+필터의 인증 결과를 시큐리티에 넘기고 `Rq` 쪽 인증을 없애는 것이 다음 구간(113강~)입니다. ([073](#073--필터에서-인증재발급-실패하면-필터가-json-응답-입구컷) t14)

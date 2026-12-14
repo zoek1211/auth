@@ -116,15 +116,15 @@ Set-Cookie: accessToken={새 JWT}; Path=/; HttpOnly
 
 ## Success Criteria
 
-- [ ] 각 커밋 `./gradlew test` 통과, 태그 `055`~`074`
-- [ ] 유효한 accessToken 인증은 SQL 이 0회 (서버 로그로 확인), 글 작성 응답에 작성자 이름이 있다
-- [ ] 내 정보는 accessToken 으로 인증해도 DB 의 최신 값(`createDate` 등)
-- [ ] 만료·위조 accessToken + 유효한 apiKey → 200 + 응답 헤더 `Authorization` 과 `accessToken` 쿠키가 같은 새 토큰
-- [ ] 관리자 API 3개: admin → 200, user1 → 403-1, 인증 없음 → 401-1
-- [ ] DB 의 비밀번호가 BCrypt 해시(`$2a$`), 로그인은 그대로 된다
-- [ ] 시큐리티 필터 체인에 `CustomAuthenticationFilter` 가 있고, 틀린 apiKey 는 **컨트롤러에 가기 전에** 401-3 JSON
-- [ ] Postman CLI 전체 통과 (관리자 API·재발급 반영)
-- [ ] README: 단계별 섹션 · 스크린샷 · 강의 코드와 다른 점 · Q&A
+- [x] 각 커밋 `./gradlew test` 통과, 태그 `055`~`074`
+- [x] 유효한 accessToken 인증은 SQL 이 0회 (서버 로그로 확인), 글 작성 응답에 작성자 이름이 있다
+- [x] 내 정보는 accessToken 으로 인증해도 DB 의 최신 값(`createDate` 등)
+- [x] 만료·위조 accessToken + 유효한 apiKey → 200 + 응답 헤더 `Authorization` 과 `accessToken` 쿠키가 같은 새 토큰
+- [x] 관리자 API 3개: admin → 200, user1 → 403-1, 인증 없음 → 401-1
+- [x] DB 의 비밀번호가 BCrypt 해시(`$2a$`), 로그인은 그대로 된다
+- [x] 시큐리티 필터 체인에 `CustomAuthenticationFilter` 가 있고, 틀린 apiKey 는 **컨트롤러에 가기 전에** 401-3 JSON
+- [x] Postman CLI 전체 통과 (관리자 API·재발급 반영)
+- [x] README: 단계별 섹션 · 스크린샷 · 강의 코드와 다른 점 · Q&A
 
 ## Testing Strategy
 

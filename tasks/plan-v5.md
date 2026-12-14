@@ -37,40 +37,40 @@ Part B
 ## Task List
 
 ### Part A — Phase 1: DB 없이 인증 (76~84강)
-- [ ] #44 accessToken 유효하면 apiKey 틀려도 글 작성 (76~81강) — S
-- [ ] #45 DB 조회 없이 회원 객체 (82~84강) — M
+- [x] #44 accessToken 유효하면 apiKey 틀려도 글 작성 (76~81강) — S
+- [x] #45 DB 조회 없이 회원 객체 (82~84강) — M
 
 ### Part A — Phase 2: JWT 에 무엇을 넣을까 (85~87강)
-- [ ] #46 글 작성 작성자 이름 findById (85강) — S
-- [ ] #47 JWT name claim (86강) — M
-- [ ] #48 내 정보 최신성 findById (87강) — S
+- [x] #46 글 작성 작성자 이름 findById (85강) — S
+- [x] #47 JWT name claim (86강) — M
+- [x] #48 내 정보 최신성 findById (87강) — S
 
 ### Part A — Phase 3: 재발급 (88~89강)
-- [ ] #49 무효 토큰 → apiKey 로 재발급 (88강) — M
-- [ ] #50 실제 만료 확인 + Postman 토큰 갱신 (89강) — S
+- [x] #49 무효 토큰 → apiKey 로 재발급 (88강) — M
+- [x] #50 실제 만료 확인 + Postman 토큰 갱신 (89강) — S
 
 ### Checkpoint A
-- [ ] `./gradlew test` 통과, curl 로 토큰 인증 SQL 0회·10초 만료 후 재발급 확인, Postman CLI 통과
+- [x] `./gradlew test` 통과, curl 로 토큰 인증 SQL 0회·10초 만료 후 재발급 확인, Postman CLI 통과
 
 ### Part B — Phase 4: 관리자 API (90~95강)
-- [ ] #51 관리자 회원 다건조회 + MemberWithUsernameDto (90강) — M
-- [ ] #52 내 정보 응답 간소화 (91강) — S
-- [ ] #53 관리자 회원 단건조회 (92강) — S
-- [ ] #54 isAdmin + 403-1 (93강) — S
-- [ ] #55 관리자 글 수 (94~95강) — S
+- [x] #51 관리자 회원 다건조회 + MemberWithUsernameDto (90강) — M
+- [x] #52 내 정보 응답 간소화 (91강) — S
+- [x] #53 관리자 회원 단건조회 (92강) — S
+- [x] #54 isAdmin + 403-1 (93강) — S
+- [x] #55 관리자 글 수 (94~95강) — S
 
 ### Part B — Phase 5: 스프링 시큐리티 (96~104강)
-- [ ] #56 시큐리티 도입 + SecurityConfig (96~103강) — M
-- [ ] #57 비밀번호 암호화 (104강) — M
+- [x] #56 시큐리티 도입 + SecurityConfig (96~103강) — M
+- [x] #57 비밀번호 암호화 (104강) — M
 
 ### Part B — Phase 6: 커스텀 인증 필터 (105~112강)
-- [ ] #58 CustomAuthenticationFilter + 로그 레벨 (105~107강) — M
-- [ ] #59 필터에서 apiKey·accessToken 읽기 + 순환참조 (108~109강) — M
-- [ ] #60 인증 정보 없으면 통과 (110강) — S
-- [ ] #61 필터에서 인증, 실패 시 JSON 입구컷 (111~112강) — M
+- [x] #58 CustomAuthenticationFilter + 로그 레벨 (105~107강) — M
+- [x] #59 필터에서 apiKey·accessToken 읽기 + 순환참조 (108~109강) — M
+- [x] #60 인증 정보 없으면 통과 (110강) — S
+- [x] #61 필터에서 인증, 실패 시 JSON 입구컷 (111~112강) — M
 
 ### Checkpoint B
-- [ ] `./gradlew test` 통과, Postman CLI 전체 통과, curl 로 필터 입구컷 확인, README 정리
+- [x] `./gradlew test` 통과, Postman CLI 전체 통과, curl 로 필터 입구컷 확인, README 정리
 
 ## Risks and Mitigations
 
