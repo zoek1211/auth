@@ -226,7 +226,7 @@ public class ApiV1MemberControllerTest {
     }
 
     @Test
-    @DisplayName("로그인, 비밀번호 불일치 → 401-2, 쿠키 없음")
+    @DisplayName("로그인, 비밀번호 불일치 → 401-1, 쿠키 없음 (104강부터 401-1, 그 전에는 401-2)")
     void t6() throws Exception {
         mvc
                 .perform(
@@ -241,7 +241,8 @@ public class ApiV1MemberControllerTest {
                 )
                 .andDo(print())
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.resultCode").value("401-2"))
+                // 104강: 비교가 MemberService.checkPassword 로 옮겨지면서 강사 코드의 resultCode 가 401-1
+                .andExpect(jsonPath("$.resultCode").value("401-1"))
                 .andExpect(jsonPath("$.msg").value("비밀번호가 일치하지 않습니다."))
                 .andExpect(jsonPath("$.data").doesNotExist())
                 .andExpect(cookie().doesNotExist("apiKey")) // 48강: 비밀번호가 틀리면 쿠키도 없다

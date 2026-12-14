@@ -11,7 +11,7 @@ import com.back.global.rsData.RsData;
  * 그래서 둘 다 담을 수 있는 예외를 직접 만든다.
  *
  * <pre>
- * throw new ServiceException("401-2", "비밀번호가 일치하지 않습니다.");
+ * throw new ServiceException("401-1", "비밀번호가 일치하지 않습니다.");
  *   → GlobalExceptionHandler 가 잡아서
  *   → HTTP 401 + { "resultCode": "401-2", "msg": "비밀번호가 일치하지 않습니다.", "data": null }
  * </pre>

@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
@@ -99,5 +100,32 @@ public class MemberServiceTest {
 
         // apiKey 로 찾아도 같은 회원 → "Bearer user1" 이 user1 로 인증된다는 뜻
         assertThat(memberService.findByApiKey("user1").get().getUsername()).isEqualTo("user1");
+    }
+
+    // ===== 104강: 비밀번호 암호화 =====
+
+    @Test
+    @DisplayName("비밀번호는 BCrypt 해시로 저장된다 — 평문이 아니고, 같은 비밀번호도 회원마다 해시가 다르다 (104강)")
+    void t9() {
+        Member user1 = memberService.findByUsername("user1").get();
+        Member user2 = memberService.findByUsername("user2").get();
+
+        // 둘 다 "1234" 로 가입했지만
+        assertThat(user1.getPassword()).isNotEqualTo("1234");
+        assertThat(user1.getPassword()).startsWith("$2a$"); // BCrypt 형식: $2a$<cost>$<솔트+해시>
+        // 솔트가 달라서 해시도 다르다 → 해시 하나를 알아내도 같은 비밀번호를 쓰는 다른 회원을 찾을 수 없다
+        assertThat(user1.getPassword()).isNotEqualTo(user2.getPassword());
+    }
+
+    @Test
+    @DisplayName("checkPassword: 맞으면 통과, 틀리면 ServiceException 401-1 (104강)")
+    void t10() {
+        Member user1 = memberService.findByUsername("user1").get();
+
+        assertThatCode(() -> memberService.checkPassword(user1, "1234")).doesNotThrowAnyException();
+
+        assertThatThrownBy(() -> memberService.checkPassword(user1, "wrong"))
+                .isInstanceOf(ServiceException.class)
+                .hasMessageContaining("401-1");
     }
 }

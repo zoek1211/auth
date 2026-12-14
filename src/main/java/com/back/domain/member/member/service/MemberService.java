@@ -4,6 +4,7 @@ import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.repository.MemberRepository;
 import com.back.global.exception.ServiceException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -18,6 +19,7 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class MemberService {
     private final AuthTokenService authTokenService; // 74강: 토큰은 이 서비스를 통해서만 (65강 설계)
+    private final PasswordEncoder passwordEncoder; // 104강: BCrypt (SecurityConfig 의 빈)
     private final MemberRepository memberRepository;
 
     public long count() {
@@ -40,9 +42,26 @@ public class MemberService {
                     throw new ServiceException("409-1", "이미 존재하는 아이디입니다.");
                 });
 
+        // 104강: 평문 대신 해시를 저장한다. 가입 API·샘플 데이터 모두 이 메서드를 거치므로 여기 한 곳이면 된다 (19강의 이유와 같음)
+        password = passwordEncoder.encode(password);
+
         Member member = new Member(username, password, nickname);
 
         return memberRepository.save(member);
+    }
+
+    /**
+     * 입력한 비밀번호가 회원의 비밀번호와 맞는지 확인한다. 틀리면 401-1. (104강)
+     *
+     * <p>저장된 값은 해시라서 {@code equals} 로 비교할 수 없다. 해시를 되돌리는 대신
+     * {@code matches(평문, 해시)} 가 평문을 같은 솔트로 해시해 비교한다.
+     * 비교 규칙(암호화 방식)을 아는 곳은 서비스 하나 — 컨트롤러는 "확인해 줘" 만 한다.
+     *
+     * @throws ServiceException 401-1 비밀번호 불일치 (75강까지는 컨트롤러에서 401-2 → 104강 강사 코드에 맞춤)
+     */
+    public void checkPassword(Member member, String password) {
+        if (!passwordEncoder.matches(password, member.getPassword()))
+            throw new ServiceException("401-1", "비밀번호가 일치하지 않습니다.");
     }
 
     public Optional<Member> findByUsername(String username) {

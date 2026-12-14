@@ -6,6 +6,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
@@ -21,6 +23,18 @@ import org.springframework.security.web.SecurityFilterChain;
 @Configuration
 @RequiredArgsConstructor
 public class SecurityConfig {
+    /**
+     * 비밀번호 암호화기. (104강)
+     *
+     * <p>BCrypt = <b>단방향</b> 해시. 해시값에서 원래 비밀번호를 되돌릴(복호화) 방법이 없다.
+     * 로그인 때는 입력값을 같은 방식으로 해시해서 비교한다({@code matches}).
+     * 같은 "1234" 라도 매번 다른 솔트(랜덤 값)가 섞여 해시가 달라진다 → 해시 표(레인보우 테이블)로 역추적하기 어렵다.
+     */
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
     /**
      * 시큐리티 필터 체인. 요청은 컨트롤러에 가기 전에 이 체인(필터 여러 개)을 순서대로 지난다. (100강)
      *

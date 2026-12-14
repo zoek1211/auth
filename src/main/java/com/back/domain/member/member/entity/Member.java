@@ -26,7 +26,7 @@ public class Member extends BaseEntity {
     // 로그인 아이디. 같은 username 이 둘이면 "누구인지" 특정할 수 없으므로 DB 차원에서 중복을 막는다. (14강)
     @Column(unique = true)
     private String username;
-    private String password; // 학습 단계라 평문 저장 (암호화는 후속 강의)
+    private String password; // 104강부터 BCrypt 해시 (MemberService.join 에서 암호화). 평문은 어디에도 저장하지 않는다
     private String nickname; // 화면에 보여줄 이름
 
     /**

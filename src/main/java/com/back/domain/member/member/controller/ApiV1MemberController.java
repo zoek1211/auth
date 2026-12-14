@@ -120,8 +120,11 @@ public class ApiV1MemberController {
         Member member = memberService.findByUsername(reqBody.username())
                 .orElseThrow(() -> new ServiceException("401-1", "존재하지 않는 아이디입니다."));
 
-        if (!member.getPassword().equals(reqBody.password())) // 평문 비교 (암호화는 후속 강의)
-            throw new ServiceException("401-2", "비밀번호가 일치하지 않습니다.");
+        // 104강: DB 에는 BCrypt 해시가 있으므로 equals 로 비교할 수 없다 → 서비스가 matches 로 확인 (틀리면 401-1)
+        memberService.checkPassword(
+                member,
+                reqBody.password()
+        );
 
         // 48강: apiKey 를 응답 본문뿐 아니라 쿠키로도 준다. → 브라우저가 저장했다가 이후 요청마다 자동으로 보낸다.
         // 브라우저 클라이언트는 apiKey 를 로컬 스토리지에 직접 저장할 필요가 없어진다. (41~47강: 로컬 스토리지는 XSS 에 약하다)

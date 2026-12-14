@@ -4202,6 +4202,66 @@ public SecurityFilterChain filterChain(HttpSecurity http) {
 - Postman CLI — requests 28 · assertions 33 · failed 0
 - bootRun → curl (위 캡처 2장), 브라우저 기본 로그인 폼
 
+## 069 · 비밀번호 암호화 (BCrypt, checkPassword)
+
+> 변경분: [`068...069`](https://github.com/zoek1211/auth/compare/068...069) · 강의 104강 · 강사 [`104`](https://github.com/jhs512/p-14181-2/tree/104)
+
+시큐리티 의존성에 들어 있는 `PasswordEncoder` 로, 1강부터 평문이던 비밀번호를 **BCrypt 해시**로 저장합니다.
+
+**바꾼 점**
+- [`SecurityConfig`](https://github.com/zoek1211/auth/blob/069/src/main/java/com/back/global/security/SecurityConfig.java) — `@Bean PasswordEncoder passwordEncoder()` = `BCryptPasswordEncoder`
+- [`MemberService`](https://github.com/zoek1211/auth/blob/069/src/main/java/com/back/domain/member/member/service/MemberService.java)
+  - `join`: `passwordEncoder.encode(password)` 후 저장
+  - `checkPassword(member, password)`: `matches` 가 false 면 **401-1** `비밀번호가 일치하지 않습니다.`
+- [`ApiV1MemberController.login`](https://github.com/zoek1211/auth/blob/069/src/main/java/com/back/domain/member/member/controller/ApiV1MemberController.java) — 평문 `equals` → `memberService.checkPassword`
+- 테스트: 회원 t6 의 resultCode `401-2` → `401-1`(계약 변경), `MemberServiceTest` **t9**(해시 형식·회원마다 다른 해시), **t10**(checkPassword)
+
+**핵심 코드**
+
+```java
+// SecurityConfig (069)
+@Bean
+public PasswordEncoder passwordEncoder() {
+    return new BCryptPasswordEncoder();
+}
+
+// MemberService (069)
+public Member join(String username, String password, String nickname) {
+    ...
+    password = passwordEncoder.encode(password);      // "1234" → "$2a$10$Rqjs..."
+    Member member = new Member(username, password, nickname);
+    return memberRepository.save(member);
+}
+
+public void checkPassword(Member member, String password) {
+    if (!passwordEncoder.matches(password, member.getPassword()))   // 평문을 같은 솔트로 해시해서 비교
+        throw new ServiceException("401-1", "비밀번호가 일치하지 않습니다.");
+}
+```
+
+**실행 확인** — H2 콘솔(068 의 `sameOrigin` 덕분에 iframe 화면이 그려짐)에서 회원 테이블
+
+![MEMBER 테이블: 다섯 명 모두 비밀번호 1234 인데 PASSWORD 가 서로 다른 $2a$10$... 해시](docs/images/h2-bcrypt-password.png)
+
+![로그인 1234 → 200 / wrong → 401-1](docs/images/curl-login-bcrypt.png)
+
+**코드 읽기 — 104강**
+- **왜 암호화해서 저장하나?** ① 해킹당해도 원문이 털리지 않는다 ② 내부 직원(개발자)이 악용할 수 없다 ③ 법(개인정보 보호)으로 정해져 있다.
+- **왜 복호화가 불가능한 방식(해시)인가?** 되돌릴 수 있으면 열쇠(키)를 훔친 사람이 전부 되돌립니다. 서버도 원문을 알 필요가 없습니다 — 로그인 때 입력값을 **같은 방식으로** 해시해 비교하면 됩니다.
+- **같은 "1234" 인데 해시가 다 다르다**(위 캡처): BCrypt 는 매번 랜덤 **솔트**를 섞고, 솔트를 해시 문자열 안에(`$2a$10$` 뒤 22자) 같이 저장합니다. `matches` 는 그 솔트를 꺼내 입력값을 다시 해시합니다.
+  그래서 `equals` 로는 비교할 수 없고, "해시 → 원문" 표(레인보우 테이블)도 소용없습니다. `$10$` 은 비용(2¹⁰ 번 반복) — 일부러 느리게 만들어 무차별 대입을 어렵게 합니다.
+- **암호화를 `join` 한 곳에서**: 가입 API·샘플 데이터 모두 `join` 을 거칩니다(19강에서 중복 체크를 서비스에 둔 이유와 같음).
+- **기존 dev DB 주의**: `db_dev.mv.db` 에는 평문 `1234` 가 들어 있습니다. `matches("1234", "1234")` 는 false 라서 **로그인이 안 됩니다**.
+  `BaseInitData` 는 회원이 0명일 때만 샘플을 만들므로, 파일을 지우고(`rm db_dev.mv.db`) 다시 실행해야 합니다.
+- **resultCode 변경**: 비밀번호 불일치는 V4 까지 `401-2` 였지만, 강사 코드가 `checkPassword` 로 옮기며 `401-1` 로 바꿨습니다. 다음 구간을 따라가기 위해 맞췄습니다(테스트·Postman 설명 갱신).
+
+**남은 문제** — `PasswordEncoder` 가 `SecurityConfig` 에 있는 것이 108강에서 순환참조를 일으킵니다 → 071
+
+**확인**
+- `./gradlew test` — 112개 통과 (2개 추가)
+- Postman CLI — requests 28 · assertions 33 · failed 0
+- bootRun → H2 콘솔, curl (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점
