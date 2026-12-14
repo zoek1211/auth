@@ -66,4 +66,42 @@ public class ApiV1AdmMemberControllerTest {
                     .andExpect(jsonPath("$[%d].apiKey".formatted(i)).doesNotExist());
         }
     }
+
+    @Test
+    @DisplayName("단건조회 → 200, MemberWithUsernameDto (92강)")
+    void t2() throws Exception {
+        int id = 1;
+
+        ResultActions resultActions = mvc
+                .perform(
+                        get("/api/v1/adm/members/" + id)
+                )
+                .andDo(print());
+
+        Member member = memberService.findById(id).get();
+
+        resultActions
+                .andExpect(handler().handlerType(ApiV1AdmMemberController.class))
+                .andExpect(handler().methodName("getItem"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(member.getId()))
+                .andExpect(jsonPath("$.createDate").value(Matchers.startsWith(member.getCreateDate().toString().substring(0, 20))))
+                .andExpect(jsonPath("$.modifyDate").value(Matchers.startsWith(member.getModifyDate().toString().substring(0, 20))))
+                .andExpect(jsonPath("$.username").value(member.getUsername()))
+                .andExpect(jsonPath("$.name").value(member.getName()));
+    }
+
+    @Test
+    @DisplayName("단건조회, 없는 id → 404-1 (GlobalExceptionHandler, 강의에 없음)")
+    void t5() throws Exception {
+        mvc
+                .perform(
+                        get("/api/v1/adm/members/" + Integer.MAX_VALUE)
+                )
+                .andDo(print())
+                .andExpect(handler().methodName("getItem"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.resultCode").value("404-1"))
+                .andExpect(jsonPath("$.msg").value("해당 데이터가 존재하지 않습니다."));
+    }
 }

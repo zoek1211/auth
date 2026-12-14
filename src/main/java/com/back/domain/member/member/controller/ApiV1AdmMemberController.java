@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -45,5 +46,22 @@ public class ApiV1AdmMemberController {
         return members.stream()
                 .map(MemberWithUsernameDto::new)
                 .toList();
+    }
+
+    /**
+     * 회원 단건조회. (92강)
+     *
+     * <p>없는 id 면 {@code Optional.get()} 의 {@code NoSuchElementException} → GlobalExceptionHandler 가 404-1.
+     * (글 단건조회와 같은 규칙 — 컨트롤러가 "없을 때" 를 따로 처리하지 않는다)
+     */
+    @GetMapping("/{id}")
+    @Transactional(readOnly = true)
+    @Operation(summary = "단건 조회")
+    public MemberWithUsernameDto getItem(
+            @PathVariable int id
+    ) {
+        Member member = memberService.findById(id).get();
+
+        return new MemberWithUsernameDto(member);
     }
 }

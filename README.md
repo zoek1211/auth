@@ -4005,6 +4005,36 @@ public MemberWithUsernameDto me() {
 - Postman CLI — requests 24 · assertions 29 · failed 0
 - bootRun → curl (위 캡처)
 
+## 065 · 관리자용 회원 단건조회 GET /api/v1/adm/members/{id}
+
+> 변경분: [`064...065`](https://github.com/zoek1211/auth/compare/064...065) · 강의 92강 · 강사 [`092`](https://github.com/jhs512/p-14181-2/tree/092), [`092-2`](https://github.com/jhs512/p-14181-2/tree/092-2)
+
+**바꾼 점**
+- [`ApiV1AdmMemberController.getItem(id)`](https://github.com/zoek1211/auth/blob/065/src/main/java/com/back/domain/member/member/controller/ApiV1AdmMemberController.java) → `MemberWithUsernameDto`
+- 테스트: t2(단건 200), **t5**(없는 id → 404-1, 강의에 없음)
+
+**핵심 코드**
+
+```java
+// ApiV1AdmMemberController.getItem (065)
+@GetMapping("/{id}")
+@Transactional(readOnly = true)
+public MemberWithUsernameDto getItem(@PathVariable int id) {
+    Member member = memberService.findById(id).get();   // 없으면 NoSuchElementException → 404-1
+
+    return new MemberWithUsernameDto(member);
+}
+```
+
+**코드 읽기**
+- **없는 id 는 누가 처리하나?** 컨트롤러는 `.get()` 만 부릅니다. 비어 있으면 `NoSuchElementException` 이 나고, `GlobalExceptionHandler` 가 404-1 로 바꿉니다.
+  글 단건조회(`/api/v1/posts/{id}`)와 같은 규칙이라 컨트롤러마다 "없을 때" 코드를 반복하지 않습니다. t5 가 이 약속을 관리자 API 에서도 고정합니다.
+- 다건·단건 모두 **아직 누구나** 호출할 수 있습니다 → 다음 커밋에서 관리자만.
+
+**확인**
+- `./gradlew test` — 101개 통과 (2개 추가)
+- 실행 확인은 066 캡처(관리자·일반 회원 비교)에 함께
+
 ---
 
 ## 자주 헷갈리는 점
