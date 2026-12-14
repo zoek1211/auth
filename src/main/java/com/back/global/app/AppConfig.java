@@ -1,8 +1,11 @@
 package com.back.global.app;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 /**
  * 앱 전역 설정 · 실행 환경(프로필) 확인. (54강)
@@ -60,5 +63,22 @@ public class AppConfig {
     /** 운영이 아닌가 (dev, test, 프로필 없음). 개발 편의 기능을 켤지 정할 때 쓴다. */
     public static boolean isNotProd() {
         return !isProd();
+    }
+
+    /**
+     * 비밀번호 암호화기. (104강, 108-2강에서 SecurityConfig 에서 이리로 이사)
+     *
+     * <p>BCrypt = <b>단방향</b> 해시. 해시값에서 원래 비밀번호를 되돌릴(복호화) 방법이 없다.
+     * 로그인 때는 입력값을 같은 방식으로 해시해서 비교한다({@code matches}).
+     * 같은 "1234" 라도 매번 다른 솔트(랜덤 값)가 섞여 해시가 달라진다 → 해시 표(레인보우 테이블)로 역추적하기 어렵다.
+     *
+     * <p>왜 SecurityConfig 가 아닌가(108-2강): {@code @Bean} 메서드는 그 설정 클래스 빈이 먼저 만들어져야 호출된다.
+     * SecurityConfig 는 생성자로 CustomAuthenticationFilter 를 받고, 필터 → Rq → MemberService → PasswordEncoder 라서
+     * "필터를 만들려면 SecurityConfig 가, SecurityConfig 를 만들려면 필터가" 필요한 순환이 생긴다.
+     * 아무것도 주입받지 않는 AppConfig 로 옮기면 고리가 끊긴다.
+     */
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
     }
 }

@@ -4328,6 +4328,99 @@ logging:
 - Postman CLI — requests 28 · assertions 33 · failed 0
 - bootRun → curl + 로그, 107강 실험 2개 (위 캡처)
 
+## 071 · 필터가 apiKey·accessToken 을 읽는다 + PasswordEncoder 를 AppConfig 로 (순환참조 해결)
+
+> 변경분: [`070...071`](https://github.com/zoek1211/auth/compare/070...071) · 강의 108~109강 · 강사 [`108`](https://github.com/jhs512/p-14181-2/tree/108) · [`108-2`](https://github.com/jhs512/p-14181-2/tree/108-2)
+
+필터가 `Rq.getActor()` 와 같은 규칙(헤더 우선, 없으면 쿠키)으로 요청에서 apiKey·accessToken 을 꺼내 로그로 남깁니다.
+인증은 아직 `Rq` 가 합니다. 필터에 `Rq` 를 주입하자 **순환참조**로 서버가 뜨지 않았고, `PasswordEncoder` 빈을 옮겨 해결했습니다.
+
+**바꾼 점**
+- [`CustomAuthenticationFilter`](https://github.com/zoek1211/auth/blob/071/src/main/java/com/back/global/security/CustomAuthenticationFilter.java)
+  - `Rq` 주입
+  - `/api/` 가 아닌 요청, 로그인·로그아웃·가입은 바로 통과
+  - Authorization 헤더 `Bearer {apiKey} {accessToken}` 또는 쿠키에서 꺼내 DEBUG 로그
+- [`Rq`](https://github.com/zoek1211/auth/blob/071/src/main/java/com/back/global/rq/Rq.java) — `getHeader`, `getCookieValue` 를 private → **public** (필터가 빌려 씀)
+- [`AppConfig`](https://github.com/zoek1211/auth/blob/071/src/main/java/com/back/global/app/AppConfig.java) — `@Bean PasswordEncoder` 를 [`SecurityConfig`](https://github.com/zoek1211/auth/blob/071/src/main/java/com/back/global/security/SecurityConfig.java) 에서 이사 (108-2강)
+- 테스트: `SecurityConfigTest`
+  - **t6** 헤더에서 꺼내기, **t7** 쿠키에서 꺼내기
+  - **t8** 통과 목록: Swagger, 쓰레기 쿠키를 단 로그인, 잘못된 헤더를 단 가입이 모두 정상이고 `apiKey :` 로그가 없다
+  - **t9** Bearer 형식이 아닌 헤더 → 필터가 막지 않고 Rq 가 401-2
+
+**핵심 코드**
+
+```java
+// CustomAuthenticationFilter (071)
+private static final List<String> PERMIT_ALL_URIS = List.of(
+        "/api/v1/members/login", "/api/v1/members/logout",
+        "/api/v1/members"            // 가입. 강사 코드는 /api/v1/members/join 이지만 실제 URL 은 POST /api/v1/members
+);
+private final Rq rq;                 // 헤더·쿠키 읽는 법은 Rq 에 이미 있다
+
+protected void doFilterInternal(...) {
+    logger.debug("Processing request for " + request.getRequestURI());
+
+    if (!request.getRequestURI().startsWith("/api/")) { filterChain.doFilter(request, response); return; }
+    if (PERMIT_ALL_URIS.contains(request.getRequestURI())) { filterChain.doFilter(request, response); return; }
+
+    String apiKey = "";
+    String accessToken = "";
+    String headerAuthorization = rq.getHeader("Authorization", "");
+
+    if (!headerAuthorization.isBlank()) {          // 헤더가 있으면 헤더만 (Rq.getActor 와 같은 규칙)
+        if (headerAuthorization.startsWith("Bearer ")) {
+            String[] bits = headerAuthorization.split(" ", 3);
+            apiKey = bits[1];
+            accessToken = bits.length == 3 ? bits[2] : "";
+        } else {
+            logger.debug("Authorization 헤더가 Bearer 형식이 아님 → Rq 에서 401-2");   // 강사 코드는 여기서 throw
+        }
+    } else {
+        apiKey = rq.getCookieValue("apiKey", "");
+        accessToken = rq.getCookieValue("accessToken", "");
+    }
+
+    logger.debug("apiKey : " + apiKey);
+    logger.debug("accessToken : " + accessToken);
+    filterChain.doFilter(request, response);
+}
+
+// AppConfig (071, 108-2강) — SecurityConfig 에서 이사
+@Bean
+public PasswordEncoder passwordEncoder() {
+    return new BCryptPasswordEncoder();
+}
+```
+
+**문제 재현 — 108강: 필터에 `Rq` 만 주입했을 때**
+
+![APPLICATION FAILED TO START: customAuthenticationFilter → rq → memberService → securityConfig → customAuthenticationFilter 순환](docs/images/circular-reference.png)
+
+**해결 후 실행 확인** (apiKey·토큰은 로컬 샘플 값)
+
+![헤더에서 apiKey user1·accessToken, 쿠키에서 apiKey user2, 로그인은 Processing 로그만](docs/images/curl-filter-read-credentials.png)
+
+**코드 읽기 — 108~109강**
+- **순환참조가 왜 생겼나?** 빈은 필요한 빈을 생성자로 받으므로, 만들기 전에 그 빈들이 먼저 있어야 합니다.
+  - `customAuthenticationFilter` → `rq` → `memberService` → `passwordEncoder` 순서로 필요합니다.
+  - `passwordEncoder` 는 `securityConfig` 의 `@Bean` 메서드라서 **`securityConfig` 객체가 먼저** 있어야 합니다.
+  - 그런데 `securityConfig` 는 생성자로 `customAuthenticationFilter` 를 받습니다(070) → 고리.
+  - 스프링 부트는 2.6 부터 순환참조를 **기본 금지**합니다(로그 마지막 줄의 `allow-circular-references` 는 "최후의 수단").
+- **해결: 고리의 한 칸을 끊는다.** `PasswordEncoder` 는 시큐리티 설정과 관계없는 "도구" 입니다. 아무것도 주입받지 않는 `AppConfig` 로 옮기면 `memberService` 가 더는 `securityConfig` 를 필요로 하지 않습니다.
+- **통과 목록이 필요한 이유**: 다음 단계(073)에서 필터가 인증에 실패하면 응답을 끊습니다. 로그인 요청에 만료된 쿠키가 남아 있다는 이유로 **로그인 자체가 막히면** 안 됩니다. t8 이 미리 고정해 둡니다.
+- **가입 URL**: 강사 코드는 `/api/v1/members/join` 을 적었지만, 이 프로젝트(강사 코드 포함)의 가입은 `POST /api/v1/members` 입니다. 그대로 따라 적으면 가입이 통과 목록에서 빠집니다. 그래서 실제 URL 로 적었습니다(SPEC-V5 Open Question 1).
+- **형식이 틀린 헤더를 아직 던지지 않는 이유**: 필터에서 던진 예외는 `GlobalExceptionHandler`(`@RestControllerAdvice`, **컨트롤러** 예외 담당)가 잡지 못합니다.
+  - 112강 전까지는 결과가 500 오류 페이지가 되어, 지금의 401-2 계약(테스트 3개)을 깨뜨립니다.
+  - 그래서 지금은 기록만 하고 Rq 에 맡깁니다. 던지는 것은 필터가 예외를 직접 JSON 으로 바꾸는 112강(073)에서 합니다.
+- **보안 메모**: apiKey·토큰을 로그에 찍는 것은 학습용 확인입니다. DEBUG 라서 기본 레벨(INFO)인 운영에서는 나오지 않지만, 실무에서는 아예 남기지 않거나 앞 몇 글자만 남깁니다.
+
+**남은 문제** — 인증 정보가 하나도 없는 요청도 꺼내기·로그를 다 거칩니다 → 072
+
+**확인**
+- `./gradlew test` — 118개 통과 (4개 추가)
+- Postman CLI — requests 28 · assertions 33 · failed 0
+- bootRun → 순환참조 재현(임시 상태), 해결 후 curl + 로그 (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점

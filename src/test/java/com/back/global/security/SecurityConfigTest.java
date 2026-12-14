@@ -17,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import jakarta.servlet.Filter;
+import jakarta.servlet.http.Cookie;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -105,5 +106,60 @@ public class SecurityConfigTest {
         assertThat(output.getOut()).contains(log);
         // @Component 라서 일반 서블릿 필터로도 등록되지만, OncePerRequestFilter 가 두 번째 실행을 건너뛴다
         assertThat(output.getOut().split(log, -1).length - 1).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("필터가 Authorization 헤더 \"Bearer {apiKey} {accessToken}\" 에서 둘을 꺼낸다 (108강)")
+    void t6(CapturedOutput output) throws Exception {
+        mvc.perform(get("/api/v1/posts/1").header("Authorization", "Bearer user1 some.jwt.token"));
+
+        assertThat(output.getOut()).contains("apiKey : user1");
+        assertThat(output.getOut()).contains("accessToken : some.jwt.token");
+    }
+
+    @Test
+    @DisplayName("헤더가 없으면 필터가 쿠키 apiKey·accessToken 에서 꺼낸다 (108강)")
+    void t7(CapturedOutput output) throws Exception {
+        mvc.perform(get("/api/v1/posts/1")
+                .cookie(new Cookie("apiKey", "user2"), new Cookie("accessToken", "cookie.jwt.token")));
+
+        assertThat(output.getOut()).contains("apiKey : user2");
+        assertThat(output.getOut()).contains("accessToken : cookie.jwt.token");
+    }
+
+    @Test
+    @DisplayName("API 가 아닌 요청, 로그인·로그아웃·가입은 필터가 인증 정보를 읽지 않고 통과 (108강)")
+    void t8(CapturedOutput output) throws Exception {
+        mvc.perform(get("/swagger-ui/index.html").header("Authorization", "Bearer user1"));
+        // 로그인: 쿠키에 쓰레기 값이 남아 있어도 필터는 건드리지 않는다 → 결과는 컨트롤러가 정한다
+        mvc.perform(post("/api/v1/members/login")
+                        .cookie(new Cookie("apiKey", "wrong"), new Cookie("accessToken", "expired"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username": "user1", "password": "1234"}
+                                """))
+                .andExpect(status().isOk());
+        // 가입 URL 은 강사 코드의 /api/v1/members/join 이 아니라 실제 URL POST /api/v1/members
+        mvc.perform(post("/api/v1/members")
+                        .header("Authorization", "Bearer wrong")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username": "filterJoin", "password": "1234", "nickname": "필터가입"}
+                                """))
+                .andExpect(status().isCreated());
+
+        assertThat(output.getOut()).contains("Processing request for /api/v1/members/login");
+        assertThat(output.getOut()).contains("Processing request for /api/v1/members");
+        assertThat(output.getOut()).doesNotContain("apiKey :");
+    }
+
+    @Test
+    @DisplayName("Bearer 형식이 아닌 헤더는 필터가 막지 않고, 지금까지처럼 Rq 가 401-2 로 응답 (108강, 던지는 것은 112강)")
+    void t9(CapturedOutput output) throws Exception {
+        mvc.perform(get("/api/v1/members/me").header("Authorization", "user1"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-2"));
+
+        assertThat(output.getOut()).contains("Bearer 형식이 아님");
     }
 }

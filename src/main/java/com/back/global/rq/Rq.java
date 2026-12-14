@@ -156,8 +156,10 @@ public class Rq {
      *
      * <p>{@code req.getHeader} 는 헤더가 없으면 null 을 돌려준다. 호출하는 쪽이 매번 null 체크를 하지 않도록
      * "없음"을 기본값 하나로 통일한다. (getActor 에서 {@code != null && !isBlank()} 두 조건이 {@code !isBlank()} 하나로)
+     *
+     * <p>108강: {@code CustomAuthenticationFilter} 도 같은 방식으로 헤더를 읽어야 해서 public 으로.
      */
-    private String getHeader(String name, String defaultValue) {
+    public String getHeader(String name, String defaultValue) {
         return Optional
                 .ofNullable(req.getHeader(name))          // null 일 수 있는 값을 감싼다
                 .filter(headerValue -> !headerValue.isBlank()) // 빈 값("  ")도 없는 것으로
@@ -181,8 +183,10 @@ public class Rq {
      *
      * <p>함정: {@code req.getCookies()} 는 쿠키가 하나도 없으면 <b>빈 배열이 아니라 null</b> 이다. (서블릿 API 의 오래된 약속)
      * → {@code Optional.ofNullable(...).orElse(new Cookie[0])} 로 "없음"을 빈 배열로 바꿔 스트림이 그대로 흐르게 한다.
+     *
+     * <p>108강: {@code CustomAuthenticationFilter} 도 쓰므로 public 으로.
      */
-    private String getCookieValue(String name, String defaultValue) {
+    public String getCookieValue(String name, String defaultValue) {
         return Arrays
                 .stream(Optional.ofNullable(req.getCookies()).orElse(new Cookie[0]))
                 .filter(cookie -> name.equals(cookie.getName())) // name 을 앞에: 쿠키 이름이 null 이어도 NPE 없음
