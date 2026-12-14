@@ -291,7 +291,7 @@ public class ApiV1MemberControllerTest {
     // ===== 내 정보 (40강) =====
 
     @Test
-    @DisplayName("내 정보 → 200-1, data = MemberDto (apiKey·username 없음)")
+    @DisplayName("내 정보 → 200, 본문 = MemberWithUsernameDto 그대로 (91강: RsData 없이, username 추가 / apiKey 없음)")
     void t8() throws Exception {
         Member actor = memberService.findByUsername("user1").get();
         String actorApiKey = actor.getApiKey();
@@ -307,16 +307,16 @@ public class ApiV1MemberControllerTest {
                 .andExpect(handler().handlerType(ApiV1MemberController.class))
                 .andExpect(handler().methodName("me"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.resultCode").value("200-1"))
-                .andExpect(jsonPath("$.msg").value("%s님의 정보입니다.".formatted(actor.getName())))
-                .andExpect(jsonPath("$.data.id").value(actor.getId()))
+                .andExpect(jsonPath("$.id").value(actor.getId()))
                 // LocalDateTime 은 DB 저장·JSON 직렬화에서 소수점 이하 자릿수가 달라질 수 있어 앞 20자(초와 소수점까지)만 비교 (강사 040 과 같은 방식)
-                .andExpect(jsonPath("$.data.createDate").value(Matchers.startsWith(actor.getCreateDate().toString().substring(0, 20))))
-                .andExpect(jsonPath("$.data.modifyDate").value(Matchers.startsWith(actor.getModifyDate().toString().substring(0, 20))))
-                .andExpect(jsonPath("$.data.name").value(actor.getName()))
-                // 최소공개원칙 (18강): 내 정보라도 신분증(apiKey)과 로그인 아이디는 다시 내려주지 않는다.
-                .andExpect(jsonPath("$.data.apiKey").doesNotExist())
-                .andExpect(jsonPath("$.data.username").doesNotExist());
+                .andExpect(jsonPath("$.createDate").value(Matchers.startsWith(actor.getCreateDate().toString().substring(0, 20))))
+                .andExpect(jsonPath("$.modifyDate").value(Matchers.startsWith(actor.getModifyDate().toString().substring(0, 20))))
+                .andExpect(jsonPath("$.name").value(actor.getName()))
+                // 91강: 본인 정보이므로 로그인 아이디(username)는 보여 준다 (40강~90강의 MemberDto 에는 없었다)
+                .andExpect(jsonPath("$.username").value(actor.getUsername()))
+                // 최소공개원칙 (18강): 신분증(apiKey)은 다시 내려주지 않는다. RsData 껍데기도 없다
+                .andExpect(jsonPath("$.apiKey").doesNotExist())
+                .andExpect(jsonPath("$.resultCode").doesNotExist());
     }
 
     @Test
@@ -353,10 +353,8 @@ public class ApiV1MemberControllerTest {
         resultActions
                 .andExpect(handler().methodName("me"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.resultCode").value("200-1"))
-                .andExpect(jsonPath("$.msg").value("%s님의 정보입니다.".formatted(actor.getName())))
-                .andExpect(jsonPath("$.data.id").value(actor.getId()))
-                .andExpect(jsonPath("$.data.name").value(actor.getName()));
+                .andExpect(jsonPath("$.id").value(actor.getId()))
+                .andExpect(jsonPath("$.name").value(actor.getName()));
     }
 
     @Test
@@ -388,7 +386,7 @@ public class ApiV1MemberControllerTest {
                 .andDo(print())
                 .andExpect(status().isOk())
                 // 헤더 주인(user2)으로 인증된다. 쿠키(user1)는 보지 않는다.
-                .andExpect(jsonPath("$.data.id").value(headerOwner.getId()));
+                .andExpect(jsonPath("$.id").value(headerOwner.getId()));
     }
 
     @Test
@@ -435,7 +433,7 @@ public class ApiV1MemberControllerTest {
                 )
                 .andDo(print())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.name").value("유저2"));
+                .andExpect(jsonPath("$.name").value("유저2"));
     }
 
     @Test
@@ -449,8 +447,7 @@ public class ApiV1MemberControllerTest {
                 )
                 .andDo(print())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.resultCode").value("200-1"))
-                .andExpect(jsonPath("$.data.name").value("유저1"));
+                .andExpect(jsonPath("$.name").value("유저1"));
     }
 
     @Test
@@ -553,9 +550,9 @@ public class ApiV1MemberControllerTest {
                 )
                 .andDo(print())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.id").value(idOf("user1")))
+                .andExpect(jsonPath("$.id").value(idOf("user1")))
                 // 057 에서는 토큰으로 만든 회원에 이름이 없어 id 로만 확인했다. 86강(059)부터 토큰에 name 이 있다
-                .andExpect(jsonPath("$.data.name").value("유저1"));
+                .andExpect(jsonPath("$.name").value("유저1"));
     }
 
     @Test
@@ -568,8 +565,8 @@ public class ApiV1MemberControllerTest {
                 )
                 .andDo(print())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.id").value(idOf("user1")))
-                .andExpect(jsonPath("$.data.name").value("유저1"));
+                .andExpect(jsonPath("$.id").value(idOf("user1")))
+                .andExpect(jsonPath("$.name").value("유저1"));
     }
 
     @Test
@@ -582,7 +579,7 @@ public class ApiV1MemberControllerTest {
                                 .header("Authorization", "Bearer user2 " + accessTokenOf("user1", -1))
                 )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.name").value("유저2"));
+                .andExpect(jsonPath("$.name").value("유저2"));
 
         // 형식이 엉망인 토큰 + user2 apiKey → user2 (예외 없이 apiKey 로 넘어간다)
         mvc
@@ -591,7 +588,7 @@ public class ApiV1MemberControllerTest {
                                 .header("Authorization", "Bearer user2 not-a-jwt")
                 )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.name").value("유저2"));
+                .andExpect(jsonPath("$.name").value("유저2"));
 
         // 만료된 토큰 + 틀린 apiKey → 둘 다 안 되므로 401-3
         mvc
@@ -613,8 +610,8 @@ public class ApiV1MemberControllerTest {
                 )
                 .andDo(print())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.id").value(idOf("user3")))
-                .andExpect(jsonPath("$.data.name").value("유저3"));
+                .andExpect(jsonPath("$.id").value(idOf("user3")))
+                .andExpect(jsonPath("$.name").value("유저3"));
 
         mvc
                 .perform(
@@ -652,8 +649,8 @@ public class ApiV1MemberControllerTest {
                                 .cookie(cookies)
                 )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.id").value(idOf("user2")))
-                .andExpect(jsonPath("$.data.name").value("유저2"));
+                .andExpect(jsonPath("$.id").value(idOf("user2")))
+                .andExpect(jsonPath("$.name").value("유저2"));
     }
 
     // ===== 84강: DB 조회 없이 토큰으로 회원 객체 → 남은 문제 재현 =====
@@ -671,10 +668,10 @@ public class ApiV1MemberControllerTest {
                 )
                 .andDo(print())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.id").value(idOf("user1")))
-                .andExpect(jsonPath("$.data.name").value("유저1"))
-                .andExpect(jsonPath("$.data.createDate").value(notNullValue()))
-                .andExpect(jsonPath("$.data.modifyDate").value(notNullValue()));
+                .andExpect(jsonPath("$.id").value(idOf("user1")))
+                .andExpect(jsonPath("$.name").value("유저1"))
+                .andExpect(jsonPath("$.createDate").value(notNullValue()))
+                .andExpect(jsonPath("$.modifyDate").value(notNullValue()));
 
         // apiKey 로만 인증해도(토큰 없음) 결과가 같다 — 인증 수단과 상관없이 DB 의 값
         mvc
@@ -683,8 +680,8 @@ public class ApiV1MemberControllerTest {
                                 .header("Authorization", "Bearer user1")
                 )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.name").value("유저1"))
-                .andExpect(jsonPath("$.data.createDate").value(notNullValue()));
+                .andExpect(jsonPath("$.name").value("유저1"))
+                .andExpect(jsonPath("$.createDate").value(notNullValue()));
     }
 
     @Test
@@ -701,8 +698,8 @@ public class ApiV1MemberControllerTest {
                 )
                 .andDo(print())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.name").value("유저1"))
-                .andExpect(jsonPath("$.msg").value("유저1님의 정보입니다."));
+                .andExpect(jsonPath("$.name").value("유저1"))
+                .andExpect(jsonPath("$.username").value("user1"));
     }
 
     // ===== 88강: 액세스 토큰이 무효하면 apiKey 로 인증하고 새 토큰을 재발급 =====
@@ -773,7 +770,7 @@ public class ApiV1MemberControllerTest {
                                 .cookie(new Cookie("apiKey", "user2"), new Cookie("accessToken", expiredAccessToken))
                 )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.name").value("유저2"))
+                .andExpect(jsonPath("$.name").value("유저2"))
                 .andReturn();
 
         String newAccessToken = result.getResponse().getCookie("accessToken").getValue();
@@ -823,7 +820,7 @@ public class ApiV1MemberControllerTest {
                                 .cookie(apiKeyCookie, reissuedCookie)
                 )
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.name").value("유저1"))
+                .andExpect(jsonPath("$.name").value("유저1"))
                 .andExpect(cookie().doesNotExist("accessToken"));
     }
 }

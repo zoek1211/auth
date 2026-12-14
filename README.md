@@ -3965,6 +3965,46 @@ public class ApiV1AdmMemberController {
 - `./gradlew test` — 99개 통과 (1개 추가)
 - bootRun → curl (위 캡처)
 
+## 064 · 내 정보 응답 간소화 (MemberWithUsernameDto, RsData 없이)
+
+> 변경분: [`063...064`](https://github.com/zoek1211/auth/compare/063...064) · 강의 91강 · 강사 [`091`](https://github.com/jhs512/p-14181-2/tree/091), [`091-2`](https://github.com/jhs512/p-14181-2/tree/091-2)
+
+내 정보 API 를 관리자 API 와 같은 모양으로 맞춥니다. **RsData 껍데기를 벗기고**, 본인 정보이므로 **`username` 을 추가**합니다.
+
+**바꾼 점**
+- [`ApiV1MemberController.me`](https://github.com/zoek1211/auth/blob/064/src/main/java/com/back/domain/member/member/controller/ApiV1MemberController.java) — `RsData<MemberDto>` → `MemberWithUsernameDto`
+- 회원 테스트: `/me` 성공 응답의 `$.data.x` → `$.x`, `resultCode`·`msg` 검사 삭제, t8 은 `username` 있음·`resultCode` 없음 확인 (이 시점 계약)
+- Postman: 내 정보 요청 5개의 `data.name` → `name`, 첫 요청은 `username` 확인
+
+**핵심 코드**
+
+```java
+// ApiV1MemberController.me (064)
+@GetMapping("/me")
+@Transactional(readOnly = true)
+public MemberWithUsernameDto me() {
+    Member actor = memberService.findById(rq.getActor().getId()).get();   // 87강
+
+    return new MemberWithUsernameDto(actor);   // 91강: 껍데기 없이 데이터만
+}
+```
+
+**실행 확인**
+
+![내 정보 → {id, createDate, modifyDate, username, name} / 인증 없음 → RsData 401-1](docs/images/curl-me-simple.png)
+
+**코드 읽기**
+- **성공은 데이터만, 실패는 RsData**: 성공 응답에서 `resultCode: "200-1"` 과 `msg` 는 HTTP 200 이 이미 말해 주는 내용입니다.
+  실패는 여전히 `ServiceException` → `GlobalExceptionHandler` 가 RsData 로 응답하므로, 클라이언트는 "200 이면 본문이 데이터, 아니면 RsData" 로 읽으면 됩니다.
+- **username 을 줘도 되나?** `MemberDto` 에서 뺀 이유(18강)는 "남에게" 보이기 때문이었습니다. 내 정보는 **본인만** 볼 수 있으니 괜찮습니다.
+  apiKey 는 여전히 주지 않습니다(신분증은 로그인 응답에서만).
+- **계약이 바뀐 커밋**: 테스트를 지우지 않고 그 시점 계약에 맞게 고쳤습니다(CLAUDE.md 규칙). Postman 콜렉션도 같은 커밋에서 고쳐야 CLI 가 계속 통과합니다.
+
+**확인**
+- `./gradlew test` — 99개 통과 (계약 변경으로 수정만)
+- Postman CLI — requests 24 · assertions 29 · failed 0
+- bootRun → curl (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점

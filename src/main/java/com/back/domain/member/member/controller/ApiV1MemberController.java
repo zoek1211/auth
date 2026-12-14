@@ -1,6 +1,7 @@
 package com.back.domain.member.member.controller;
 
 import com.back.domain.member.member.dto.MemberDto;
+import com.back.domain.member.member.dto.MemberWithUsernameDto;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
 import com.back.global.exception.ServiceException;
@@ -176,7 +177,9 @@ public class ApiV1MemberController {
      * 예: 화면 상단에 "유저1님" 표시, 로그인 상태가 아니면 로그인 버튼 표시.
      *
      * <p>인증은 글·댓글 API 와 똑같이 {@link Rq#getActor()} — 실패하면 401-1/2/3.
-     * 응답은 {@link MemberDto}: 로그인 응답과 달리 apiKey 를 다시 주지 않는다. (이미 가지고 있으니 요청할 수 있었다)
+     * 응답은 {@link MemberWithUsernameDto} 그대로 (91강): RsData 로 감싸지 않고, 본인 정보이므로 username 도 준다.
+     * 로그인 응답과 달리 apiKey 는 다시 주지 않는다. (이미 가지고 있으니 요청할 수 있었다)
+     * 인증 실패(401)는 여전히 RsData — 예외는 GlobalExceptionHandler 가 처리한다.
      *
      * <p>87강: 내 정보는 <b>최신성</b>이 보장돼야 한다 → 토큰의 값이 아니라 DB 의 값.
      * JWT 의 claims 는 "발급 시점" 의 사진이다. 그 뒤에 이름을 바꿨다면 토큰은 최대 20분 동안 옛 이름을 갖고 있다.
@@ -185,14 +188,10 @@ public class ApiV1MemberController {
     @GetMapping("/me")
     @Transactional(readOnly = true)
     @Operation(summary = "내 정보")
-    public RsData<MemberDto> me() {
+    public MemberWithUsernameDto me() {
         // rq.getActor() 는 인증(누구인가?)에만 쓰고, 보여 줄 정보는 그 id 로 DB 에서 (87강)
         Member actor = memberService.findById(rq.getActor().getId()).get();
 
-        return new RsData<>(
-                "200-1",
-                "%s님의 정보입니다.".formatted(actor.getName()),
-                new MemberDto(actor)
-        );
+        return new MemberWithUsernameDto(actor); // 91강: 껍데기 없이 데이터만
     }
 }
