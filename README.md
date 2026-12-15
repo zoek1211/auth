@@ -4793,6 +4793,75 @@ customAuthenticationFilter.doFilter(request, response, next);
 - `./gradlew test` — 125개 통과 (2개 추가)
 - bootRun(8081, 메모리 DB) → curl + TRACE 로그 (위 캡처)
 
+## 079 · SecurityUser — 회원 id·name 을 담는 시큐리티 사용자
+
+> 변경분: [`078...079`](https://github.com/zoek1211/auth/compare/078...079) · 강의 115~117강 · 강사 [`115`](https://github.com/jhs512/p-14181-2/tree/115)
+
+시큐리티 기본 `User` 에는 username·password·권한만 있습니다. 우리 회원의 **id** 와 **name** 도 담도록 상속한 `SecurityUser` 를 만듭니다.
+
+**바꾼 점**
+- [`SecurityUser`](https://github.com/zoek1211/auth/blob/079/src/main/java/com/back/global/security/SecurityUser.java) (신규) — `extends User` + `id`, `name`
+- [`CustomAuthenticationFilter`](https://github.com/zoek1211/auth/blob/079/src/main/java/com/back/global/security/CustomAuthenticationFilter.java) — `new User(...)` → `new SecurityUser(id, username, name, 권한)`
+- [`CustomAuthenticationFilterTest`](https://github.com/zoek1211/auth/blob/079/src/test/java/com/back/global/security/CustomAuthenticationFilterTest.java)
+  - t3 apiKey 로 인증 → principal 이 `SecurityUser`, id·username·name 이 DB 의 회원과 같고 비밀번호는 빈 값
+  - t4 accessToken 으로 인증(DB 조회 없음) → id·name 이 토큰 payload 에서 채워진다
+
+**핵심 코드**
+
+```java
+// SecurityUser (079)
+@Getter
+public class SecurityUser extends User {
+    private final int id;        // 시큐리티 User 에 없는 칸
+    private final String name;   // 〃
+
+    public SecurityUser(int id, String username, String name, Collection<? extends GrantedAuthority> authorities) {
+        // REST API + JWT 방식에서는 비밀번호를 쓸 일이 없다 → 빈 값 (부모 생성자는 null 을 허용하지 않는다)
+        super(username, "", authorities);
+        this.id = id;
+        this.name = name;
+    }
+}
+```
+
+```java
+// CustomAuthenticationFilter.setAuthentication (079)
+UserDetails user = new SecurityUser(
+        member.getId(),
+        member.getUsername(),
+        member.getName(),
+        List.of()            // 권한은 아직 없음 (118강)
+);
+```
+
+**실행 확인**
+
+![TRACE 로그의 Principal 이 com.back.global.security.SecurityUser](docs/images/filter-security-user.png)
+
+**코드 읽기 — 115~117강**
+- **왜 상속하나?** 시큐리티는 `UserDetails` 라는 **약속(인터페이스)** 만 알면 됩니다. 그 약속을 지키는 기본 구현이 `User` 이고,
+  우리는 칸 두 개를 더 붙인 자식 클래스를 넘깁니다. 시큐리티는 여전히 `UserDetails` 로 다루고, 우리는 꺼낼 때 `SecurityUser` 로 봅니다(123강에서 사용).
+- **116강 · "비밀번호가 없는데 어떻게 시큐리티가 인증하지?"** — 오해입니다. **인증(신원 확인)은 시큐리티가 하지 않습니다.**
+  우리 필터가 apiKey·JWT 로 이미 끝냈고, `SecurityUser` 는 그 결과를 시큐리티가 이해하는 모양으로 **옮겨 적은 것**뿐입니다.
+  JWT 방식에서는 시큐리티의 인증/인가 기능 중 **인가만** 씁니다.
+- **117강 · 시큐리티가 말하는 인증·인가·로그인**
+
+  | 용어 | 시큐리티에서의 의미 | 이 저장소에서 하는 곳 |
+  |---|---|---|
+  | 인증 | **매 요청마다** 요청에 실린 인증 정보가 유효한지 확인하고 "이 요청을 보낸 너는 누구니?" 를 정하는 일 | `CustomAuthenticationFilter` |
+  | 인가 | 인증 뒤 "네가 가진 권한으로 **이 URL** 에 들어갈 수 있니?" 를 정하는 일 | 119강부터 `SecurityConfig` |
+  | 로그인 | username·password 를 보내 **인증 정보(apiKey·토큰)를 받아 오는** 일 | `POST /api/v1/members/login` |
+
+  - **인증 ≠ 로그인.** 로그인은 한 번, 인증은 요청마다입니다.
+  - 글 수정 때 "작성자 본인인가?" 를 확인하는 것도 넓은 의미의 인가지만, **시큐리티가 말하는 인가는 URL(페이지) 접근 권한뿐**입니다.
+    그래서 작성자 확인(`checkActorCanModify` 등, 030)은 V6 이후에도 엔티티·컨트롤러에 남습니다.
+
+**남은 문제** — 권한 목록이 비어 있습니다. 시큐리티는 누가 **관리자**인지 모릅니다 → 080
+
+**확인**
+- `./gradlew test` — 127개 통과 (2개 추가)
+- bootRun → curl + TRACE 로그 (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점

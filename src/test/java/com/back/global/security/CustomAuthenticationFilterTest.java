@@ -1,5 +1,6 @@
 package com.back.global.security;
 
+import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.AfterEach;
@@ -93,5 +94,39 @@ public class CustomAuthenticationFilterTest {
         Authentication authentication = runFilter(request);
 
         assertThat(authentication).isNull();
+    }
+
+    @Test
+    @DisplayName("principal 은 SecurityUser — 시큐리티 User 에 없는 회원 id·name 도 담는다 (115강)")
+    void t3() throws Exception {
+        Member user1 = memberService.findByUsername("user1").get();
+
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/posts");
+        request.addHeader("Authorization", "Bearer " + user1.getApiKey());
+
+        Authentication authentication = runFilter(request);
+
+        assertThat(authentication.getPrincipal()).isInstanceOf(SecurityUser.class);
+        SecurityUser securityUser = (SecurityUser) authentication.getPrincipal();
+        assertThat(securityUser.getId()).isEqualTo(user1.getId());
+        assertThat(securityUser.getUsername()).isEqualTo("user1");
+        assertThat(securityUser.getName()).isEqualTo(user1.getName());
+        // 비밀번호는 담지 않는다 — 시큐리티가 이걸로 인증하는 게 아니다 (116강)
+        assertThat(securityUser.getPassword()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("accessToken 으로 인증해도(DB 조회 없음) id·name 이 채워진다 — 토큰 payload 의 값 (84·86·115강)")
+    void t4() throws Exception {
+        Member user1 = memberService.findByUsername("user1").get();
+        String accessToken = memberService.genAccessToken(user1);
+
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/posts");
+        request.addHeader("Authorization", "Bearer " + user1.getApiKey() + " " + accessToken);
+
+        SecurityUser securityUser = (SecurityUser) runFilter(request).getPrincipal();
+
+        assertThat(securityUser.getId()).isEqualTo(user1.getId());
+        assertThat(securityUser.getName()).isEqualTo(user1.getName());
     }
 }

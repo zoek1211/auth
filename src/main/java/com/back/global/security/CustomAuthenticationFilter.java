@@ -13,7 +13,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -191,11 +190,13 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
      * 이 필터 뒤의 인가 필터(119강~)가 이 메모를 보고 "들어가도 되는가" 를 판단한다.
      */
     private void setAuthentication(Member member) {
-        // 시큐리티 기본 사용자 클래스. 비밀번호는 쓰지 않는다 — 인증(신원 확인)은 이미 우리가 끝냈다 (116강)
+        // 114강에서는 시큐리티 기본 User(username 뿐). 115강: id·name 도 담는 SecurityUser 로.
+        // 비밀번호 칸은 없다 — 인증(신원 확인)은 이미 우리가 끝냈다 (116강)
         // 권한 목록은 아직 비어 있다 (관리자 권한은 118강)
-        UserDetails user = new User(
+        UserDetails user = new SecurityUser(
+                member.getId(),
                 member.getUsername(),
-                "",
+                member.getName(),
                 List.of()
         );
 
