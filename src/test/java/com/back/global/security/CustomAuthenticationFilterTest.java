@@ -11,6 +11,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.test.context.ActiveProfiles;
@@ -128,5 +129,36 @@ public class CustomAuthenticationFilterTest {
 
         assertThat(securityUser.getId()).isEqualTo(user1.getId());
         assertThat(securityUser.getName()).isEqualTo(user1.getName());
+    }
+
+    @Test
+    @DisplayName("관리자(admin)는 ROLE_ADMIN 권한, 일반 회원(user1)은 권한 없음 (118강)")
+    void t5() throws Exception {
+        MockHttpServletRequest adminRequest = new MockHttpServletRequest("GET", "/api/v1/adm/members");
+        adminRequest.addHeader("Authorization", "Bearer " + memberService.findByUsername("admin").get().getApiKey());
+
+        assertThat(runFilter(adminRequest).getAuthorities())
+                .extracting(GrantedAuthority::getAuthority)
+                .containsExactly("ROLE_ADMIN");
+
+        SecurityContextHolder.clearContext(); // 같은 테스트 안에서 두 번째 요청 — 실제 요청 사이처럼 비운다
+
+        MockHttpServletRequest userRequest = new MockHttpServletRequest("GET", "/api/v1/adm/members");
+        userRequest.addHeader("Authorization", "Bearer " + memberService.findByUsername("user1").get().getApiKey());
+
+        assertThat(runFilter(userRequest).getAuthorities()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("accessToken 으로 인증한 관리자도 ROLE_ADMIN — 토큰의 username 으로 isAdmin() 판단 (118강)")
+    void t6() throws Exception {
+        Member admin = memberService.findByUsername("admin").get();
+
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/adm/members");
+        request.addHeader("Authorization", "Bearer " + admin.getApiKey() + " " + memberService.genAccessToken(admin));
+
+        assertThat(runFilter(request).getAuthorities())
+                .extracting(GrantedAuthority::getAuthority)
+                .containsExactly("ROLE_ADMIN");
     }
 }

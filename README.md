@@ -4862,6 +4862,47 @@ UserDetails user = new SecurityUser(
 - `./gradlew test` — 127개 통과 (2개 추가)
 - bootRun → curl + TRACE 로그 (위 캡처)
 
+## 080 · 관리자는 ROLE_ADMIN 권한
+
+> 변경분: [`079...080`](https://github.com/zoek1211/auth/compare/079...080) · 강의 118강 · 강사 [`118`](https://github.com/jhs512/p-14181-2/tree/118)
+
+시큐리티가 인가를 하려면 "이 사람이 **무엇을 할 수 있는지**"(권한)도 알아야 합니다. 관리자면 `ROLE_ADMIN` 권한을 함께 적어 줍니다.
+
+**바꾼 점**
+- [`CustomAuthenticationFilter`](https://github.com/zoek1211/auth/blob/080/src/main/java/com/back/global/security/CustomAuthenticationFilter.java) — `member.isAdmin()` 이면 `ROLE_ADMIN`, 아니면 빈 목록
+- [`CustomAuthenticationFilterTest`](https://github.com/zoek1211/auth/blob/080/src/test/java/com/back/global/security/CustomAuthenticationFilterTest.java)
+  - t5 admin → `[ROLE_ADMIN]`, user1 → `[]`
+  - t6 accessToken 으로 인증한 admin(DB 조회 없음)도 `ROLE_ADMIN`
+
+**핵심 코드**
+
+```java
+// CustomAuthenticationFilter.setAuthentication (080)
+// "ROLE_" 접두사 = 역할(role)이라는 시큐리티의 이름 규칙. hasRole("ADMIN") 은 "ROLE_ADMIN" 을 찾는다 (119강)
+Collection<? extends GrantedAuthority> authorities = member.isAdmin()
+        ? List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))
+        : List.of();
+
+UserDetails user = new SecurityUser(member.getId(), member.getUsername(), member.getName(), authorities);
+```
+
+**실행 확인**
+
+![admin 은 Granted Authorities=[ROLE_ADMIN], user1 은 빈 목록. user1 의 403-1 은 아직 컨트롤러가 낸 것](docs/images/filter-role-admin.png)
+
+**코드 읽기 — 118강**
+- **권한 = 문자열 목록**: 시큐리티는 권한을 `GrantedAuthority`(사실상 문자열 하나)의 목록으로 다룹니다. `SimpleGrantedAuthority("ROLE_ADMIN")` 이 가장 단순한 구현입니다.
+- **`ROLE_` 접두사**: 시큐리티는 권한 중 `ROLE_` 로 시작하는 것을 **역할(role)** 로 봅니다. `hasRole("ADMIN")` 은 내부에서 `ROLE_` 을 붙여 `ROLE_ADMIN` 을 찾습니다.
+  (접두사 없이 그대로 비교하는 쪽은 `hasAuthority("ROLE_ADMIN")`)
+- **관리자 판단 규칙은 여전히 한 곳**: `Member.isAdmin()`(093, username 이 `admin`·`system`). 필터는 그 결과를 시큐리티의 말로 옮길 뿐입니다.
+  accessToken 으로 만든 회원(`new Member(id, username, name)`, 057)에도 username 이 있어 그대로 판단됩니다 → t6.
+
+**남은 문제** — 시큐리티가 권한을 **알기만** 하고 아직 아무것도 막지 않습니다(전부 `permitAll`). 관리자 확인은 여전히 컨트롤러의 `if` → 081
+
+**확인**
+- `./gradlew test` — 129개 통과 (2개 추가)
+- bootRun → curl + TRACE 로그 (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점
