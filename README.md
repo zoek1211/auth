@@ -1,13 +1,14 @@
 # auth — 스프링부트 인증/인가 학습 저장소
 
-[slog 14181 「스프링부트, 인증, 인가」](https://www.slog.gg/p/14181) 1부(API KEY), 2부(HTTP ONLY 쿠키), 3부(Access Token), 4부(스프링 시큐리티) 도입 준비까지 **1~112강**을 반영한 저장소입니다.
+[slog 14181 「스프링부트, 인증, 인가」](https://www.slog.gg/p/14181) 1부(API KEY), 2부(HTTP ONLY 쿠키), 3부(Access Token), 4부(스프링 시큐리티)의 선언적 인가까지 **1~122강**을 반영한 저장소입니다.
 기반 코드는 [jhs512/p-14172-2 `068`](https://github.com/jhs512/p-14172-2/tree/068),
 비교 기준은 강사 저장소 [jhs512/p-14181-2](https://github.com/jhs512/p-14181-2) 입니다.
 
 인증 수단이 **username → username+password → apiKey → 로그인으로 apiKey 발급 → Authorization 헤더** 로
 진화하고, 그 위에 **인가(작성자 본인만 수정·삭제)** 를 붙인 뒤 인증 코드를 **`Rq`** 로 모으고,
 권한 체크를 **엔티티**로 옮기고, 브라우저를 위한 **HttpOnly 쿠키** 인증과 로그아웃을 더한 뒤, DB 조회 없이 검증할 수 있는 **JWT 액세스 토큰**을 도입하고, 토큰만으로 회원 객체를 만들어 **SQL 0회 인증**과 만료 시 **자동 재발급**을 완성한 뒤,
-관리자 API 로 "액션마다 인증·인가 `if` 문" 의 한계를 드러내고 **스프링 시큐리티**·**BCrypt**·**커스텀 인증 필터**를 준비하는 과정을 커밋 하나하나로 남겼습니다.
+관리자 API 로 "액션마다 인증·인가 `if` 문" 의 한계를 드러내고 **스프링 시큐리티**·**BCrypt**·**커스텀 인증 필터**를 준비한 뒤,
+필터의 인증 결과를 **`SecurityContext`** 로 시큐리티에 알려 인가를 컨트롤러의 `if` 문에서 **`SecurityConfig` 의 선언**으로 옮기는 과정을 커밋 하나하나로 남겼습니다.
 각 단계마다 **핵심 코드 · 코드 읽기 · 남은 문제**를 정리해서, README 만 따라 읽어도 흐름이 잡히도록 했습니다.
 
 | 구간 | 강의 | 스펙 | 계획 | 태그 |
@@ -17,6 +18,7 @@
 | V3 · Rq 싱글톤 · 엔티티 권한 · 내 정보 · HttpOnly 쿠키 | 35~52강 | [`SPEC-V3.md`](SPEC-V3.md) | [`tasks/plan-v3.md`](tasks/plan-v3.md) | `028`~`039` (Part A 35~40강 `029`~`034`, Part B 41~52강 `035`~`038`) |
 | V4 · 샘플 apiKey · 로그아웃 · Swagger 인증 · JWT 액세스 토큰 | 53~75강 | [`SPEC-V4.md`](SPEC-V4.md) | [`tasks/plan-v4.md`](tasks/plan-v4.md) | `040`~`054` (Part A 53~59강 `041`~`045`, Part B 60~75강 `046`~`053`) |
 | V5 · 토큰 고속 인증 · 재발급 · 관리자 API · 스프링 시큐리티 준비 | 76~112강 | [`SPEC-V5.md`](SPEC-V5.md) | [`tasks/plan-v5.md`](tasks/plan-v5.md) | `055`~`074` (Part A 76~89강 `056`~`062`, Part B 90~112강 `063`~`073`) |
+| V6 · SecurityContext · 선언적 인가 · Rq 정리 | 113~122강 | [`SPEC-V6.md`](SPEC-V6.md) | [`tasks/plan-v6.md`](tasks/plan-v6.md) | `077`~`086` (구현 `078`~`085`) |
 
 작업 흐름(스펙 → 이슈 → 빌드, 커밋·주석·README 규칙)은 [`CLAUDE.md`](CLAUDE.md) 에 정리했습니다.
 
@@ -107,6 +109,16 @@
 - [072 · 인증 정보가 없는 요청은 필터가 그냥 통과시킨다](#072--인증-정보가-없는-요청은-필터가-그냥-통과시킨다)
 - [073 · 필터에서 인증·재발급, 실패하면 필터가 JSON 응답 (입구컷)](#073--필터에서-인증재발급-실패하면-필터가-json-응답-입구컷)
 - [074 · 정리: V5 강의 코드와 다른 점](#074--정리-v5-강의-코드와-다른-점)
+- [V6 — 스프링 시큐리티로 인증 결과 전달 · 선언적 인가 (113~122강)](#v6--스프링-시큐리티로-인증-결과-전달--선언적-인가-113122강)
+- [078 · 필터 인증 성공을 SecurityContextHolder 에 알린다](#078--필터-인증-성공을-securitycontextholder-에-알린다)
+- [079 · SecurityUser — 회원 id·name 을 담는 시큐리티 사용자](#079--securityuser--회원-idname-을-담는-시큐리티-사용자)
+- [080 · 관리자는 ROLE_ADMIN 권한](#080--관리자는-role_admin-권한)
+- [081 · /api/\*/adm/\*\* 은 hasRole("ADMIN") — 시큐리티 기본 실패 응답 재현](#081--apiadm-은-hasroleadmin--시큐리티-기본-실패-응답-재현)
+- [082 · 시큐리티 인증·인가 실패 응답을 RsData JSON 으로](#082--시큐리티-인증인가-실패-응답을-rsdata-json-으로)
+- [083 · 관리자 액션의 수동 인가 코드 제거](#083--관리자-액션의-수동-인가-코드-제거)
+- [084 · 로그인 필요 API 를 선언적으로 (/api/\*/\*\* authenticated)](#084--로그인-필요-api-를-선언적으로-api-authenticated)
+- [085 · Rq.getActor() 는 필터가 넣은 회원을 꺼내기만 (@RequestScope)](#085--rqgetactor-는-필터가-넣은-회원을-꺼내기만-requestscope)
+- [086 · 정리: V6 강의 코드와 다른 점](#086--정리-v6-강의-코드와-다른-점)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -144,28 +156,35 @@
 | [061](#061--액세스-토큰이-무효하면-apikey-로-재발급-응답-헤더--쿠키)~[062](#062--실제-만료--재발급-확인-postman-응답-헤더로-토큰-갱신) | `Bearer {apiKey} {만료된 토큰}` | apiKey 로 확인 후 **새 토큰 재발급** (응답 헤더 `Authorization` + 쿠키) | 인증·인가가 컨트롤러 액션마다 `if` 문 |
 | [063](#063--관리자용-회원-다건조회-get-apiv1admmembers)~[067](#067--관리자용-글-수-get-apiv1admpostscount) | `GET /api/v1/adm/**` + `Bearer admin` | 관리자 API, `isAdmin()` 아니면 **403-1** | 같은 `if` 문이 관리자 API 마다 반복 |
 | [068](#068--스프링-시큐리티-도입--securityconfig-전부-허용-csrf-off-h2-iframe)~[069](#069--비밀번호-암호화-bcrypt-checkpassword) | (같음) | **스프링 시큐리티** 도입(일단 전부 허용), 비밀번호 **BCrypt** | 시큐리티는 우리 토큰을 모른다 |
-| [070](#070--customauthenticationfilter-를-시큐리티-체인에-끼우기-로그-레벨-debug)~[073](#073--필터에서-인증재발급-실패하면-필터가-json-응답-입구컷) | (같음) | **`CustomAuthenticationFilter`** 가 컨트롤러 전에 인증·재발급, 틀리면 401 JSON (입구컷) | 필터와 `Rq` 가 **같은 인증을 두 번**, 인가는 아직 `if` 문 (113강~) |
+| [070](#070--customauthenticationfilter-를-시큐리티-체인에-끼우기-로그-레벨-debug)~[073](#073--필터에서-인증재발급-실패하면-필터가-json-응답-입구컷) | (같음) | **`CustomAuthenticationFilter`** 가 컨트롤러 전에 인증·재발급, 틀리면 401 JSON (입구컷) | 시큐리티는 인증 결과를 모른다, 필터와 `Rq` 가 **같은 인증을 두 번** |
+| [078](#078--필터-인증-성공을-securitycontextholder-에-알린다)~[080](#080--관리자는-role_admin-권한) | (같음) | 필터가 인증 결과를 **`SecurityContextHolder`** 에 — `SecurityUser`(id·username·name), 관리자면 `ROLE_ADMIN` | 시큐리티는 알기만 하고 아직 막지 않음 |
+| [081](#081--apiadm-은-hasroleadmin--시큐리티-기본-실패-응답-재현)~[083](#083--관리자-액션의-수동-인가-코드-제거) | `GET /api/v1/adm/**` | 시큐리티 **`hasRole("ADMIN")`** 이 컨트롤러 앞에서 403-1 / 401-1, 관리자 컨트롤러의 `if` 삭제 | 로그인 필요 API 는 아직 컨트롤러가 확인 |
+| [084](#084--로그인-필요-api-를-선언적으로-api-authenticated) | 글·댓글 작성·수정·삭제, 내 정보 | 공개 API 만 `permitAll`, 나머지 **`/api/*/**` authenticated** — 비로그인은 시큐리티가 401-1 | `Rq` 가 같은 인증을 또 함 |
+| [085](#085--rqgetactor-는-필터가-넣은-회원을-꺼내기만-requestscope) | (같음) | **인증은 필터 한 곳**, `rq.getActor()` 는 필터가 넣은 회원을 꺼내기만(`@RequestScope`), 재발급 1번 | 회원 정보가 `SecurityUser`·`Rq` 두 곳 (123강~) |
 
 ### 로그인부터 글 수정까지의 흐름
 
-최종 단계(073)에서 로그인하고, 그 인증 정보로 글을 수정하는 과정입니다. **인증(401)** 과 **인가(403)** 가 순서대로 일어납니다.
-073 부터는 요청이 컨트롤러에 닿기 전에 시큐리티 필터 체인의 **`CustomAuthenticationFilter`** 가 먼저 인증합니다(틀리면 여기서 끝). 컨트롤러의 `rq.getActor()` 도 같은 규칙으로 한 번 더 확인합니다(중복, 113강~ 에서 정리).
+최종 단계(085)에서 로그인하고, 그 인증 정보로 글을 수정하는 과정입니다. **인증 → URL 인가 → 작성자 인가** 가 순서대로 일어납니다.
+요청은 컨트롤러에 닿기 전에 시큐리티 필터 체인을 지납니다. **`CustomAuthenticationFilter`** 가 신원을 확인해 `Rq` 와 `SecurityContextHolder` 에 적어 두고(인증),
+시큐리티의 **`AuthorizationFilter`** 가 `SecurityConfig` 의 규칙표로 "이 URL 에 들어가도 되나" 를 정합니다(인가). 컨트롤러는 `rq.getActor()` 로 꺼내기만 합니다.
 앱은 응답 본문의 apiKey·accessToken 을 `Authorization: Bearer {apiKey} {accessToken}` 으로, 브라우저는 서버가 심은 HttpOnly 쿠키 2개를 자동으로 보냅니다.
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant C as 클라이언트<br/>(브라우저 / 앱·Postman·curl)
-    participant F as CustomAuthenticationFilter<br/>(시큐리티 필터 체인)
+    participant F as CustomAuthenticationFilter<br/>(인증)
+    participant AZ as AuthorizationFilter<br/>(SecurityConfig 규칙, 인가)
     participant MC as ApiV1MemberController
     participant PC as ApiV1PostController.modify
-    participant RQ as Rq (싱글톤)
+    participant RQ as Rq (요청 스코프)
     participant MS as MemberService
     participant P as Post (엔티티)
     participant H as GlobalExceptionHandler
 
     C->>F: POST /api/v1/members/login<br/>{"username","password"}
-    F->>MC: 로그인은 통과 목록 → 그대로 넘김
+    F->>AZ: 로그인은 필터 통과 목록 → 인증 정보를 읽지 않음
+    AZ->>MC: /api/*/members/login 은 permitAll
     alt username 없음 / 비밀번호 틀림 (BCrypt matches)
         MC-->>H: throw ServiceException("401-1")
         H-->>C: 401 (쿠키 없음)
@@ -176,10 +195,7 @@ sequenceDiagram
     Note over C: 앱: 본문의 apiKey·accessToken 저장<br/>브라우저: 쿠키 자동 저장 (JS 로는 못 읽음)
 
     C->>F: PUT /api/v1/posts/1<br/>Authorization: Bearer {apiKey} {accessToken}<br/>또는 Cookie: apiKey=...; accessToken=...
-    Note over F: ① 인증 (컨트롤러 전)
-    alt 인증 정보 없음 (비로그인)
-        F->>PC: 그냥 통과 → rq.getActor() 가 401-1
-    end
+    Note over F: ① 인증 — 누구인가?
     alt 헤더가 Bearer 아님
         F-->>C: 401 · 401-2 JSON (필터가 직접 응답)
     end
@@ -191,12 +207,19 @@ sequenceDiagram
         alt 없는 apiKey
             F-->>C: 401 · 401-3 "API 키가 유효하지 않습니다." (컨트롤러에 안 감)
         end
-        Note over F: 토큰이 무효였으면 새 토큰 발급<br/>→ 응답 헤더 Authorization + Set-Cookie accessToken
+        Note over F: 토큰이 무효였으면 새 토큰 발급<br/>→ 응답 헤더 Authorization + Set-Cookie accessToken (한 번)
     end
-    F->>PC: 통과
-    PC->>RQ: rq.getActor() — 같은 규칙으로 회원 확인 (지금은 중복)
+    F->>RQ: rq.setActor(member)
+    Note over F: SecurityContextHolder 에 SecurityUser<br/>(관리자면 ROLE_ADMIN)<br/>인증 정보가 없으면 ①을 건너뛰고 익명으로 통과
+    F->>AZ: 다음 필터로
+    Note over AZ: ② URL 인가 — 여기 들어가도 되나?
+    alt 익명 + /api/*/** (authenticated)
+        AZ-->>C: 401 · 401-1 "로그인 후 이용해주세요." (EntryPoint)
+    end
+    AZ->>PC: 통과 (관리자 URL 에 ROLE_ADMIN 이 없으면 403-1, AccessDeniedHandler)
+    PC->>RQ: rq.getActor() — 꺼내기만
     RQ-->>PC: actor (요청자)
-    PC->>P: post.checkActorCanModify(actor)  ② 인가
+    PC->>P: post.checkActorCanModify(actor)  ③ 작성자 인가
     alt 작성자가 아님
         P-->>H: throw ServiceException("403-1")
         H-->>C: 403 · 403-1 "1번 글 수정 권한이 없습니다."
@@ -207,11 +230,13 @@ sequenceDiagram
 포인트는 **성공과 실패가 서로 다른 길로 상태코드를 정한다**는 것입니다.
 
 - **성공**: 컨트롤러가 `RsData` 를 *반환* → [`ResponseAspect`](src/main/java/com/back/global/aspect/ResponseAspect.java) 가 resultCode 앞자리로 상태코드를 설정
-- **실패**: 컨트롤러(또는 `Rq`)가 예외를 *던짐* → 반환값이 없으니 Aspect 는 동작하지 않음 → [`GlobalExceptionHandler`](src/main/java/com/back/global/globalExceptionHandler/GlobalExceptionHandler.java) 가 직접 설정
+- **실패**: 컨트롤러(또는 엔티티)가 예외를 *던짐* → 반환값이 없으니 Aspect 는 동작하지 않음 → [`GlobalExceptionHandler`](src/main/java/com/back/global/globalExceptionHandler/GlobalExceptionHandler.java) 가 직접 설정
 - **필터의 실패**(073~): 필터는 컨트롤러 바깥이라 `GlobalExceptionHandler` 가 못 잡는다 → [`CustomAuthenticationFilter`](src/main/java/com/back/global/security/CustomAuthenticationFilter.java) 가 401 JSON 을 직접 씀 (`data` 필드 없음)
+- **시큐리티 인가의 실패**(082~): [`SecurityConfig`](src/main/java/com/back/global/security/SecurityConfig.java) 의 `AuthenticationEntryPoint`(401-1)·`AccessDeniedHandler`(403-1) 가 JSON 을 직접 씀 (`data` 필드 없음)
 - **인증 코드의 위치**: 016~024 는 컨트롤러 메서드마다(6곳), 026 부터는 [`Rq.getActor()`](src/main/java/com/back/global/rq/Rq.java) 한 곳 (037 부터 헤더 + 쿠키, 053 부터 accessToken 우선, 057 부터 유효 토큰은 DB 조회 없음, 061 부터 재발급).
-  073 부터는 같은 인증을 [`CustomAuthenticationFilter`](src/main/java/com/back/global/security/CustomAuthenticationFilter.java) 가 컨트롤러 **전에** 먼저 한다 (지금은 `Rq` 와 중복)
-- **인가 코드의 위치**: 021~029 는 컨트롤러(4곳), 관리자 API(066~)는 컨트롤러의 `isAdmin()` 검사, 030 부터 글·댓글은 엔티티 [`Post`](src/main/java/com/back/domain/post/post/entity/Post.java)·[`PostComment`](src/main/java/com/back/domain/post/postComment/entity/PostComment.java) 의 `checkActorCanModify/Delete`
+  073 부터 같은 인증을 [`CustomAuthenticationFilter`](src/main/java/com/back/global/security/CustomAuthenticationFilter.java) 가 컨트롤러 **전에** 먼저 했고(중복), **085 부터는 필터 한 곳**뿐이다. `Rq` 는 결과를 꺼내 주기만 한다
+- **인가 코드의 위치**: 021~029 는 컨트롤러(4곳), 030 부터 글·댓글은 엔티티 [`Post`](src/main/java/com/back/domain/post/post/entity/Post.java)·[`PostComment`](src/main/java/com/back/domain/post/postComment/entity/PostComment.java) 의 `checkActorCanModify/Delete`.
+  "관리자인가?"(066~ 컨트롤러 `isAdmin()`)는 **081 부터 `SecurityConfig` 의 `hasRole("ADMIN")`**, "로그인했나?" 는 **084 부터 `/api/*/**` authenticated** — URL 단위 인가는 시큐리티, 작성자 확인은 엔티티 (117강)
 
 ### 응답 양식: RsData 와 resultCode
 
@@ -332,7 +357,8 @@ Swagger UI 에서 인증하는 방법은 두 가지입니다.
 6. `회원/내 정보 - accessToken 우선 (75강)` — `Bearer wrong-api-key {{accessToken}}`: apiKey 가 틀려도 로그인 때 저장한 accessToken 으로 200 (053)
 7. `회원/내 정보 - 무효 accessToken → 재발급 (88강)` — `Bearer {{apiKey}} wrong-access-token`: 200 + 응답 헤더 `Authorization` 에 새 토큰.
    콜렉션 Post-response 스크립트가 그 값으로 `accessToken` 변수를 갱신하고, 다음 요청 `재발급 받은 토큰으로` 가 그 토큰으로 200 (061~062)
-8. `관리자/회원 다건 (93강)` 등 — `Bearer admin` 이면 200, `회원 다건 - 일반 회원` 은 `Bearer user1` 이라 403-1 (063~067)
+8. `관리자/회원 다건 (93강)` 등 — `Bearer admin` 이면 200, `회원 다건 - 일반 회원` 은 `Bearer user1` 이라 403-1 (063~067).
+   081 부터 이 403-1 은 컨트롤러가 아니라 **시큐리티**(`hasRole("ADMIN")` → `AccessDeniedHandler`)가 컨트롤러 앞에서 냅니다
 9. `로그아웃/로그아웃` (55강) — 쿠키 2개 삭제 + 콜렉션 변수 `apiKey`·`accessToken` 비우기. 그래서 콜렉션 **맨 끝**에 있습니다 (043)
 10. 로그인 body 를 `user2` 로 바꿔 다시 로그인 → 이후 요청은 모두 `유저2` 의 신분으로
 
@@ -353,7 +379,13 @@ Swagger UI 에서 인증하는 방법은 두 가지입니다.
 postman collection run postman/auth.postman_collection.json
 ```
 
-![Postman CLI: 회원 폴더(재발급 2개 포함) + 관리자 폴더(200, 403-1) + 로그아웃 폴더 · requests 28 · assertions 34 · failed 0](docs/images/postman-cli-v5.png)
+![Postman CLI (V6): 비로그인 401-1·관리자 403-1 은 시큐리티가 응답, 모양은 그대로라 requests 28 · assertions 34 · failed 0](docs/images/postman-cli-v6.png)
+
+<details><summary>V5 시점 캡처 (074)</summary>
+
+![Postman CLI V5: 회원 폴더(재발급 2개 포함) + 관리자 폴더(200, 403-1) + 로그아웃 폴더](docs/images/postman-cli-v5.png)
+
+</details>
 
 ### 4. curl 로 확인
 
@@ -370,11 +402,11 @@ K=$(echo $R | jq -r .data.apiKey); T=$(echo $R | jq -r .data.accessToken)
 curl -s localhost:8080/api/v1/members/me -H "Authorization: Bearer $K $T"
 curl -s localhost:8080/api/v1/members/me -b jar.txt
 
-# 4) accessToken 우선(apiKey 가 틀려도 200) / apiKey 필수(토큰만이면 401-1) (053)
+# 4) accessToken 우선(apiKey 가 틀려도 200) (053) / 토큰만 보내도 200 — 085 부터 (053~084 에는 "apiKey 필수" 로 401-1)
 curl -s localhost:8080/api/v1/members/me -H "Authorization: Bearer wrong-api-key $T"
 curl -s localhost:8080/api/v1/members/me -b "accessToken=$T"
 
-# 5) 로그아웃 → 쿠키 2개 삭제 → 401-1 (043, 052)
+# 5) 로그아웃 → 쿠키 2개 삭제 → 401-1 (043, 052). 084 부터는 시큐리티가 컨트롤러 앞에서 401-1
 curl -s -b jar.txt -c jar.txt -X DELETE localhost:8080/api/v1/members/logout
 curl -s localhost:8080/api/v1/members/me -b jar.txt
 
@@ -389,12 +421,21 @@ curl -s -X DELETE localhost:8080/api/v1/posts/3 -H "Authorization: Bearer user1"
 # 7) 무효 accessToken + 유효 apiKey → 200 + 새 토큰 (응답 헤더 Authorization, Set-Cookie accessToken) (061)
 curl -s -D - -o /dev/null localhost:8080/api/v1/members/me -H "Authorization: Bearer user1 wrong-access-token" | grep -i -E '^(authorization|set-cookie)'
 
-# 8) 관리자 API: admin 200 / user1 403-1 (063~067)
+# 8) 관리자 API: admin 200 / user1 403-1 (063~067, 081 부터 시큐리티가 응답)
 curl -s localhost:8080/api/v1/adm/posts/count -H "Authorization: Bearer admin"
 curl -s localhost:8080/api/v1/adm/members -H "Authorization: Bearer user1"
+
+# 9) 비로그인 글 작성 → 시큐리티가 401-1 (084, 컨트롤러는 실행되지 않음)
+curl -s -X POST localhost:8080/api/v1/posts -H 'Content-Type: application/json' -d '{"title":"t","content":"c"}'
 ```
 
-![curl: Bearer user1, 로그인, 헤더·쿠키 인증, accessToken 우선, 토큰만 401-1, 로그아웃 후 401-1, 필터 401-2·401-3, 재발급, 관리자 API](docs/images/curl-v5.png)
+![curl V6: Bearer user1, 로그인, 헤더·쿠키 인증, accessToken 우선, 토큰만 200, 로그아웃 후 401-1, 필터 401-2·401-3, 403-1·403-2, 재발급(쿠키 1개), 관리자 API, 비로그인 작성 401-1](docs/images/curl-v6.png)
+
+<details><summary>V5 시점 캡처 (074)</summary>
+
+![curl V5](docs/images/curl-v5.png)
+
+</details>
 
 <details><summary>V4 시점 캡처 (054)</summary>
 
@@ -405,10 +446,11 @@ curl -s localhost:8080/api/v1/adm/members -H "Authorization: Bearer user1"
 | 상황 | HTTP | resultCode | 어디서 걸리나 |
 |---|---|---|---|
 | 성공 | 201 / 200 | `201-1` / `200-1` | 컨트롤러 반환 → `ResponseAspect` |
-| apiKey 없음 (accessToken 만 있어도) | 401 | `401-1` | `Rq.getActor()` → `ServiceException` → `GlobalExceptionHandler` |
-| 헤더가 `Bearer ` 아님 (쿠키가 있어도) | 401 | `401-2` | 〃 |
+| 인증 정보 없이 로그인 필요 API (작성·수정·삭제, 내 정보) | 401 | `401-1` | 시큐리티 인가(`/api/*/**` authenticated) → `AuthenticationEntryPoint` (084~) |
+| 헤더가 `Bearer ` 아님 (쿠키가 있어도) | 401 | `401-2` | `CustomAuthenticationFilter` 가 직접 응답 (073~) |
 | accessToken 없음·무효 + 없는 apiKey | 401 | `401-3` | 〃 |
-| 남의 글·댓글 수정 / 삭제 | 403 | `403-1` / `403-2` | 엔티티 `checkActorCanModify/Delete` → `ServiceException` |
+| 관리자 API 에 관리자가 아닌 회원 | 403 | `403-1` | 시큐리티 인가(`hasRole("ADMIN")`) → `AccessDeniedHandler` (081~) |
+| 남의 글·댓글 수정 / 삭제 | 403 | `403-1` / `403-2` | 엔티티 `checkActorCanModify/Delete` → `ServiceException` → `GlobalExceptionHandler` |
 | title 누락 | 400 | `400-1` | `@Valid` body → `MethodArgumentNotValidException` |
 
 > 016 시점의 화면(헤더 길이 오류 400-1, 헤더 누락 스프링 기본 오류)은 [016 섹션](#016--authorization-bearer-헤더)에,
@@ -539,6 +581,18 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`072`](#072--인증-정보가-없는-요청은-필터가-그냥-통과시킨다) · [코드](https://github.com/zoek1211/auth/tree/072) | 인증 정보가 없는 요청은 필터 통과 | 110강 | [`110`](https://github.com/jhs512/p-14181-2/tree/110) | [#60](https://github.com/zoek1211/auth/issues/60) |
 | [`073`](#073--필터에서-인증재발급-실패하면-필터가-json-응답-입구컷) · [코드](https://github.com/zoek1211/auth/tree/073) | 필터에서 인증·재발급, 실패하면 필터가 401 JSON (입구컷) | 111~112강 | [`111`](https://github.com/jhs512/p-14181-2/tree/111), [`112`](https://github.com/jhs512/p-14181-2/tree/112) | [#61](https://github.com/zoek1211/auth/issues/61) |
 | [`074`](#074--정리-v5-강의-코드와-다른-점) · [코드](https://github.com/zoek1211/auth/tree/074) | 정리: V5 강의 코드와 다른 점, 계획 체크, README 개요·실행 방법·Q&A | - | - | - |
+| [`075`](#단계-요약표) · [코드](https://github.com/zoek1211/auth/tree/075) | docs: 단계 요약표 태그에 README 섹션 링크 | - | - | - |
+| [`076`](#한눈에-보기) · [코드](https://github.com/zoek1211/auth/tree/076) | docs: 한눈에 보기를 V5(073) 기준으로 갱신 | - | - | - |
+| [`077`](SPEC-V6.md) · [코드](https://github.com/zoek1211/auth/tree/077) | docs: V6 스펙·계획 (`SPEC-V6.md`, `tasks/plan-v6.md`), 이슈 #62~#69 | - | - | - |
+| [`078`](#078--필터-인증-성공을-securitycontextholder-에-알린다) · [코드](https://github.com/zoek1211/auth/tree/078) | 필터 인증 성공을 `SecurityContextHolder` 에 (`User`) | 113~114강 | [`114`](https://github.com/jhs512/p-14181-2/tree/114) | [#62](https://github.com/zoek1211/auth/issues/62) |
+| [`079`](#079--securityuser--회원-idname-을-담는-시큐리티-사용자) · [코드](https://github.com/zoek1211/auth/tree/079) | `SecurityUser` (id·name) | 115~117강 | [`115`](https://github.com/jhs512/p-14181-2/tree/115) | [#63](https://github.com/zoek1211/auth/issues/63) |
+| [`080`](#080--관리자는-role_admin-권한) · [코드](https://github.com/zoek1211/auth/tree/080) | 관리자는 `ROLE_ADMIN` 권한 | 118강 | [`118`](https://github.com/jhs512/p-14181-2/tree/118) | [#64](https://github.com/zoek1211/auth/issues/64) |
+| [`081`](#081--apiadm-은-hasroleadmin--시큐리티-기본-실패-응답-재현) · [코드](https://github.com/zoek1211/auth/tree/081) | `/api/*/adm/**` 은 `hasRole("ADMIN")` — 시큐리티 기본 실패 응답 재현 | 119강 | [`119`](https://github.com/jhs512/p-14181-2/tree/119), [`119-2`](https://github.com/jhs512/p-14181-2/tree/119-2) | [#65](https://github.com/zoek1211/auth/issues/65) |
+| [`082`](#082--시큐리티-인증인가-실패-응답을-rsdata-json-으로) · [코드](https://github.com/zoek1211/auth/tree/082) | 시큐리티 실패 응답을 RsData JSON 으로 (EntryPoint·AccessDeniedHandler) | 119강 | [`119-3`](https://github.com/jhs512/p-14181-2/tree/119-3) | [#66](https://github.com/zoek1211/auth/issues/66) |
+| [`083`](#083--관리자-액션의-수동-인가-코드-제거) · [코드](https://github.com/zoek1211/auth/tree/083) | 관리자 액션의 수동 인가 코드 제거 | 119강 | [`119-4`](https://github.com/jhs512/p-14181-2/tree/119-4) | [#67](https://github.com/zoek1211/auth/issues/67) |
+| [`084`](#084--로그인-필요-api-를-선언적으로-api-authenticated) · [코드](https://github.com/zoek1211/auth/tree/084) | 로그인 필요 API 를 선언적으로 (`/api/*/**` authenticated) + 121강 실험 | 120~121강 | [`120`](https://github.com/jhs512/p-14181-2/tree/120), [`120-2`](https://github.com/jhs512/p-14181-2/tree/120-2), [`121`](https://github.com/jhs512/p-14181-2/tree/121), [`121-2`](https://github.com/jhs512/p-14181-2/tree/121-2) | [#68](https://github.com/zoek1211/auth/issues/68) |
+| [`085`](#085--rqgetactor-는-필터가-넣은-회원을-꺼내기만-requestscope) · [코드](https://github.com/zoek1211/auth/tree/085) | `Rq.getActor()` 는 필터가 넣은 회원을 꺼내기만 (`@RequestScope`) | 122강 | [`122`](https://github.com/jhs512/p-14181-2/tree/122) | [#69](https://github.com/zoek1211/auth/issues/69) |
+| [`086`](#086--정리-v6-강의-코드와-다른-점) · [코드](https://github.com/zoek1211/auth/tree/086) | 정리: V6 강의 코드와 다른 점, 계획 체크, README 개요·한눈에 보기·실행 방법·Q&A | - | - | - |
 
 ---
 
@@ -5259,6 +5313,43 @@ setAuthentication(member);   // 114강: 시큐리티에게도 알림
 - `./gradlew test` — 138개 통과 (RqTest 를 새 계약으로, CustomAuthenticationFilterTest 3개 추가)
 - bootRun → curl (위 캡처), Postman CLI 통과
 
+## 086 · 정리: V6 강의 코드와 다른 점
+
+> 변경분: [`085...086`](https://github.com/zoek1211/auth/compare/085...086)
+
+강사 저장소 [`122`](https://github.com/jhs512/p-14181-2/tree/122) 와 이 저장소 [`085`](https://github.com/zoek1211/auth/tree/085) 의 메인 코드를 주석·import 를 빼고 비교했습니다.
+**API 계약과 설정은 같습니다.** 인가 규칙표(`permitAll` 목록·`hasRole("ADMIN")`·`/api/*/**` authenticated·`anyRequest().permitAll()`), 실패 응답(401-1·403-1, `application/json;charset=UTF-8`),
+`SecurityUser`(id·name)·`ROLE_ADMIN`·`rq.setActor`·`Rq` 의 `@RequestScope` 가 일치합니다. V5 까지의 표에 적은 차이 외에 새로 생긴 차이는 아래 표가 전부입니다.
+
+> 태그 번호 주의: 이 저장소 태그(`077`~`086`)는 **커밋 일련번호**, 강사 태그(`114`~`122`)는 **강의 번호**입니다.
+
+| 구분 | 강사 코드 (`114`~`122`) | 이 저장소 (`078`~`085`) |
+|---|---|---|
+| 114강 위치 | `work()` 끝에 `User` → 토큰 → `setAuthentication` 를 그대로 | `authenticate()` 끝에서 `setAuthentication(member)` 메서드로 분리 (V5 의 `authenticate()` 구조를 이어서) |
+| 114~118강 테스트 | 없음 | **`CustomAuthenticationFilterTest`** (신규): 필터를 직접 실행하고 "다음 필터" 람다에서 그 순간의 `SecurityContextHolder` 확인 — principal·`SecurityUser` id·name·`ROLE_ADMIN` (t1~t6) |
+| 119강 커밋 | `119`(관리자 테스트 실패) → `119-2`(handler 확인 삭제, 여전히 실패) → `119-3`(EntryPoint·AccessDeniedHandler) | 081 에서 **그 시점 실제 응답**(403, 본문 없음, 익명도 403)을 테스트로 고정 → 082 에서 401-1·403-1 로 복원. 각 커밋 테스트 통과 (SPEC OQ1) |
+| 119강 테스트 | - | `SecurityConfigTest` **t15**(두 응답 모두 UTF-8, 한글 바이트 확인), 관리자 컨트롤러에 `Rq` 필드 없음(t7·t3, 리플렉션) |
+| 120강 테스트 | `120-2` 에서 글 작성 1개의 handler 확인만 삭제 | 비로그인 401-1 테스트 **7개**를 "handler 없음" 으로. **t16**(공개 API 는 컨트롤러 도달) · **t17**(같은 URL 의 PUT·DELETE, `/posts/abc` 는 401-1) 추가 |
+| 121강 | `121`(글 상세 로그인 필수) → `121-2`(원상복구) 두 커밋 | 커밋 없이 실험 캡처 (084 섹션) |
+| 122강 `Rq` | `@Getter @Setter private Member actor` | 같은 필드에 `getActor()`/`setActor()` 를 직접 써서 Javadoc(비로그인이면 null, 토큰 회원은 "신분증 사본") |
+| 122강 테스트 | (Rq 테스트 없음) | **`RqTest` 를 새 계약으로 다시 씀**(스코프 프록시, 요청마다 다른 Rq, 요청 간 actor 격리, 요청 밖 `ScopeNotActiveException`). 84강 "SQL 0회" 증거 테스트는 필터 테스트로 옮김. `SecurityConfigTest` t14 재발급 쿠키 **1개** |
+| 122강 계약 변화 | (설명 없음) | apiKey 없이 **유효한** accessToken 만 → 401-1 에서 **200** 으로 바뀌는 것을 회원 t21 로 고정, README 에 표 |
+| 주석 | 거의 없음 | 강의 번호와 이유 (SecurityContext = 요청별 메모장, 세 인자 토큰 생성자, `ROLE_` 접두사, 규칙 순서, `*`/`**`, EntryPoint vs AccessDeniedHandler, 기본이 잠김, 공개 목록 두 곳의 역할, 스코프의 역사) |
+
+**계획 체크**: [`tasks/plan-v6.md`](tasks/plan-v6.md) 모두 완료, [`SPEC-V6.md`](SPEC-V6.md) Success Criteria 모두 확인 (push 는 요청 시)
+
+**테스트 수 변화**: 123 (073) → 125 (078) → 127 (079) → 129 (080) → 129 (081) → 130 (082) → 132 (083) → 134 (084) → **138 (085)**
+
+**Postman CLI**: requests 28 · assertions 34 — 081 에서만 **1건 실패**(예상된 남은 문제: 403 본문이 우리 형식이 아님) → 082 부터 다시 **failed 0**. 컬렉션은 응답 모양이 그대로라 거의 손대지 않음(주석 1줄)
+
+**V6 를 마친 상태**
+- 인증: **필터 한 곳**. 결과를 `Rq`(컨트롤러용)와 `SecurityContextHolder`(시큐리티용) 두 곳에 적어 둡니다.
+- 인가: URL 단위는 **`SecurityConfig` 의 선언**(관리자 = `hasRole("ADMIN")`, 로그인 필요 = `/api/*/**` authenticated), 작성자 확인은 엔티티.
+- 컨트롤러: 인증·관리자 확인 코드가 없습니다. "여기까지 왔다면 로그인했다(관리자 API 면 관리자다)" 를 믿고 본문만.
+
+**범위 밖 (123강~)**: `SecurityContext` 의 `SecurityUser` 로부터 `Member` 복원(회원 정보가 두 곳에 있는 문제), 익명 거절 시 생기는 `JSESSIONID`(세션 정책),
+`@PreAuthorize`, CORS, 쿠키 `Secure`·`SameSite`, 운영 로그 레벨 분리
+
 ---
 
 ## 자주 헷갈리는 점
@@ -5381,6 +5472,8 @@ V3 이하에서 만든 `db_dev.mv.db` 를 쓰고 있는 경우입니다. 샘플 
 **Q. 액세스 토큰이 유효하면 충분할 텐데, 왜 apiKey 를 꼭 같이 보내야 하나요?**
 액세스 토큰은 20분이면 만료됩니다. 만료된 뒤에도 다시 로그인하지 않고 계속 쓰려면 apiKey(리프레시 토큰 역할)가 **함께 와 있어야** 합니다.
 75강은 그 약속을 "apiKey 없으면 401-1" 로 강제합니다. 유효한 토큰이 있을 때는 apiKey 를 DB 로 확인하지 않습니다. ([053](#053--getactor-accesstoken-우선-apikey-필수))
+단, 122강(085)에서 인증이 필터로 모이며 이 강제 검사는 사라졌습니다 — 이제 유효한 토큰만 보내도 200 이고, **만료된 뒤** apiKey 가 없으면 401-3 입니다.
+"함께 보내야 오래 쓸 수 있다" 는 이유는 그대로입니다. ([085 계약 변화](#085--rqgetactor-는-필터가-넣은-회원을-꺼내기만-requestscope))
 
 **Q. 액세스 토큰을 도입했는데 SQL 이 줄지 않았어요.**
 맞습니다. 75강은 토큰의 `id` 로 `findById` 를 합니다(apiKey SELECT → id SELECT). 강사도 "임시코드"라고 적어 둔 부분이고,
@@ -5417,5 +5510,31 @@ H2 콘솔은 화면을 `<iframe>` 으로 그립니다. 시큐리티 기본 헤�
 필터 안에서 `try/catch` 로 잡아 응답을 직접 써야 합니다. 이때 `Content-Type` 에 `charset=UTF-8` 이 없으면 한글 msg 가 `?` 로 깨집니다. ([073](#073--필터에서-인증재발급-실패하면-필터가-json-응답-입구컷))
 
 **Q. 무효 토큰으로 요청했더니 `Set-Cookie: accessToken=...` 이 두 번 와요.**
-지금은 필터(111강)와 `rq.getActor()`(88강)가 **같은 인증을 두 번** 하고, 재발급도 각자 합니다. 브라우저는 같은 이름의 쿠키면 마지막 값을 저장하므로 동작에는 문제가 없습니다.
-필터의 인증 결과를 시큐리티에 넘기고 `Rq` 쪽 인증을 없애는 것이 다음 구간(113강~)입니다. ([073](#073--필터에서-인증재발급-실패하면-필터가-json-응답-입구컷) t14)
+073~084 에서는 필터(111강)와 `rq.getActor()`(88강)가 **같은 인증을 두 번** 하고, 재발급도 각자 했습니다. 브라우저는 같은 이름의 쿠키면 마지막 값을 저장하므로 동작에는 문제가 없었습니다.
+085(122강)에서 `Rq` 쪽 인증을 없애 **한 번**으로 줄었습니다. ([085](#085--rqgetactor-는-필터가-넣은-회원을-꺼내기만-requestscope), `SecurityConfigTest` t14)
+
+**Q. 필터에서 인증에 성공했는데, 왜 `SecurityContextHolder` 에도 따로 넣어야 하나요?**
+시큐리티는 우리 `Member`·JWT·apiKey 를 모릅니다. 인가(`hasRole`, `authenticated()`)는 **`SecurityContextHolder` 에 적힌 인증 정보만** 봅니다.
+적어 두지 않으면 인증에 성공한 요청도 시큐리티 눈에는 익명(`anonymousUser`)이라 `authenticated()` 에서 401-1 이 납니다. ([078](#078--필터-인증-성공을-securitycontextholder-에-알린다))
+
+**Q. `SecurityUser` 의 비밀번호가 빈 문자열인데, 시큐리티가 어떻게 인증하나요?**
+시큐리티는 인증하지 않습니다. 신원 확인은 우리 필터가 apiKey·JWT 로 이미 끝냈고, `SecurityUser` 는 그 결과를 시큐리티의 모양으로 옮겨 적은 것입니다.
+JWT 방식에서 시큐리티는 **인가만** 맡습니다. (116강, [079](#079--securityuser--회원-idname-을-담는-시큐리티-사용자))
+
+**Q. `hasRole("ADMIN")` 인데 권한은 왜 `ROLE_ADMIN` 으로 넣나요?**
+시큐리티의 이름 규칙입니다. `hasRole("ADMIN")` 은 앞에 `ROLE_` 을 붙여 `ROLE_ADMIN` 을 찾습니다. 접두사 없이 그대로 비교하려면 `hasAuthority("ROLE_ADMIN")`. ([080](#080--관리자는-role_admin-권한))
+
+**Q. 관리자 규칙을 추가했는데 user1 도 관리자 API 에 들어가져요.**
+`authorizeHttpRequests` 는 **위에서부터 처음 맞는 규칙 하나만** 씁니다. `"/api/*/adm/**"` 줄이 `"/**"` 나 `"/api/*/**"` 보다 **아래**에 있으면 그 줄이 먼저 맞아 버립니다. 좁은 규칙을 위로 올리세요. ([081](#081--apiadm-은-hasroleadmin--시큐리티-기본-실패-응답-재현))
+
+**Q. 인증 없이 관리자 API 를 불렀는데 401 이 아니라 403 이에요. 본문도 우리 형식이 아니고요.**
+`AuthenticationEntryPoint` 를 정하지 않으면 시큐리티는 기본 `Http403ForbiddenEntryPoint` 로 403 을 줍니다(로그인 폼·HTTP Basic 을 껐으므로).
+`.exceptionHandling(...)` 에서 EntryPoint(인증 없음 → 401-1)와 AccessDeniedHandler(권한 없음 → 403-1)를 우리 JSON 으로 정합니다. ([081](#081--apiadm-은-hasroleadmin--시큐리티-기본-실패-응답-재현) → [082](#082--시큐리티-인증인가-실패-응답을-rsdata-json-으로))
+
+**Q. 공개 URL 목록이 필터(`PERMIT_ALL_URIS`)와 `SecurityConfig` 두 곳에 있어요. 하나로 합치면 안 되나요?**
+역할이 다릅니다. 필터 목록은 "인증 정보를 **읽지도 않는다**" — 로그인 요청에 낡은 쿠키가 남아 있어도 401-3 이 나지 않게 합니다.
+`SecurityConfig` 의 `permitAll` 은 "**막지 않는다**" — 글 목록처럼 로그인했으면 누군지 알아 두되(필터가 읽음) 비로그인도 들여보내는 곳입니다. ([084](#084--로그인-필요-api-를-선언적으로-api-authenticated))
+
+**Q. `Rq` 가 다시 `@RequestScope` 예요. 35강에서 싱글톤으로 바꾼 건 뭐였나요?**
+35강의 조건은 "요청별 값을 **필드에 저장하지 않으면** 싱글톤이어도 된다" 였습니다. 122강에서 필터가 인증한 회원을 `actor` **필드**에 넣게 되면서 그 조건이 깨졌습니다.
+싱글톤이면 요청 A 의 회원이 요청 B 에서 보입니다. 그래서 다시 요청 스코프입니다. (`RqTest` t3, [085](#085--rqgetactor-는-필터가-넣은-회원을-꺼내기만-requestscope))

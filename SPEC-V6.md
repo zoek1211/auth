@@ -47,6 +47,8 @@ URL·성공 응답은 V5 와 같다. 바뀌는 것은 **누가 막는가**(컨�
 | 글·댓글 작성자가 아님 | 컨트롤러 (V5 그대로 — 시큐리티의 "인가" 가 아니다, 117강) | 403 | `403-1`, `403-2` | V5 그대로 |
 
 - 위 401/403 은 모두 **컨트롤러에 도착하기 전**에 나간다 (테스트에서 `handler` 가 null)
+- (085 에서 확인) apiKey 없이 **유효한** accessToken 만 보내면 V5 의 401-1 이 아니라 **200** — "apiKey 필수" 는 `Rq.getActor()` 에만 있던 검사였고 강사 필터에도 없다.
+  무효한 accessToken 만이면 V5 와 같이 401-3
 - 무효 accessToken + 올바른 apiKey 의 재발급은 **필터에서 한 번만** → `Set-Cookie: accessToken` 이 1개 (122강, V5 의 남은 문제 해결)
 
 **SecurityContext 에 들어가는 것** (114·115·118강)
@@ -81,13 +83,13 @@ URL·성공 응답은 V5 와 같다. 바뀌는 것은 **누가 막는가**(컨�
 
 ## Success Criteria
 
-- [ ] 각 커밋 `./gradlew test` 통과, 태그 `077`~`086`
-- [ ] 필터 인증 후 `SecurityContextHolder` 에 `SecurityUser`(id·username·name·권한)가 있다 (테스트)
-- [ ] 관리자 API: admin → 200, user1 → 403-1, 인증 없음 → 401-1 — 모두 **컨트롤러 도달 전**에 결정 (관리자 컨트롤러에 인가 코드 없음)
-- [ ] 로그인 필요 API 에 인증 없이 → 시큐리티가 401-1 JSON (handler 없음), 공개 API 는 그대로 200
-- [ ] `Rq.getActor()` 에 인증 로직이 없다. 재발급 시 `Set-Cookie: accessToken` 1개
-- [ ] Postman CLI 전체 통과
-- [ ] README: 단계별 섹션 · 스크린샷 · 강의 코드와 다른 점 · Q&A · 한눈에 보기 갱신
+- [x] 각 커밋 `./gradlew test` 통과, 태그 `077`~`086`
+- [x] 필터 인증 후 `SecurityContextHolder` 에 `SecurityUser`(id·username·name·권한)가 있다 (테스트)
+- [x] 관리자 API: admin → 200, user1 → 403-1, 인증 없음 → 401-1 — 모두 **컨트롤러 도달 전**에 결정 (관리자 컨트롤러에 인가 코드 없음)
+- [x] 로그인 필요 API 에 인증 없이 → 시큐리티가 401-1 JSON (handler 없음), 공개 API 는 그대로 200
+- [x] `Rq.getActor()` 에 인증 로직이 없다. 재발급 시 `Set-Cookie: accessToken` 1개
+- [x] Postman CLI 전체 통과
+- [x] README: 단계별 섹션 · 스크린샷 · 강의 코드와 다른 점 · Q&A · 한눈에 보기 갱신
 
 ## Testing Strategy
 

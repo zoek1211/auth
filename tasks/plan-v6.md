@@ -25,21 +25,21 @@ V5 에서 만든 `CustomAuthenticationFilter` 의 인증 결과를 **시큐리�
 ## Task List
 
 ### Phase 1: 시큐리티에게 인증 결과 알리기 (113~118강)
-- [ ] #62 필터 인증 결과 → SecurityContextHolder (113~114강) — S
-- [ ] #63 SecurityUser (115~117강) — S
-- [ ] #64 ROLE_ADMIN (118강) — S
+- [x] #62 필터 인증 결과 → SecurityContextHolder (113~114강) — S
+- [x] #63 SecurityUser (115~117강) — S
+- [x] #64 ROLE_ADMIN (118강) — S
 
 ### Phase 2: 선언적 인가 (119~121강)
-- [ ] #65 `/api/*/adm/**` hasRole — 기본 실패 응답 재현 (119강) — S
-- [ ] #66 EntryPoint·AccessDeniedHandler JSON (119-3) — S
-- [ ] #67 관리자 액션 수동 인가 제거 (119-4) — S
-- [ ] #68 `/api/*/**` authenticated + 121강 실험 (120~121강) — M
+- [x] #65 `/api/*/adm/**` hasRole — 기본 실패 응답 재현 (119강) — S
+- [x] #66 EntryPoint·AccessDeniedHandler JSON (119-3) — S
+- [x] #67 관리자 액션 수동 인가 제거 (119-4) — S
+- [x] #68 `/api/*/**` authenticated + 121강 실험 (120~121강) — M
 
 ### Phase 3: Rq 정리 (122강)
-- [ ] #69 Rq.getActor 는 꺼내기만, @RequestScope (122강) — M
+- [x] #69 Rq.getActor 는 꺼내기만, @RequestScope (122강) — M
 
 ### Checkpoint
-- [ ] `./gradlew test` 통과, Postman CLI 전체 통과, curl 로 401/403 JSON·재발급 쿠키 1개 확인, README 정리
+- [x] `./gradlew test` 통과, Postman CLI 전체 통과, curl 로 401/403 JSON·재발급 쿠키 1개 확인, README 정리
 
 ## Risks and Mitigations
 
@@ -50,3 +50,4 @@ V5 에서 만든 `CustomAuthenticationFilter` 의 인증 결과를 **시큐리�
 | 시큐리티가 막으면 컨트롤러에 안 감 | `handler().methodName(...)` 확인하는 테스트 실패 | 그 시점 계약대로 `handler == null` 로 (V5 073 과 같은 방식) |
 | `RqTest` 가 싱글톤·`getActor` 인증을 증명 | 122강에서 계약이 바뀌어 실패 | 요청 스코프 프록시·`setActor`/`getActor` 를 증명하는 테스트로 교체 |
 | 요청 스코프 빈을 필터에서 사용 | 요청 컨텍스트가 없으면 예외 | 스프링 부트의 `RequestContextFilter`(-105)가 시큐리티 체인(-100)보다 먼저 → 실행으로 확인 |
+| (진행 중 발견) Rq 의 "apiKey 필수" 검사가 함께 사라짐 | apiKey 없이 유효한 토큰만 → 401-1 이던 것이 200 | 강사 필터와 같은 동작이라 따른다. 회원 t21 을 새 계약으로, README 085 에 계약 변화 표 |
