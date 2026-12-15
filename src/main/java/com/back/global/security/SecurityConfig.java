@@ -19,6 +19,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * 커스텀 필터(105강~)가 인증 결과를 시큐리티에 알리게 되면서(114·118강) 인가를 하나씩 시큐리티로 옮긴다.
  * <ul>
  *   <li>119강: 관리자 경로 {@code /api/*}{@code /adm/**} 는 {@code ROLE_ADMIN} 만</li>
+ *   <li>119-3: 시큐리티가 막을 때의 응답도 우리 계약으로 — 인증 없음 401-1, 권한 없음 403-1</li>
  * </ul>
  */
 @Configuration
@@ -62,7 +63,40 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 // 105강: 우리 필터를 UsernamePasswordAuthenticationFilter "앞" 에.
                 // 시큐리티가 인증 여부를 판단하는 필터들보다 먼저 우리 인증 정보(apiKey·JWT)를 처리해 두기 위해 (102강)
-                .addFilterBefore(customAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(customAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                // 119-3: 시큐리티가 막았을 때의 응답을 우리 계약(RsData 모양 JSON)으로.
+                // 정하지 않으면 시큐리티 기본값 → 인증 없음도 403, 본문은 스프링 부트 기본 오류 JSON (081)
+                .exceptionHandling(
+                        exceptionHandling -> exceptionHandling
+                                // 인증 안 된 요청(익명)이 인증이 필요한 곳에 왔을 때. "로그인하러 가세요" 담당
+                                // (폼 로그인이면 로그인 페이지로 리다이렉트하는 자리. REST API 라서 401 JSON)
+                                .authenticationEntryPoint(
+                                        (request, response, authException) -> {
+                                            // charset=UTF-8: 없으면 응답 기본 인코딩(ISO-8859-1)이라 한글 msg 가 깨진다 (073 과 같은 이유)
+                                            response.setContentType("application/json;charset=UTF-8");
+                                            response.setStatus(401);
+                                            response.getWriter().write("""
+                                                    {
+                                                        "resultCode": "401-1",
+                                                        "msg": "로그인 후 이용해주세요."
+                                                    }
+                                                    """);
+                                        }
+                                )
+                                // 인증은 됐지만 권한이 모자랄 때 (예: user1 → 관리자 API). "누군지 알지만 안 된다"
+                                .accessDeniedHandler(
+                                        (request, response, accessDeniedException) -> {
+                                            response.setContentType("application/json;charset=UTF-8");
+                                            response.setStatus(403);
+                                            response.getWriter().write("""
+                                                    {
+                                                        "resultCode": "403-1",
+                                                        "msg": "권한이 없습니다."
+                                                    }
+                                                    """);
+                                        }
+                                )
+                );
 
         return http.build();
     }

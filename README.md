@@ -4957,6 +4957,80 @@ UserDetails user = new SecurityUser(member.getId(), member.getUsername(), member
 - `./gradlew test` — 129개 통과 (관리자 테스트 4개를 이 시점 계약으로 수정)
 - bootRun → curl (위 캡처), Postman CLI 1건 실패(예상된 남은 문제)
 
+## 082 · 시큐리티 인증·인가 실패 응답을 RsData JSON 으로
+
+> 변경분: [`081...082`](https://github.com/zoek1211/auth/compare/081...082) · 강의 119강 · 강사 [`119-3`](https://github.com/jhs512/p-14181-2/tree/119-3)
+
+시큐리티가 막을 때 **무엇을 응답할지**를 정합니다. 인증이 없으면 `AuthenticationEntryPoint` 가 401-1, 권한이 모자라면 `AccessDeniedHandler` 가 403-1.
+응답 모양이 93강(컨트롤러가 거절하던 때)과 같아져서 클라이언트 입장에서는 계약이 그대로입니다. 다만 이제 **컨트롤러에 가기 전에** 나갑니다.
+
+**바꾼 점**
+- [`SecurityConfig`](https://github.com/zoek1211/auth/blob/082/src/main/java/com/back/global/security/SecurityConfig.java) — `.exceptionHandling(...)` 에 EntryPoint·AccessDeniedHandler
+- 테스트
+  - `ApiV1AdmMemberControllerTest` t3·t4·t6, `ApiV1AdmPostControllerTest` t2 — 다시 403-1 / 401-1 JSON (handler 는 여전히 없음)
+  - [`SecurityConfigTest`](https://github.com/zoek1211/auth/blob/082/src/test/java/com/back/global/security/SecurityConfigTest.java) **t15** — 두 응답 모두 `application/json;charset=UTF-8`, 한글 msg 가 바이트 수준에서 깨지지 않음
+
+**핵심 코드**
+
+```java
+// SecurityConfig (082)
+.exceptionHandling(
+        exceptionHandling -> exceptionHandling
+                // 인증 안 된 요청(익명)이 인증이 필요한 곳에 왔을 때 — "로그인하러 가세요" 담당
+                .authenticationEntryPoint(
+                        (request, response, authException) -> {
+                            response.setContentType("application/json;charset=UTF-8"); // 한글 깨짐 방지 (073 과 같은 이유)
+                            response.setStatus(401);
+                            response.getWriter().write("""
+                                    {
+                                        "resultCode": "401-1",
+                                        "msg": "로그인 후 이용해주세요."
+                                    }
+                                    """);
+                        }
+                )
+                // 인증은 됐지만 권한이 모자랄 때 — "누군지 알지만 안 된다"
+                .accessDeniedHandler(
+                        (request, response, accessDeniedException) -> {
+                            response.setContentType("application/json;charset=UTF-8");
+                            response.setStatus(403);
+                            response.getWriter().write("""
+                                    {
+                                        "resultCode": "403-1",
+                                        "msg": "권한이 없습니다."
+                                    }
+                                    """);
+                        }
+                )
+);
+```
+
+**실행 확인**
+
+![user1 → 403-1 JSON, 인증 없음 → 401-1 JSON. 둘 다 UTF-8](docs/images/curl-adm-security-json.png)
+
+- Postman CLI — requests 28 · assertions 34 · failed **0** (081 의 실패 1건 해결)
+
+**코드 읽기 — 119-3**
+- **둘의 차이**
+
+  | | 언제 | 응답 | 폼 로그인이라면 |
+  |---|---|---|---|
+  | `AuthenticationEntryPoint` | 익명(인증 정보 없음)인데 인증이 필요한 곳 | 401-1 | 로그인 페이지로 리다이렉트 |
+  | `AccessDeniedHandler` | 인증은 됐는데 권한(`ROLE_ADMIN`)이 없음 | 403-1 | 403 오류 페이지 |
+
+- **람다 하나 = 인터페이스 하나**: 두 자리 모두 메서드가 하나뿐인 인터페이스(함수형 인터페이스)라 클래스를 따로 만들지 않고 람다로 넘깁니다.
+- **왜 `GlobalExceptionHandler` 가 아니라 여기서?** 시큐리티의 거절은 **필터**에서 일어납니다. `@RestControllerAdvice` 는 컨트롤러(DispatcherServlet) 안의 예외만 잡습니다(073 과 같은 이유).
+- **같은 JSON 을 쓰는 곳이 셋**: 필터(401-2·401-3, 073), EntryPoint, AccessDeniedHandler. 강사 코드도 각자 문자열을 씁니다.
+  고정 문구라 지금은 괜찮지만, 모양이 바뀌면 세 곳을 함께 고쳐야 합니다 (SPEC-V6 Open Question 2).
+- **`JSESSIONID` 는 여전히 생긴다**: 익명 요청이 막히면 시큐리티가 "로그인 후 돌아올 곳" 을 세션에 저장합니다(`RequestCache`). 응답 모양과는 별개의 동작이고 강의 범위 밖이라 그대로 둡니다.
+
+**남은 문제** — 관리자 컨트롤러에는 이제 **도달하지 못하는** `if (!actor.isAdmin())` 코드가 남아 있다 → 083
+
+**확인**
+- `./gradlew test` — 130개 통과 (1개 추가, 관리자 테스트 4개를 다시 RsData 계약으로)
+- bootRun → curl (위 캡처), Postman CLI 통과
+
 ---
 
 ## 자주 헷갈리는 점

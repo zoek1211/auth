@@ -238,4 +238,27 @@ public class SecurityConfigTest {
         assertThat(result.getResponse().getHeader("Authorization")).isEqualTo(lastCookieValue);
         assertThat(lastCookieValue).isNotBlank();
     }
+
+    @Test
+    @DisplayName("시큐리티가 막은 응답도 RsData 모양 JSON, UTF-8 — 인증 없음 401-1 (EntryPoint), 권한 없음 403-1 (AccessDeniedHandler) (119-3)")
+    void t15() throws Exception {
+        MvcResult anonymous = mvc.perform(get("/api/v1/adm/members"))
+                .andExpect(result -> assertThat(result.getHandler()).isNull())
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("Content-Type", "application/json;charset=UTF-8"))
+                .andExpect(jsonPath("$.resultCode").value("401-1"))
+                .andReturn();
+        // 실제로 내려간 바이트를 UTF-8 로 읽어 한글이 깨지지 않았는지 (t11 과 같은 방법)
+        assertThat(anonymous.getResponse().getContentAsString(StandardCharsets.UTF_8)).contains("로그인 후 이용해주세요.");
+
+        MvcResult notAdmin = mvc.perform(get("/api/v1/adm/members").header("Authorization", "Bearer user1"))
+                .andExpect(result -> assertThat(result.getHandler()).isNull())
+                .andExpect(status().isForbidden())
+                .andExpect(header().string("Content-Type", "application/json;charset=UTF-8"))
+                .andExpect(jsonPath("$.resultCode").value("403-1"))
+                .andReturn();
+        assertThat(notAdmin.getResponse().getContentAsString(StandardCharsets.UTF_8)).contains("권한이 없습니다.");
+        // 참고: 익명 요청에 JSESSIONID 쿠키가 생기는 것(RequestCache 가 요청을 세션에 저장)은 EntryPoint 를 바꿔도 그대로다.
+        // 응답 모양과는 별개의 동작이고 강의 범위 밖이라 여기서는 다루지 않는다 (README 082)
+    }
 }

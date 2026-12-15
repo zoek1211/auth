@@ -48,9 +48,9 @@ public class ApiV1AdmPostControllerTest {
     }
 
     @Test
-    @DisplayName("글 수, 일반 회원·인증 없음 → 둘 다 시큐리티가 403(본문 없음), 컨트롤러에 가지 않는다 (119강 시점, 강사 094-3 에는 없는 테스트)")
+    @DisplayName("글 수, 일반 회원 → 403-1 / 인증 없음 → 401-1, 둘 다 컨트롤러에 가기 전에 시큐리티가 (119강, 강사 094-3 에는 없는 테스트)")
     void t2() throws Exception {
-        // 081(119강): hasRole("ADMIN") 만 넣은 상태. 실패 응답 모양은 082 에서 우리 계약(403-1·401-1)으로
+        // 081 에서는 둘 다 403·본문 없음(시큐리티 기본). 082(119-3) 부터 우리 계약으로
         mvc
                 .perform(
                         get("/api/v1/adm/posts/count")
@@ -59,13 +59,15 @@ public class ApiV1AdmPostControllerTest {
                 .andDo(print())
                 .andExpect(result -> assertThat(result.getHandler()).isNull())
                 .andExpect(status().isForbidden())
-                .andExpect(content().string(""));
+                .andExpect(jsonPath("$.resultCode").value("403-1"))
+                .andExpect(jsonPath("$.msg").value("권한이 없습니다."));
 
         mvc
                 .perform(
                         get("/api/v1/adm/posts/count")
                 )
                 .andExpect(result -> assertThat(result.getHandler()).isNull())
-                .andExpect(status().isForbidden()); // 인증 없음도 403 — 기본 Http403ForbiddenEntryPoint
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-1"));
     }
 }
