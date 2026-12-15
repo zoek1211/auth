@@ -1,0 +1,97 @@
+package com.back.global.security;
+
+import com.back.domain.member.member.service.MemberService;
+import jakarta.servlet.FilterChain;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * {@link CustomAuthenticationFilter} 가 인증 결과를 시큐리티에게 알리는지 확인한다. (114강~, 강의에 없는 테스트)
+ *
+ * <p>왜 MockMvc 가 아니라 필터를 직접 실행하나: 요청이 끝나면 시큐리티({@code SecurityContextHolderFilter})가
+ * {@link SecurityContextHolder} 를 비운다. 그래서 응답을 받은 뒤에는 "요청 처리 중에 누가 적혀 있었는지" 볼 수 없다.
+ * → 필터의 "다음 필터" 자리에 그 순간의 컨텍스트를 기록하는 람다를 넣는다. (= 필터 바로 뒤에 선 인가 필터가 보게 될 것)
+ */
+@ActiveProfiles("test")
+@SpringBootTest
+@Transactional
+public class CustomAuthenticationFilterTest {
+    @Autowired
+    private CustomAuthenticationFilter customAuthenticationFilter;
+    @Autowired
+    private MemberService memberService;
+
+    @AfterEach
+    void tearDown() {
+        // 실제 요청이라면 SecurityContextHolderFilter 가 할 정리. 직접 실행했으니 직접 비운다
+        // (안 비우면 같은 스레드에서 도는 다음 테스트에 인증 정보가 남는다 — 컨텍스트는 스레드별 저장소)
+        SecurityContextHolder.clearContext();
+        RequestContextHolder.resetRequestAttributes();
+    }
+
+    /**
+     * 필터를 한 번 실행하고, 다음 필터로 넘어가는 순간의 {@link Authentication} 을 돌려준다. (없으면 null)
+     * 필터가 요청을 막으면(다음 필터로 안 넘기면) 테스트 실패.
+     */
+    private Authentication runFilter(MockHttpServletRequest request) throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        // 필터가 쓰는 Rq 는 "현재 요청" 프록시를 통해 요청·응답에 접근한다 → 현재 요청으로 등록해 둔다
+        // (실제 서버·MockMvc 에서는 스프링이 해 주는 일)
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request, response));
+
+        AtomicBoolean passed = new AtomicBoolean(false);
+        AtomicReference<Authentication> seen = new AtomicReference<>();
+        FilterChain next = (req, res) -> {
+            passed.set(true);
+            seen.set(SecurityContextHolder.getContext().getAuthentication());
+        };
+
+        customAuthenticationFilter.doFilter(request, response, next);
+
+        assertThat(passed).as("필터가 다음 필터로 넘겼다").isTrue();
+        return seen.get();
+    }
+
+    @Test
+    @DisplayName("올바른 apiKey → 다음 필터에서 SecurityContext 에 인증된 사용자(username)가 있다 (114강)")
+    void t1() throws Exception {
+        String apiKey = memberService.findByUsername("user1").get().getApiKey();
+
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/posts");
+        request.addHeader("Authorization", "Bearer " + apiKey);
+
+        Authentication authentication = runFilter(request);
+
+        assertThat(authentication).isNotNull();
+        assertThat(authentication.isAuthenticated()).isTrue();
+        assertThat(authentication.getPrincipal()).isInstanceOf(UserDetails.class);
+        assertThat(((UserDetails) authentication.getPrincipal()).getUsername()).isEqualTo("user1");
+    }
+
+    @Test
+    @DisplayName("인증 정보 없는 요청 → 필터는 통과시키지만 SecurityContext 는 비어 있다 = 시큐리티 입장에서 익명 (110·114강)")
+    void t2() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/posts");
+
+        Authentication authentication = runFilter(request);
+
+        assertThat(authentication).isNull();
+    }
+}

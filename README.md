@@ -4705,6 +4705,94 @@ V4 까지의 표에 적은 차이 외에 새로 생긴 차이는 아래 표가 �
 **범위 밖 (113강~)**: 필터가 인증 결과를 `SecurityContextHolder` 에 저장, `rq.getActor()` 는 거기서 꺼내기만, `authorizeHttpRequests`·`hasRole` 로 관리자 경로 인가,
 시큐리티 기본 401/403 응답을 RsData 로(EntryPoint·AccessDeniedHandler), CORS, 쿠키 `Secure`·`SameSite`, 운영 로그 레벨 분리
 
+# V6 — 스프링 시큐리티로 인증 결과 전달 · 선언적 인가 (113~122강)
+
+> 4부 「스프링 시큐리티」 계속 · 스펙 [`SPEC-V6.md`](SPEC-V6.md) · 이슈 #62~#69.
+> V5 의 커스텀 필터가 확인한 신원을 **시큐리티에게 알리고**, 컨트롤러의 인가 `if` 문을 `SecurityConfig` 의 **선언**으로 옮깁니다.
+
+### 113강 · 왜 우리 필터가 UsernamePasswordAuthenticationFilter 보다 앞인가 (설명 강의)
+
+| 시큐리티 기본 | 우리가 원하는 것 |
+|---|---|
+| 1. 요청 | 1. 요청 |
+| | 2. **CustomAuthenticationFilter** — 우리 방식(apiKey·JWT)으로 인증하고, 결과를 시큐리티가 이해하는 모양으로 **저장** (114강) |
+| 2. `UsernamePasswordAuthenticationFilter` — 로그인 폼(username·password) 인증. 우리 방식을 모른다 | 3. 〃 — 이미 인증됐으면 할 일이 없다 (우리는 로그인 폼을 안 쓴다) |
+| 3. 인가 (`AuthorizationFilter`) | 4. 인가 — 2 에서 저장한 정보를 보고 판단 |
+| 4. 컨트롤러 | 5. 컨트롤러 |
+
+인가 필터는 "**앞에서 누군가 저장해 둔 인증 정보**" 를 보고 판단합니다. 그래서 우리 필터는 인가 필터보다 반드시 앞이어야 하고,
+시큐리티의 인증 필터 자리(`UsernamePasswordAuthenticationFilter`) 앞에 두는 것이 관례입니다. (위치 자체는 V5 [070](#070--customauthenticationfilter-를-시큐리티-체인에-끼우기-로그-레벨-debug) 에서 이미 잡았습니다)
+
+## 078 · 필터 인증 성공을 SecurityContextHolder 에 알린다
+
+> 변경분: [`077...078`](https://github.com/zoek1211/auth/compare/077...078) · 강의 113~114강 · 강사 [`114`](https://github.com/jhs512/p-14181-2/tree/114)
+
+V5 의 필터는 신원을 확인하고도 **혼자만 알고** 있었습니다. 시큐리티 입장에서는 모든 요청이 여전히 "익명" 입니다.
+이제 확인한 회원을 시큐리티가 아는 말(`UserDetails` → `Authentication`)로 바꿔 **`SecurityContextHolder`** 에 적어 둡니다.
+
+**바꾼 점**
+- [`CustomAuthenticationFilter`](https://github.com/zoek1211/auth/blob/078/src/main/java/com/back/global/security/CustomAuthenticationFilter.java) — 인증 성공 끝에 `setAuthentication(member)`
+- [`CustomAuthenticationFilterTest`](https://github.com/zoek1211/auth/blob/078/src/test/java/com/back/global/security/CustomAuthenticationFilterTest.java) (신규)
+  - t1 올바른 apiKey → **다음 필터에서** `SecurityContextHolder` 에 username `user1` 인 인증 정보가 있다
+  - t2 인증 정보 없음 → 필터는 통과시키지만 컨텍스트는 비어 있다
+
+**핵심 코드**
+
+```java
+// CustomAuthenticationFilter (078) — authenticate() 의 맨 끝, 인증 성공 후
+private void setAuthentication(Member member) {
+    // 시큐리티 기본 사용자 클래스. 비밀번호는 쓰지 않는다 — 신원 확인은 이미 우리가 끝냈다 (116강)
+    UserDetails user = new User(
+            member.getUsername(),
+            "",
+            List.of()            // 권한은 아직 없음 (관리자 권한은 118강)
+    );
+
+    // 권한 목록을 받는 생성자 = "인증 완료"(isAuthenticated() == true) 토큰
+    Authentication authentication = new UsernamePasswordAuthenticationToken(
+            user,                  // principal: 누구인가
+            user.getPassword(),    // credentials: 무엇으로 증명했나 (쓰지 않음)
+            user.getAuthorities()  // 무엇을 할 수 있나
+    );
+
+    // 이 줄 이후부터 시큐리티는 이 요청을 "인증된 사용자의 요청" 으로 본다
+    SecurityContextHolder.getContext().setAuthentication(authentication);
+}
+```
+
+```java
+// CustomAuthenticationFilterTest (078) — 요청이 끝나면 컨텍스트가 비워지므로, "다음 필터" 자리에서 엿본다
+FilterChain next = (req, res) -> {
+    passed.set(true);
+    seen.set(SecurityContextHolder.getContext().getAuthentication());
+};
+customAuthenticationFilter.doFilter(request, response, next);
+```
+
+**실행 확인** — 시큐리티 로그를 TRACE 로 켜고(`--logging.level.org.springframework.security=TRACE`) 두 요청을 비교했습니다.
+
+![apiKey 요청은 AnonymousAuthenticationFilter 가 "이미 인증됨" 이라 건너뛰고, 인증 정보 없는 요청은 anonymousUser 로 채운다](docs/images/filter-security-context.png)
+
+- 인증 성공 요청: 뒤에 오는 `AnonymousAuthenticationFilter` 가 **"Did not set ... since already authenticated"** — 우리가 적어 둔 `user1` 을 시큐리티가 읽었습니다.
+- 인증 정보 없는 요청: 아무도 적지 않았으니 `AnonymousAuthenticationFilter` 가 **`anonymousUser`** 로 채웁니다. 인가 단계는 이 둘을 구분할 수 있게 됐습니다.
+
+**코드 읽기 — 114강**
+- **왜 알려 줘야 하나?** 시큐리티는 `Member` 도, JWT 도, apiKey 도 모릅니다. 우리가 확인한 결과를 **시큐리티의 언어로 번역**해 주지 않으면 인가(119강~)를 맡길 수 없습니다.
+  시큐리티의 로그인 폼으로 로그인했다면 시큐리티가 스스로 하는 일인데, 우리는 JWT 방식이라 직접 합니다.
+- **`SecurityContextHolder`** = "이 요청을 보낸 사람이 누구인지" 적어 두는 **요청별 메모장**입니다.
+  1. 요청이 들어오면 비어 있음 → 2. 인증 단계에서 기록(우리 필터) → 3. 인가 단계에서 읽음 → 4. 요청이 끝나면 비움.
+  요청마다(스레드마다) 따로 있으므로 동시에 여러 사람이 요청해도 섞이지 않습니다.
+- **`UsernamePasswordAuthenticationToken` 생성자 두 개**: `(principal, credentials)` 는 "확인 전인 로그인 시도", `(principal, credentials, authorities)` 는 "확인 끝난 인증" 입니다.
+  우리는 이미 확인했으므로 세 인자 생성자를 씁니다.
+- **테스트를 MockMvc 로 안 한 이유**: MockMvc 응답을 받았을 때는 이미 `SecurityContextHolderFilter` 가 메모장을 비운 뒤입니다. 필터를 직접 실행하고 "다음 필터" 람다에서 그 순간을 봅니다.
+  직접 실행했으니 비우는 일도 테스트가 합니다(`@AfterEach clearContext()`) — 안 비우면 같은 스레드의 다음 테스트에 인증 정보가 남습니다.
+
+**남은 문제** — 시큐리티 기본 `User` 에는 **username 뿐**입니다. 우리 회원의 id·이름(name)을 담을 곳이 없습니다 → 079
+
+**확인**
+- `./gradlew test` — 125개 통과 (2개 추가)
+- bootRun(8081, 메모리 DB) → curl + TRACE 로그 (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점

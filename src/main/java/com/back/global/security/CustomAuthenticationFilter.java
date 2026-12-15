@@ -10,6 +10,11 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -24,15 +29,15 @@ import java.util.Map;
  * 이 필터가 요청의 인증 정보를 읽어 처리해 둬야 한다(102강) → {@link SecurityConfig} 에서
  * {@code UsernamePasswordAuthenticationFilter} 앞에 끼운다.
  *
- * <p>지금(111~112강) 하는 일:
+ * <p>하는 일:
  * <ul>
  *   <li>인증 정보가 없으면(비로그인) 그냥 통과 (110강)</li>
  *   <li>있으면 {@link Rq#getActor()} 와 같은 규칙으로 인증하고, 무효 accessToken 이면 재발급 (111강)</li>
  *   <li>인증 정보가 <b>틀렸으면</b> 컨트롤러까지 가지 않고 여기서 401 JSON 으로 응답 (112강)</li>
+ *   <li>인증에 성공하면 그 사실을 {@link SecurityContextHolder} 에 적어 <b>시큐리티에게 알린다</b> (114강)</li>
  * </ul>
  *
- * <p>아직 인증 결과(회원)를 시큐리티에 알려 주지는 않는다. 그래서 컨트롤러의 {@code rq.getActor()} 가
- * 같은 인증을 <b>한 번 더</b> 한다 — 다음 구간에서 이 필터 결과를 시큐리티 컨텍스트에 넣고 Rq 의 중복을 없앤다. (준비 단계)
+ * <p>컨트롤러의 {@code rq.getActor()} 는 아직 같은 인증을 <b>한 번 더</b> 한다 — 122강에서 이 필터 결과를 꺼내 쓰도록 바꾼다.
  *
  * <p>{@link OncePerRequestFilter}: 한 요청에 <b>딱 한 번</b>만 실행되는 필터의 부모 클래스.
  * {@code @Component} 로 등록한 필터는 스프링 부트가 일반 서블릿 필터로도 자동 등록하는데, 시큐리티 체인에도 넣었으니
@@ -170,6 +175,42 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
         }
 
         logger.debug("인증 성공 : " + member.getUsername());
+
+        setAuthentication(member);
+    }
+
+    /**
+     * 우리 방식으로 확인한 회원을 시큐리티가 이해하는 모양으로 바꿔 {@link SecurityContextHolder} 에 적는다. (114강)
+     *
+     * <p>왜 필요한가: 시큐리티는 {@link Member} 를 모른다. 우리가 JWT·apiKey 로 신원을 확인해도, 알려 주지 않으면
+     * 시큐리티 입장에서 이 요청은 여전히 "익명" 이다. 시큐리티가 아는 말({@link UserDetails}, {@link Authentication})로 번역해 준다.
+     * (애초에 시큐리티의 로그인 폼 방식으로 로그인했다면 시큐리티가 알아서 하는 일이다)
+     *
+     * <p>{@code SecurityContextHolder} = "이 요청을 보낸 사람이 누구인지" 적어 두는 요청별 메모장 (114강).
+     * 요청마다 따로(스레드별) 관리되고, 요청이 끝나면 시큐리티({@code SecurityContextHolderFilter})가 비운다.
+     * 이 필터 뒤의 인가 필터(119강~)가 이 메모를 보고 "들어가도 되는가" 를 판단한다.
+     */
+    private void setAuthentication(Member member) {
+        // 시큐리티 기본 사용자 클래스. 비밀번호는 쓰지 않는다 — 인증(신원 확인)은 이미 우리가 끝냈다 (116강)
+        // 권한 목록은 아직 비어 있다 (관리자 권한은 118강)
+        UserDetails user = new User(
+                member.getUsername(),
+                "",
+                List.of()
+        );
+
+        // 권한 목록을 받는 생성자 = "인증 완료" 표시(isAuthenticated() == true) 가 된 토큰.
+        // (권한 없이 username·password 만 받는 생성자는 "아직 확인 전인 로그인 시도" 를 뜻한다)
+        Authentication authentication = new UsernamePasswordAuthenticationToken(
+                user,                  // principal: 누구인가
+                user.getPassword(),    // credentials: 무엇으로 증명했나 (쓰지 않음)
+                user.getAuthorities()  // 무엇을 할 수 있나
+        );
+
+        // 이 줄 이후부터 시큐리티는 이 요청을 "인증된 사용자의 요청" 으로 본다
+        SecurityContextHolder
+                .getContext()
+                .setAuthentication(authentication);
     }
 
     /**
