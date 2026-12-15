@@ -168,63 +168,71 @@
 요청은 컨트롤러에 닿기 전에 시큐리티 필터 체인을 지납니다. **`CustomAuthenticationFilter`** 가 신원을 확인해 `Rq` 와 `SecurityContextHolder` 에 적어 두고(인증),
 시큐리티의 **`AuthorizationFilter`** 가 `SecurityConfig` 의 규칙표로 "이 URL 에 들어가도 되나" 를 정합니다(인가). 컨트롤러는 `rq.getActor()` 로 꺼내기만 합니다.
 앱은 응답 본문의 apiKey·accessToken 을 `Authorization: Bearer {apiKey} {accessToken}` 으로, 브라우저는 서버가 심은 HttpOnly 쿠키 2개를 자동으로 보냅니다.
+한 그림에 넣으면 너무 넓어져 글자가 작아지므로 두 그림으로 나눴습니다.
+
+**① 로그인** — 시큐리티 필터 체인은 로그인 요청을 그대로 통과시킵니다 (필터는 인증 정보를 읽지 않고, 인가는 `permitAll`).
 
 ```mermaid
+%%{init: {'themeVariables': {'fontSize': '16px'}, 'sequence': {'messageFontSize': 16, 'noteFontSize': 15, 'actorFontSize': 16, 'actorMargin': 30, 'messageMargin': 30}}}%%
 sequenceDiagram
     autonumber
-    participant C as 클라이언트<br/>(브라우저 / 앱·Postman·curl)
-    participant F as CustomAuthenticationFilter<br/>(인증)
-    participant AZ as AuthorizationFilter<br/>(SecurityConfig 규칙, 인가)
-    participant MC as ApiV1MemberController
-    participant PC as ApiV1PostController.modify
-    participant RQ as Rq (요청 스코프)
+    participant C as 클라이언트
+    participant S as 시큐리티<br/>필터 체인
+    participant MC as ApiV1Member<br/>Controller
     participant MS as MemberService
-    participant P as Post (엔티티)
-    participant H as GlobalExceptionHandler
+    participant H as GlobalException<br/>Handler
 
-    C->>F: POST /api/v1/members/login<br/>{"username","password"}
-    F->>AZ: 로그인은 필터 통과 목록 → 인증 정보를 읽지 않음
-    AZ->>MC: /api/*/members/login 은 permitAll
-    alt username 없음 / 비밀번호 틀림 (BCrypt matches)
-        MC-->>H: throw ServiceException("401-1")
+    C->>S: POST /members/login<br/>{username, password}
+    S->>MC: 통과 (permitAll)
+    alt 없는 username / 비밀번호 틀림
+        MC-->>H: ServiceException 401-1
         H-->>C: 401 (쿠키 없음)
     end
-    MC->>MS: genAccessToken(member) → JWT {id, username, name}, 20분
-    MC->>RQ: rq.setCookie("apiKey", ...), rq.setCookie("accessToken", ...)
-    MC-->>C: 200 · data = { item, apiKey, accessToken }<br/>Set-Cookie: apiKey=...#59; Path=/#59; HttpOnly<br/>Set-Cookie: accessToken=...#59; Path=/#59; HttpOnly
-    Note over C: 앱: 본문의 apiKey·accessToken 저장<br/>브라우저: 쿠키 자동 저장 (JS 로는 못 읽음)
+    MC->>MS: genAccessToken(member)
+    MS-->>MC: JWT {id, username, name} 20분
+    MC-->>C: 200 · apiKey, accessToken<br/>+ HttpOnly 쿠키 2개
+    Note over C: 앱: 본문 값 저장<br/>브라우저: 쿠키 자동 저장
+```
 
-    C->>F: PUT /api/v1/posts/1<br/>Authorization: Bearer {apiKey} {accessToken}<br/>또는 Cookie: apiKey=...#59; accessToken=...
+**② 글 수정** — 인증(필터) → URL 인가(시큐리티) → 작성자 인가(엔티티) 순서입니다. 필터(`F`)·인가 필터(`AZ`)에서 클라이언트로 바로 돌아가는 점선은 **컨트롤러에 가기 전에** 끝나는 응답입니다.
+
+```mermaid
+%%{init: {'themeVariables': {'fontSize': '16px'}, 'sequence': {'messageFontSize': 16, 'noteFontSize': 15, 'actorFontSize': 16, 'actorMargin': 30, 'messageMargin': 30}}}%%
+sequenceDiagram
+    autonumber
+    participant C as 클라이언트
+    participant F as Custom<br/>AuthenticationFilter
+    participant AZ as Authorization<br/>Filter
+    participant PC as ApiV1Post<br/>Controller
+    participant RQ as Rq
+    participant P as Post
+
+    C->>F: PUT /posts/1<br/>Bearer {apiKey} {accessToken} 또는 쿠키
     Note over F: ① 인증 — 누구인가?
-    alt 헤더가 Bearer 아님
-        F-->>C: 401 · 401-2 JSON (필터가 직접 응답)
+    alt Bearer 형식 아님
+        F-->>C: 401-2
+    else 토큰 무효 + 없는 apiKey
+        F-->>C: 401-3
     end
-    F->>MS: payload(accessToken) — 서명·만료 확인 (DB 없음)
-    alt accessToken 유효
-        Note over F: new Member(id, username, name) — SQL 0회
-    else 없음·만료·위조
-        F->>MS: findByApiKey(apiKey)
-        alt 없는 apiKey
-            F-->>C: 401 · 401-3 "API 키가 유효하지 않습니다." (컨트롤러에 안 감)
-        end
-        Note over F: 토큰이 무효였으면 새 토큰 발급<br/>→ 응답 헤더 Authorization + Set-Cookie accessToken (한 번)
-    end
+    Note over F: 토큰 유효 → payload 로 회원 (SQL 0회)<br/>토큰 무효 → apiKey 로 회원 + 새 토큰 발급
     F->>RQ: rq.setActor(member)
-    Note over F: SecurityContextHolder 에 SecurityUser<br/>(관리자면 ROLE_ADMIN)<br/>인증 정보가 없으면 ①을 건너뛰고 익명으로 통과
+    Note over F: SecurityContextHolder 에 SecurityUser<br/>(관리자면 ROLE_ADMIN)
     F->>AZ: 다음 필터로
-    Note over AZ: ② URL 인가 — 여기 들어가도 되나?
-    alt 익명 + /api/*/** (authenticated)
-        AZ-->>C: 401 · 401-1 "로그인 후 이용해주세요." (EntryPoint)
+    Note over AZ: ② URL 인가 — SecurityConfig 규칙표
+    alt 익명인데 /api/*/** (authenticated)
+        AZ-->>C: 401-1 (EntryPoint)
+    else 관리자 URL 인데 ROLE_ADMIN 없음
+        AZ-->>C: 403-1 (AccessDeniedHandler)
     end
-    AZ->>PC: 통과 (관리자 URL 에 ROLE_ADMIN 이 없으면 403-1, AccessDeniedHandler)
-    PC->>RQ: rq.getActor() — 꺼내기만
-    RQ-->>PC: actor (요청자)
-    PC->>P: post.checkActorCanModify(actor)  ③ 작성자 인가
+    AZ->>PC: 통과
+    PC->>RQ: rq.getActor()
+    RQ-->>PC: actor
+    PC->>P: checkActorCanModify(actor)
+    Note over P: ③ 작성자 인가
     alt 작성자가 아님
-        P-->>H: throw ServiceException("403-1")
-        H-->>C: 403 · 403-1 "1번 글 수정 권한이 없습니다."
+        P-->>C: 403-1 (GlobalExceptionHandler)
     end
-    PC-->>C: 200 · 200-1 (ResponseAspect 가 상태코드 설정)
+    PC-->>C: 200-1
 ```
 
 포인트는 **성공과 실패가 서로 다른 길로 상태코드를 정한다**는 것입니다.
