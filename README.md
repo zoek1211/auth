@@ -5031,6 +5031,53 @@ UserDetails user = new SecurityUser(member.getId(), member.getUsername(), member
 - `./gradlew test` — 130개 통과 (1개 추가, 관리자 테스트 4개를 다시 RsData 계약으로)
 - bootRun → curl (위 캡처), Postman CLI 통과
 
+## 083 · 관리자 액션의 수동 인가 코드 제거
+
+> 변경분: [`082...083`](https://github.com/zoek1211/auth/compare/082...083) · 강의 119강 · 강사 [`119-4`](https://github.com/jhs512/p-14181-2/tree/119-4)
+
+이제 도달할 수 없는 `rq.getActor()` + `if (!actor.isAdmin())` 를 관리자 컨트롤러에서 지웁니다. 93강부터 기다려 온 "속 시원한" 순간입니다.
+
+**바꾼 점**
+- [`ApiV1AdmMemberController`](https://github.com/zoek1211/auth/blob/083/src/main/java/com/back/domain/member/member/controller/ApiV1AdmMemberController.java) — `Rq` 필드, 두 액션의 인증·인가 세 줄 제거
+- [`ApiV1AdmPostController`](https://github.com/zoek1211/auth/blob/083/src/main/java/com/back/domain/post/post/controller/ApiV1AdmPostController.java) — 같음
+- 테스트: `ApiV1AdmMemberControllerTest` **t7**, `ApiV1AdmPostControllerTest` **t3** — 두 컨트롤러에 `Rq` 타입 필드가 없다(리플렉션). 기존 403-1·401-1 테스트는 손대지 않고 통과
+
+**핵심 코드**
+
+```java
+// ApiV1AdmPostController — 082
+public AdmPostCountResBody count() {
+    Member actor = rq.getActor();                       // 인증
+
+    if (!actor.isAdmin())                               // 인가
+        throw new ServiceException("403-1", "권한이 없습니다.");
+
+    return new AdmPostCountResBody(postService.count());
+}
+
+// ApiV1AdmPostController — 083: "여기까지 왔다면 관리자다" (SecurityConfig 의 hasRole("ADMIN"))
+public AdmPostCountResBody count() {
+    return new AdmPostCountResBody(postService.count());
+}
+```
+
+**실행 확인**
+
+![user1 → 403-1 (시큐리티), admin → 200 (컨트롤러). 계약은 그대로](docs/images/curl-adm-no-manual-check.png)
+
+**코드 읽기 — 119강**
+- **선언적 인가**: 093 에서 "관리자 API 가 늘어날수록 복붙이 늘고, 빠뜨리면 누구나 쓸 수 있다" 고 적었습니다.
+  이제 규칙은 `SecurityConfig` 의 **한 줄**이고, 새 관리자 API 를 `/api/v1/adm/...` 아래에 만들기만 하면 자동으로 보호됩니다. 빠뜨릴 수가 없습니다.
+- **입구컷이 컨트롤러 밖으로**: 95강의 입구컷은 "메서드 맨 앞에서 거절" 이었습니다. 이제는 컨트롤러에 **들어오기 전**(시큐리티 필터)에 거절합니다.
+- **테스트를 고치지 않고 통과** = 리팩토링이 안전했다는 증거입니다. 081~082 에서 테스트가 "handler 없음" 을 확인하도록 바꿔 둔 덕분에,
+  이 코드를 지워도 관리자 확인이 사라지지 않았음을 테스트가 보장합니다.
+
+**남은 문제** — 관리자 API 만 시큐리티로 옮겼습니다. 글·댓글 작성/수정/삭제와 내 정보는 여전히 컨트롤러의 `rq.getActor()` 가 "로그인했나?" 를 확인합니다 → 084
+
+**확인**
+- `./gradlew test` — 132개 통과 (2개 추가)
+- bootRun → curl (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점

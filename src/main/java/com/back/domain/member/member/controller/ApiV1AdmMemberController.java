@@ -3,8 +3,6 @@ package com.back.domain.member.member.controller;
 import com.back.domain.member.member.dto.MemberWithUsernameDto;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
-import com.back.global.exception.ServiceException;
-import com.back.global.rq.Rq;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -32,7 +30,10 @@ import java.util.List;
  * if (!actor.isAdmin()) throw new ServiceException("403-1", ...);  // 인가: 여기 들어올 수 있니?
  * </pre>
  * 관리자 API 가 늘어날수록 이 복붙도 늘어난다. 빠뜨리면 그 API 는 누구나 쓸 수 있다(063 처럼).
- * → 4부의 목표: 스프링 시큐리티가 컨트롤러에 들어오기 <b>전에</b>, {@code /api/v1/adm/**} 경로 규칙 하나로 처리하게 만든다.
+ *
+ * <p><b>119강: 인증·인가 코드가 사라졌다.</b> {@code SecurityConfig} 의 {@code hasRole("ADMIN")} 규칙 하나가
+ * 컨트롤러에 들어오기 <b>전에</b> 관리자가 아닌 요청을 막는다(403-1, 인증 없음은 401-1). 그래서 이 클래스의 메서드는
+ * "여기까지 왔다면 관리자다" 를 전제로 할 일만 한다. 새 관리자 API 를 만들어도 확인 코드를 빠뜨릴 일이 없다.
  */
 @RestController
 @RequestMapping("/api/v1/adm/members")
@@ -41,23 +42,18 @@ import java.util.List;
 @SecurityRequirement(name = "bearerAuth")
 public class ApiV1AdmMemberController {
     private final MemberService memberService;
-    private final Rq rq; // 93강
+    // 93강에는 Rq 로 actor 를 구해 isAdmin() 을 확인했다. 119강부터 시큐리티가 하므로 필요 없다
 
     /**
      * 회원 다건조회. (90강)
      *
      * <p>90강에서는 인증·인가가 없어 누구나 모든 회원의 아이디를 볼 수 있었다. → 93강: 관리자만 (아니면 403-1)
+     * → 119강: 그 확인을 시큐리티가 한다.
      */
     @GetMapping
     @Transactional(readOnly = true)
     @Operation(summary = "다건 조회")
     public List<MemberWithUsernameDto> getItems() {
-        Member actor = rq.getActor(); // 인증 (실패하면 401)
-
-        // 인가: 로그인했더라도 관리자가 아니면 거절. 401(누군지 모름)과 403(누군지 알지만 권한 없음)을 구분한다
-        if (!actor.isAdmin())
-            throw new ServiceException("403-1", "권한이 없습니다.");
-
         List<Member> members = memberService.findAll();
 
         return members.stream()
@@ -77,12 +73,6 @@ public class ApiV1AdmMemberController {
     public MemberWithUsernameDto getItem(
             @PathVariable int id
     ) {
-        // 93강: getItems 와 똑같은 세 줄 — 이 복붙이 4부에서 시큐리티로 옮길 대상
-        Member actor = rq.getActor();
-
-        if (!actor.isAdmin())
-            throw new ServiceException("403-1", "권한이 없습니다.");
-
         Member member = memberService.findById(id).get();
 
         return new MemberWithUsernameDto(member);

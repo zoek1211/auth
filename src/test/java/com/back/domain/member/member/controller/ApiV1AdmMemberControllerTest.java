@@ -3,6 +3,7 @@ package com.back.domain.member.member.controller;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
 import org.hamcrest.Matchers;
+import com.back.global.rq.Rq;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +15,9 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+
+import java.lang.reflect.Field;
+import java.util.Arrays;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -162,5 +166,13 @@ public class ApiV1AdmMemberControllerTest {
                     .andExpect(jsonPath("$.resultCode").value("401-1"))
                     .andExpect(jsonPath("$.msg").value("로그인 후 이용해주세요."));
         }
+    }
+
+    @Test
+    @DisplayName("관리자 컨트롤러는 Rq 에 의존하지 않는다 — 인증·인가는 시큐리티가 컨트롤러 앞에서 (119-4)")
+    void t7() {
+        // 93강에는 rq.getActor() + isAdmin() 이 액션마다 있었다. 이제 지워도 위 t3·t4·t6 이 그대로 통과한다 = 시큐리티가 막는다
+        assertThat(Arrays.stream(ApiV1AdmMemberController.class.getDeclaredFields()).map(Field::getType))
+                .doesNotContain(Rq.class);
     }
 }
