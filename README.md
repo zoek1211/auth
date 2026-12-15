@@ -173,7 +173,6 @@
 **① 로그인** — 시큐리티 필터 체인은 로그인 요청을 그대로 통과시킵니다 (필터는 인증 정보를 읽지 않고, 인가는 `permitAll`).
 
 ```mermaid
-%%{init: {'themeVariables': {'fontSize': '16px'}, 'sequence': {'messageFontSize': 16, 'noteFontSize': 15, 'actorFontSize': 16, 'actorMargin': 30, 'messageMargin': 30}}}%%
 sequenceDiagram
     autonumber
     participant C as 클라이언트
@@ -197,7 +196,6 @@ sequenceDiagram
 **② 글 수정** — 인증(필터) → URL 인가(시큐리티) → 작성자 인가(엔티티) 순서입니다. 필터(`F`)·인가 필터(`AZ`)에서 클라이언트로 바로 돌아가는 점선은 **컨트롤러에 가기 전에** 끝나는 응답입니다.
 
 ```mermaid
-%%{init: {'themeVariables': {'fontSize': '16px'}, 'sequence': {'messageFontSize': 16, 'noteFontSize': 15, 'actorFontSize': 16, 'actorMargin': 30, 'messageMargin': 30}}}%%
 sequenceDiagram
     autonumber
     participant C as 클라이언트
