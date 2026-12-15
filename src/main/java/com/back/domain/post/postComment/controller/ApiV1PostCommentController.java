@@ -25,6 +25,8 @@ import java.util.List;
  *
  * <p>29강부터 댓글 작성에 인증(작성자 = 요청자)이, 30강부터 수정·삭제에 인가(댓글 작성자 본인만)가 붙는다.
  * 33강부터 인증은 {@link Rq#getActor()} 가 담당한다.
+ * 122강부터는 인증을 {@code CustomAuthenticationFilter} 가 하고, {@code rq.getActor()} 는 그 결과를 꺼내기만 한다.
+ * 로그인하지 않은 요청은 시큐리티(120강)가 막으므로 작성·수정·삭제에서 actor 는 null 이 아니다.
  */
 @RestController
 // 파라미터에 직접 붙인 @NotBlank/@Size 를 동작시키려면 필요하다. (글 컨트롤러와 같은 이유, 9강)

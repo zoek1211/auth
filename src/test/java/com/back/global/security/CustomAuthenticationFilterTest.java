@@ -2,11 +2,14 @@ package com.back.global.security;
 
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
+import com.back.global.rq.Rq;
+import com.back.standard.util.Ut;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -19,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -39,6 +43,10 @@ public class CustomAuthenticationFilterTest {
     private CustomAuthenticationFilter customAuthenticationFilter;
     @Autowired
     private MemberService memberService;
+    @Autowired
+    private Rq rq; // 122강: 필터가 인증한 회원을 넣어 두는 곳 (요청 스코프 프록시)
+    @Value("${custom.jwt.secretKey}")
+    private String jwtSecretKey;
 
     @AfterEach
     void tearDown() {
@@ -160,5 +168,57 @@ public class CustomAuthenticationFilterTest {
         assertThat(runFilter(request).getAuthorities())
                 .extracting(GrantedAuthority::getAuthority)
                 .containsExactly("ROLE_ADMIN");
+    }
+
+    /** 필터를 실행하고, 다음 필터로 넘어가는 순간(= 컨트롤러 직전) {@code rq.getActor()} 가 돌려주는 회원 */
+    private Member actorSeenAfterFilter(MockHttpServletRequest request) throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request, response));
+
+        AtomicReference<Member> seen = new AtomicReference<>();
+        customAuthenticationFilter.doFilter(request, response, (req, res) -> seen.set(rq.getActor()));
+
+        return seen.get();
+    }
+
+    @Test
+    @DisplayName("필터가 인증한 회원을 Rq 에 넣어 둔다 → 컨트롤러의 rq.getActor() 는 꺼내기만 (122강)")
+    void t7() throws Exception {
+        Member user1 = memberService.findByUsername("user1").get();
+
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/posts");
+        request.addHeader("Authorization", "Bearer " + user1.getApiKey());
+
+        Member actor = actorSeenAfterFilter(request);
+
+        assertThat(actor.getId()).isEqualTo(user1.getId());
+        assertThat(actor.getUsername()).isEqualTo("user1");
+    }
+
+    @Test
+    @DisplayName("유효한 accessToken 이면 DB 에 없는 회원이라도 인증된다 = DB 를 조회하지 않았다는 증거 (84강, 085 에서 RqTest 에서 옮김)")
+    void t8() throws Exception {
+        // 우리 시크릿으로 서명했지만 DB 에는 없는 회원(id 999999)의 토큰. 서명이 맞으니 "믿을 수 있는" payload 다 (76강)
+        String ghostAccessToken = Ut.jwt.toString(jwtSecretKey, 60, Map.of("id", 999999, "username", "ghost", "name", "유령"));
+
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/posts");
+        // apiKey 자리도 아무 값 — 토큰이 유효하면 apiKey 는 DB 로 확인하지 않는다 (81강)
+        request.addHeader("Authorization", "Bearer wrong-api-key " + ghostAccessToken);
+
+        Member actor = actorSeenAfterFilter(request);
+
+        assertThat(actor.getId()).isEqualTo(999999);
+        assertThat(actor.getUsername()).isEqualTo("ghost");
+        assertThat(actor.getName()).isEqualTo("유령"); // 86강: name 도 토큰에서
+        // DB 에서 왔다면 채워져 있을 값들이 비어 있다 → payload 만으로 만든 "신분증 사본"
+        assertThat(actor.getCreateDate()).isNull();
+        assertThat(actor.getApiKey()).isNull();
+        assertThat(memberService.findById(999999)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("인증 정보 없는 요청이면 rq.getActor() 는 null (122강)")
+    void t9() throws Exception {
+        assertThat(actorSeenAfterFilter(new MockHttpServletRequest("GET", "/api/v1/posts"))).isNull();
     }
 }

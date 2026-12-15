@@ -603,7 +603,7 @@ public class ApiV1MemberControllerTest {
     }
 
     @Test
-    @DisplayName("내 정보, 쿠키: apiKey 가 틀려도 accessToken 쿠키가 유효하면 그 회원 / accessToken 쿠키만 있으면 401-1 (apiKey 필수)")
+    @DisplayName("내 정보, 쿠키: apiKey 가 틀려도 accessToken 쿠키가 유효하면 그 회원 / accessToken 쿠키만 있어도 그 회원 (122강부터, 75~121강에는 401-1)")
     void t21() throws Exception {
         mvc
                 .perform(
@@ -621,8 +621,11 @@ public class ApiV1MemberControllerTest {
                                 .cookie(new Cookie("accessToken", accessTokenOf("user3", 60)))
                 )
                 .andDo(print())
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.resultCode").value("401-1"));
+                // 75강의 "apiKey 필수" 는 Rq.getActor() 의 첫 검사(apiKey 가 비면 401-1)였다.
+                // 122강에서 인증을 필터 한 곳으로 모으면서 그 검사가 사라졌다 — 필터는 apiKey·accessToken 중 하나라도 있으면 인증을 시도하고,
+                // 유효한 토큰이면 apiKey 를 보지 않는다 (강사 코드와 같음). 토큰이 무효하면 그때 apiKey 가 필요하다 → 401-3 (SecurityConfigTest t13)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(idOf("user3")));
     }
 
     @Test

@@ -104,6 +104,7 @@ public class ApiV1PostController {
         // 23강~30강에는 @RequestHeader 파라미터 + replace + findByApiKey 세 줄이 6곳에 복붙돼 있었다.
         // 이제 헤더 해석·회원 조회·401 처리는 전부 Rq 안에 있다.
         // → 인증 방식이 바뀌어도(쿠키, JWT ...) Rq 한 곳만 고치면 된다.
+        // 122강: 그 "한 곳" 이 Rq 에서 CustomAuthenticationFilter 로 옮겨 갔다. 컨트롤러 코드는 그대로 — 모아 둔 덕분이다
         //
         // 85강에서는 작성자 이름 때문에 findById 로 DB 의 진짜 회원을 다시 찾았다.
         // 86강: 토큰에 name 이 들어 있어 rq.getActor() 만으로 이름까지 있다 → 다시 SQL 0회로 인증

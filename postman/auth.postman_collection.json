@@ -629,6 +629,7 @@
                 "exec": [
                   "// 쿼리스트링은 무시 → Authorization 헤더 없음",
                   "// 25~30강: 400-1 (MissingRequestHeaderException) → 33강: Rq 가 직접 읽어서 401-1",
+                  "// 120강부터는 같은 401-1 을 시큐리티(/api/*/** authenticated → AuthenticationEntryPoint)가 컨트롤러 앞에서 낸다",
                   "pm.test(\"401, resultCode 401-1\", () => {",
                   "  pm.response.to.have.status(401);",
                   "  pm.expect(pm.response.json().resultCode).to.eql(\"401-1\");",

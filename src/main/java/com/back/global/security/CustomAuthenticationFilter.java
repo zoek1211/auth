@@ -34,12 +34,13 @@ import java.util.Map;
  * <p>하는 일:
  * <ul>
  *   <li>인증 정보가 없으면(비로그인) 그냥 통과 (110강)</li>
- *   <li>있으면 {@link Rq#getActor()} 와 같은 규칙으로 인증하고, 무효 accessToken 이면 재발급 (111강)</li>
+ *   <li>있으면 인증하고(33~112강에 {@code Rq.getActor()} 가 하던 규칙 그대로), 무효 accessToken 이면 재발급 (111강)</li>
  *   <li>인증 정보가 <b>틀렸으면</b> 컨트롤러까지 가지 않고 여기서 401 JSON 으로 응답 (112강)</li>
- *   <li>인증에 성공하면 그 사실을 {@link SecurityContextHolder} 에 적어 <b>시큐리티에게 알린다</b> (114강)</li>
+ *   <li>인증에 성공하면 그 사실을 {@link SecurityContextHolder} 에 적어 <b>시큐리티에게 알린다</b> (114강) → 인가는 시큐리티가 (119~120강)</li>
+ *   <li>같은 회원을 {@link Rq#setActor} 로 Rq 에도 넣어 둔다 → 컨트롤러는 {@code rq.getActor()} 로 꺼내기만 (122강)</li>
  * </ul>
  *
- * <p>컨트롤러의 {@code rq.getActor()} 는 아직 같은 인증을 <b>한 번 더</b> 한다 — 122강에서 이 필터 결과를 꺼내 쓰도록 바꾼다.
+ * <p>인증 로직은 이제 <b>이 필터 한 곳</b>에만 있다. (111~121강에는 {@code Rq.getActor()} 도 같은 인증을 한 번 더 했다)
  *
  * <p>{@link OncePerRequestFilter}: 한 요청에 <b>딱 한 번</b>만 실행되는 필터의 부모 클래스.
  * {@code @Component} 로 등록한 필터는 스프링 부트가 일반 서블릿 필터로도 자동 등록하는데, 시큐리티 체인에도 넣었으니
@@ -62,10 +63,11 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
     );
 
     // 108강: 요청 헤더·쿠키를 읽고(getHeader, getCookieValue), 응답에 쿠키·헤더를 쓰는(setCookie, setHeader) 방법은 Rq 에 이미 있다.
-    // Rq 는 싱글톤이지만 안에 든 HttpServletRequest 는 프록시라, 호출할 때마다 "지금 처리 중인 요청" 으로 연결된다 (35강).
-    // 주의: 이 주입 때문에 필터 → Rq → MemberService → PasswordEncoder 로 의존이 이어진다 → PasswordEncoder 는 AppConfig 에 (108-2)
+    // 122강: Rq 는 @RequestScope. 싱글톤인 이 필터에는 스코프 프록시가 주입되어, 호출할 때마다 "지금 처리 중인 요청" 의 Rq 로 연결된다.
+    // (스프링 부트의 RequestContextFilter 가 시큐리티 체인보다 먼저 현재 요청을 등록해 두므로 필터 안에서도 쓸 수 있다)
     private final Rq rq;
     // 111강: 토큰 해석(payload)·apiKey 조회·토큰 발급
+    // 주의: 필터 → MemberService → PasswordEncoder 로 의존이 이어진다 → PasswordEncoder 를 SecurityConfig 에 두면 순환 → AppConfig 에 (108-2)
     private final MemberService memberService;
 
     /**
@@ -109,7 +111,7 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
         String apiKey;
         String accessToken;
 
-        // 108강: Rq.getActor() 와 같은 규칙 — 헤더가 있으면 헤더만, 없으면 쿠키
+        // 108강: Rq.getActor() 가 하던 규칙 그대로 — 헤더가 있으면 헤더만, 없으면 쿠키 (51·75강)
         String headerAuthorization = rq.getHeader("Authorization", "");
 
         if (!headerAuthorization.isBlank()) {
@@ -136,13 +138,13 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
 
         // 110강: 인증 정보가 하나도 없다 = 로그인 안 한 요청. 막지 않고 그냥 통과시킨다.
         // 글 목록·단건 조회처럼 비로그인도 쓰는 API 가 있다. "누구인지 확인" 은 이 필터, "들어가도 되는지" 판단은 다른 곳의 일
-        // (지금은 컨트롤러의 rq.getActor(), 나중에는 시큐리티 인가 설정). 신분증 확인 담당과 입장 결정 담당을 나눈다.
+        // (120강부터 시큐리티 인가 설정 — /api/*/** authenticated). 신분증 확인 담당과 입장 결정 담당을 나눈다.
         if (!isApiKeyExists && !isAccessTokenExists) {
             logger.debug("인증 정보 없음 → 그냥 통과 (110강)");
             return;
         }
 
-        // 111강: 여기부터 Rq.getActor() 의 인증 로직과 같다. (지금은 중복 — 다음 구간에서 Rq 쪽을 없앤다)
+        // 111강: 여기부터 33~112강의 Rq.getActor() 인증 로직. 122강에서 Rq 쪽을 지워 이제 여기에만 있다
         Member member = null;
         boolean isAccessTokenValid = false;
 
@@ -168,7 +170,7 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
         }
 
         // ③ 88강: 토큰을 보냈는데 무효였다(만료 등) → apiKey 로 확인한 회원의 새 토큰을 쿠키·응답 헤더로 내려 준다
-        //    지금은 컨트롤러의 rq.getActor() 도 같은 판단을 해서 한 번 더 내려 준다(같은 이름이라 마지막 값이 남는다). 다음 구간에서 정리.
+        //    111~121강에는 rq.getActor() 도 같은 판단을 해서 Set-Cookie 가 2개였다. 122강부터 여기서 한 번만
         if (isAccessTokenExists && !isAccessTokenValid) {
             String actorAccessToken = memberService.genAccessToken(member);
 
@@ -177,6 +179,9 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
         }
 
         logger.debug("인증 성공 : " + member.getUsername());
+
+        // 122강: 컨트롤러가 다시 인증하지 않고 꺼내 쓰도록 이 요청의 Rq 에 넣어 둔다 (Rq 는 @RequestScope → 요청마다 따로)
+        rq.setActor(member);
 
         setAuthentication(member);
     }

@@ -227,22 +227,25 @@ public class SecurityConfigTest {
     }
 
     @Test
-    @DisplayName("무효 accessToken + 올바른 apiKey → 필터와 Rq 가 둘 다 재발급해도 응답 헤더와 마지막 쿠키가 같은 새 토큰 (111강, 남은 문제: 중복)")
+    @DisplayName("무효 accessToken + 올바른 apiKey → 필터만 재발급, Set-Cookie accessToken 은 1개이고 응답 헤더와 같은 새 토큰 (111강 → 122강에서 중복 해결)")
     void t14(CapturedOutput output) throws Exception {
         MvcResult result = mvc.perform(get("/api/v1/members/me")
                         .cookie(new Cookie("apiKey", "user1"), new Cookie("accessToken", "expired.or.forged")))
                 .andExpect(status().isOk())
                 .andReturn();
 
-        // 필터(111강)와 Rq.getActor()(88강)가 각각 Set-Cookie 를 추가한다 → 브라우저는 같은 이름이면 마지막 값을 쓴다
+        // 111~121강: 필터(111강)와 Rq.getActor()(88강)가 각각 Set-Cookie 를 추가해 2개였다 (브라우저는 마지막 값을 씀)
+        // 122강: Rq 의 인증이 사라져 재발급은 필터 한 곳에서만 → 1개
         Cookie[] accessTokenCookies = Arrays.stream(result.getResponse().getCookies())
                 .filter(cookie -> cookie.getName().equals("accessToken"))
                 .toArray(Cookie[]::new);
-        assertThat(accessTokenCookies).hasSize(2); // 중복 재발급의 흔적 — 다음 구간에서 Rq 쪽 인증을 없애면 1개
-        String lastCookieValue = accessTokenCookies[accessTokenCookies.length - 1].getValue();
-        // 헤더는 setHeader(덮어쓰기)라 하나
-        assertThat(result.getResponse().getHeader("Authorization")).isEqualTo(lastCookieValue);
-        assertThat(lastCookieValue).isNotBlank();
+        assertThat(accessTokenCookies).hasSize(1);
+        String newAccessToken = accessTokenCookies[0].getValue();
+        assertThat(newAccessToken).isNotBlank();
+        // 헤더 방식 클라이언트를 위한 응답 헤더도 같은 새 토큰
+        assertThat(result.getResponse().getHeader("Authorization")).isEqualTo(newAccessToken);
+        // 인증 로그도 한 번 (Rq 는 더 이상 인증하지 않는다)
+        assertThat(output.getOut().split("인증 성공 : user1", -1).length - 1).isEqualTo(1);
     }
 
     @Test

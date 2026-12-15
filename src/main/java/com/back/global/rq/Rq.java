@@ -1,157 +1,82 @@
 package com.back.global.rq;
 
 import com.back.domain.member.member.entity.Member;
-import com.back.domain.member.member.service.MemberService;
-import com.back.global.exception.ServiceException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.web.context.annotation.RequestScope;
 
 import java.util.Arrays;
-import java.util.Map;
 import java.util.Optional;
 
 /**
  * Rq = Request 의 줄임말. 컨트롤러들이 공통으로 쓰는 "현재 요청" 관련 기능을 모아둔 곳. (31강)
  *
  * <p>27~30강(이 저장소 021~024)에서 글·댓글 컨트롤러 6곳에 "헤더 → apiKey → 회원" 코드가 복붙됐다.
- * 33강에서 그 코드를 {@link #getActor()} 하나로 모았다. 컨트롤러는 이제 {@code rq.getActor()} 한 줄이면 된다.
+ * 33강에서 그 코드를 {@code getActor()} 하나로 모았다. 컨트롤러는 이제 {@code rq.getActor()} 한 줄이면 된다.
  *
  * <p>34강: Rq 는 비즈니스 로직(서비스)이 아니라 <b>컨트롤러 수준의 중복</b>(요청에서 무언가 꺼내기)을 모으는 역할이다.
- * 그래서 서비스가 아니라 global/rq 에 두고, 컨트롤러에서만 쓴다.
+ * 그래서 서비스가 아니라 global/rq 에 두고, 컨트롤러(와 108강부터 인증 필터)에서만 쓴다.
  *
- * <h3>왜 싱글톤이어도 되나? (35강)</h3>
- * 31~34강(이 저장소 025~026)에서는 {@code @RequestScope} 로 요청마다 Rq 를 새로 만들었다.
- * 하지만 Rq 는 요청별 값을 <b>필드에 저장하지 않는다.</b> 필드는 {@code memberService}(원래 싱글톤)와 {@code req}, {@code resp}(48강, 둘 다 프록시) 뿐이다.
+ * <h3>스코프의 역사: 요청 → 싱글톤 → 다시 요청 (31·35·122강)</h3>
  * <ul>
- *   <li>싱글톤 빈에 주입되는 {@link HttpServletRequest} 는 실제 요청 객체가 아니라 스프링이 만든 <b>프록시</b>다.</li>
- *   <li>프록시의 메서드({@code req.getHeader(...)})를 부르면, 그 순간 이 스레드가 처리 중인 <b>현재 요청</b>으로 호출을 넘긴다.</li>
- *   <li>→ Rq 가 1개여도 요청 A 처리 중에는 A 의 헤더, 요청 B 처리 중에는 B 의 헤더를 읽는다. (강의의 "마법의 카드키")</li>
+ *   <li>31~34강(025~026): {@code @RequestScope} — 요청마다 Rq 를 새로 만들었다.</li>
+ *   <li>35강(029): Rq 가 요청별 값을 <b>필드에 저장하지 않으므로</b> 싱글톤이어도 됐다.
+ *       주입된 {@link HttpServletRequest} 가 "현재 요청으로 연결해 주는" 프록시라, Rq 가 1개여도 요청끼리 섞이지 않았다.
+ *       그때 남긴 주의: "요청별 값(예: actor)을 필드로 두는 순간 요청끼리 섞인다 → 그때는 다시 {@code @RequestScope}".</li>
+ *   <li><b>122강(085): 바로 그 순간이 왔다.</b> 인증은 {@code CustomAuthenticationFilter} 가 하고, 그 결과(회원)를
+ *       {@link #setActor} 로 Rq 의 {@code actor} <b>필드</b>에 넣어 둔다. 싱글톤이면 요청 A 의 회원이 요청 B 에 보인다 → 다시 {@code @RequestScope}.</li>
  * </ul>
- * 오히려 요청마다 Rq 객체를 만들고 버리는 비용이 없어진다.
  *
- * <p><b>주의</b>: Rq 에 요청별 값(예: {@code private Member actor;} 캐시)을 필드로 두는 순간 요청끼리 섞인다.
- * 그런 필드가 필요해지면 그때는 다시 {@code @RequestScope} 를 붙여야 한다.
+ * <p>{@code @RequestScope} 빈을 싱글톤(컨트롤러, 필터)에 주입하면 실제 Rq 대신 <b>스코프 프록시</b>가 들어간다.
+ * 프록시의 메서드를 부르면 그 순간의 요청에 딸린 실제 Rq 로 넘긴다(없으면 그 요청용으로 만든다). (31~32강과 같은 원리)
  *
  * <p>이 동작은 {@code RqTest} 가 증명한다.
  */
-@Component // 기본 스코프 = 싱글톤 (35강에서 @RequestScope 제거)
+@RequestScope // 122강: actor 필드 = 요청마다 달라야 하는 값
+@Component
 @RequiredArgsConstructor
 public class Rq {
-    private final MemberService memberService;
-    // 싱글톤에 주입되는 것은 "현재 요청으로 연결해 주는" 프록시. (WebApplicationContextUtils 가 등록해 둔 규칙)
-    // 그래서 Rq 가 앱 전체에 1개여도 req.getHeader(...) 는 호출 시점의 요청을 읽는다. (35강)
+    // 122강: 인증(apiKey·JWT 확인)은 이제 CustomAuthenticationFilter 의 일 → Rq 에는 MemberService 가 필요 없다.
+    // (덤: 108강의 순환참조 고리 "필터 → Rq → MemberService" 중 Rq 쪽 고리가 사라졌다. 필터는 여전히 MemberService 를 쓴다)
+
+    // HttpServletRequest 도 프록시가 주입된다 — "호출 시점의 현재 요청" 으로 연결 (35강).
+    // Rq 자체가 요청 스코프가 된 지금은 없어도 되는 장치지만, 프록시 위에 프록시라도 결과는 같다
     private final HttpServletRequest req;
     // 48강: 요청마다 HttpServletRequest(받은 편지)와 HttpServletResponse(보낼 편지)가 한 쌍으로 생긴다.
-    // 응답도 req 와 같은 원리로 "현재 요청의 응답"으로 연결되는 프록시가 주입된다. (그래서 Rq 는 여전히 싱글톤이어도 된다)
+    // 응답도 req 와 같은 원리로 "현재 요청의 응답"으로 연결되는 프록시가 주입된다.
     private final HttpServletResponse resp;
 
+    // 122강: 이 요청을 보낸 회원. CustomAuthenticationFilter 가 인증에 성공하면 넣어 둔다.
+    // 요청마다 다른 값 → 이 필드 때문에 Rq 는 @RequestScope 여야 한다
+    private Member actor;
+
     /**
-     * 현재 요청을 보낸 회원(actor)을 돌려준다. (33강, 51강에서 쿠키 추가, 75강에서 액세스 토큰 추가)
+     * 현재 요청을 보낸 회원(actor). 인증은 {@code CustomAuthenticationFilter} 가 이미 끝냈고, 여기서는 꺼내기만 한다. (122강)
      *
-     * <p>인증 정보를 찾는 곳 (51강, 75강):
-     * <ol>
-     *   <li>{@code Authorization} 헤더가 있으면 <b>헤더만</b> 본다 → {@code Bearer {apiKey} {accessToken}} (accessToken 은 생략 가능). (앱 클라이언트)</li>
-     *   <li>헤더가 없으면 {@code apiKey}·{@code accessToken} 쿠키를 본다. (브라우저 — 로그인 응답의 HttpOnly 쿠키가 자동으로 실려 온다)</li>
-     * </ol>
+     * <p>33강~112강까지는 이 메서드가 헤더·쿠키를 읽고 apiKey·accessToken 으로 직접 인증했다(재발급 포함).
+     * 111강부터 같은 일을 필터가 먼저 하게 되자 <b>같은 인증이 두 번</b> 일어났다(재발급 쿠키도 2개).
+     * 이제 필터가 {@link #setActor} 로 넣어 둔 결과를 돌려줄 뿐이다 → 인증 로직은 필터 한 곳에만.
      *
-     * <p>회원을 정하는 순서 (75강 "accessToken 우선, apiKey 필수"):
-     * <ol>
-     *   <li>accessToken 이 있고 <b>유효</b>하면(우리 키로 서명, 만료 전) → payload 의 id·username·name 으로 회원 객체를 <b>직접</b> 만든다 (84·86강, DB 조회 없음)</li>
-     *   <li>아니면(없음, 만료, 위조) → apiKey 로 회원 (V3 까지와 같음). apiKey 는 만료된 액세스 토큰을 대신하는 리프레시 토큰 역할 (60강)</li>
-     * </ol>
-     * <p><b>재발급</b> (88강): accessToken 이 <b>있었는데 무효</b>(만료·위조)여서 apiKey 로 인증했다면, 그 회원의 새 액세스 토큰을
-     * 응답 헤더 {@code Authorization} 과 {@code accessToken} 쿠키로 내려 준다. → 다음 요청부터 다시 토큰만으로(SQL 0회) 인증된다.
-     * (accessToken 을 아예 안 보낸 클라이언트에게는 주지 않는다 — 토큰을 쓰지 않는 클라이언트일 수 있다)
+     * <p>로그인이 필요한 API 는 시큐리티 인가(120강, {@code /api/*}{@code /**} authenticated)가 컨트롤러 앞에서 막으므로,
+     * 그런 컨트롤러에서 부르면 <b>null 이 아니다</b>. 공개 API(글 목록 등)에서 비로그인이면 null.
      *
-     * 실패하면 {@link ServiceException} → GlobalExceptionHandler 가 RsData + 401 로 응답.
+     * <p>토큰으로 인증된 경우 이 객체는 DB 에서 읽은 것이 아니라 payload(id·username·name)로 만든 "신분증 사본" 이다 (84·86강).
+     * 가입일 등 최신 정보가 필요하면 id 로 다시 조회한다 (87강, 내 정보).
      *
-     * <ul>
-     *   <li>401-1 apiKey 가 없음/빈 값 — "로그인 후 이용해주세요." accessToken 만 있어도 401-1 (apiKey 는 필수)</li>
-     *   <li>401-2 헤더가 "Bearer " 로 시작하지 않음 (쿠키가 맞아도 헤더가 우선이므로 401-2)</li>
-     *   <li>401-3 accessToken 으로 정하지 못했고, 그런 apiKey 를 가진 회원도 없음</li>
-     * </ul>
-     *
-     * <p>111~112강: 같은 인증을 {@code CustomAuthenticationFilter} 가 <b>먼저</b> 한다. 틀린 인증 정보는 필터에서 401 로 끝나므로
-     * 여기까지 오는 요청은 대부분 이미 확인된 것 — 지금은 중복이고, 다음 구간에서 필터 결과를 시큐리티에 넘기며 정리한다.
-     *
-     * @return 인증된 회원 (절대 null 아님)
+     * @return 인증된 회원, 인증 정보 없는 요청이면 null
      */
     public Member getActor() {
-        String apiKey;
-        String accessToken;
+        return actor;
+    }
 
-        // 52강: null·빈 값 처리는 getHeader 가 맡는다. 여기서는 "있다/없다"만 본다.
-        String headerAuthorization = getHeader("Authorization", "");
-
-        if (!headerAuthorization.isBlank()) {
-            // ① 헤더가 있으면 헤더만. 형식이 틀리면 쿠키로 넘어가지 않고 401-2.
-            //    (클라이언트가 헤더를 보냈다면 그게 의도한 인증 정보다. 몰래 쿠키로 바꿔 인증하면 오류를 숨기게 된다)
-            if (!headerAuthorization.startsWith("Bearer "))
-                throw new ServiceException("401-2", "Authorization 헤더가 Bearer 형식이 아닙니다.");
-
-            // 75강: "Bearer {apiKey} {accessToken}" → 공백으로 최대 3조각. limit 3 이라 3번째 조각은 공백이 있어도 통째로.
-            // "Bearer user1"  → [Bearer, user1]          → accessToken 없음
-            // "Bearer "       → [Bearer, ""]             → apiKey 빈 값 → 401-1 (limit 을 주면 끝의 빈 조각도 남는다)
-            String[] headerAuthorizationBits = headerAuthorization.split(" ", 3);
-
-            apiKey = headerAuthorizationBits[1];
-            accessToken = headerAuthorizationBits.length == 3 ? headerAuthorizationBits[2] : "";
-        } else {
-            // ② 헤더가 없으면 쿠키 (51강, 75강에서 accessToken 쿠키 추가 — 052 의 로그인이 심어 둔 것)
-            apiKey = getCookieValue("apiKey", "");
-            accessToken = getCookieValue("accessToken", "");
-        }
-
-        // 75강: apiKey 는 필수. accessToken 만 있으면 401-1 (강사 코드와 같음)
-        // → 토큰이 만료됐을 때 대신 쓸 apiKey 가 항상 함께 와야 한다는 약속
-        if (apiKey.isBlank())
-            throw new ServiceException("401-1", "로그인 후 이용해주세요.");
-
-        Member member = null;
-        // 88강: "토큰을 보냈는가" 와 "그 토큰이 유효했는가" 를 따로 기억해 둔다 → 아래에서 재발급할지 정한다
-        boolean isAccessTokenExists = !accessToken.isBlank();
-        boolean isAccessTokenValid = false;
-
-        // ③ accessToken 우선: 유효하면 apiKey 는 DB 에서 확인하지 않는다
-        if (isAccessTokenExists) {
-            Map<String, Object> payload = memberService.payload(accessToken); // 위조·만료·형식 오류 → null
-
-            if (payload != null) {
-                int id = (int) payload.get("id");
-                String username = (String) payload.get("username");
-                String name = (String) payload.get("name"); // 86강
-
-                // 84강: findById 없이 payload 로 바로 회원 객체를 만든다 → 유효한 토큰이면 인증에 SQL 0회.
-                // (75강의 findById 는 apiKey SELECT 를 id SELECT 로 바꿨을 뿐이었다)
-                // 이 객체에는 id·username·name 만 있다 — 가입일 등 최신 정보가 필요한 곳은 DB 에서 (87강)
-                member = new Member(id, username, name);
-
-                isAccessTokenValid = true;
-            }
-        }
-
-        // ④ accessToken 이 없거나 무효(만료 포함)면 apiKey 로 — V3 까지의 인증 그대로
-        if (member == null) {
-            member = memberService
-                    .findByApiKey(apiKey)
-                    .orElseThrow(() -> new ServiceException("401-3", "API 키가 유효하지 않습니다."));
-        }
-
-        // ⑤ 88강: 토큰을 보냈는데 무효였다 = 만료됐을 가능성이 크다 → apiKey(리프레시 토큰)로 확인한 회원의 새 토큰을 내려 준다
-        //    프론트가 "401 → 재발급 API → 원래 요청 재시도" 를 구현할 필요가 없다. 이 요청은 성공하고, 새 토큰도 함께 받는다.
-        //    - 쿠키 방식(브라우저): Set-Cookie 로 accessToken 쿠키가 자동으로 바뀐다 → 프론트는 할 일이 없다
-        //    - 헤더 방식(앱 등): 응답 헤더 Authorization 의 값으로 저장해 둔 토큰을 바꾼다
-        if (isAccessTokenExists && !isAccessTokenValid) {
-            String actorAccessToken = memberService.genAccessToken(member);
-
-            setCookie("accessToken", actorAccessToken);
-            setHeader("Authorization", actorAccessToken);
-        }
-
-        return member;
+    /**
+     * 현재 요청의 회원을 기록한다. {@code CustomAuthenticationFilter} 가 인증에 성공했을 때만 부른다. (122강)
+     */
+    public void setActor(Member actor) {
+        this.actor = actor;
     }
 
     /**

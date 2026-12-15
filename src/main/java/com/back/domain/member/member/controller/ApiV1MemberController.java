@@ -180,6 +180,7 @@ public class ApiV1MemberController {
      * 예: 화면 상단에 "유저1님" 표시, 로그인 상태가 아니면 로그인 버튼 표시.
      *
      * <p>인증은 글·댓글 API 와 똑같이 {@link Rq#getActor()} — 실패하면 401-1/2/3.
+     * (122강부터: 401-2·401-3 은 필터가, 401-1 은 시큐리티 인가(120강)가 컨트롤러 앞에서 낸다. 여기까지 오면 actor 가 있다)
      * 응답은 {@link MemberWithUsernameDto} 그대로 (91강): RsData 로 감싸지 않고, 본인 정보이므로 username 도 준다.
      * 로그인 응답과 달리 apiKey 는 다시 주지 않는다. (이미 가지고 있으니 요청할 수 있었다)
      * 인증 실패(401)는 여전히 RsData — 예외는 GlobalExceptionHandler 가 처리한다.

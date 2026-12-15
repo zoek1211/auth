@@ -5157,6 +5157,108 @@ public AdmPostCountResBody count() {
 - `./gradlew test` — 134개 통과 (2개 추가, 비로그인 테스트 7개를 handler 없음으로)
 - bootRun → curl + TRACE 로그, 121강 실험 (위 캡처), Postman CLI 통과
 
+## 085 · Rq.getActor() 는 필터가 넣은 회원을 꺼내기만 (@RequestScope)
+
+> 변경분: [`084...085`](https://github.com/zoek1211/auth/compare/084...085) · 강의 122강 · 강사 [`122`](https://github.com/jhs512/p-14181-2/tree/122)
+
+필터가 이미 인증했는데 `rq.getActor()` 가 **같은 인증을 한 번 더** 하던 중복(111강~)을 없앱니다.
+필터는 인증한 회원을 `rq.setActor(member)` 로 넣어 두고, `getActor()` 는 그것을 돌려주기만 합니다.
+Rq 가 요청별 값(`actor`)을 **필드**로 갖게 되므로 다시 `@RequestScope` 가 됩니다 — 35강(029)에서 예고한 바로 그 조건입니다.
+
+**바꾼 점**
+- [`Rq`](https://github.com/zoek1211/auth/blob/085/src/main/java/com/back/global/rq/Rq.java)
+  - `@RequestScope`, `private Member actor` + `getActor()`/`setActor()`
+  - `getActor()` 의 인증 로직(헤더·쿠키 해석, 토큰·apiKey 확인, 재발급)과 `MemberService` 의존 제거
+  - 클래스 Javadoc: 스코프의 역사(요청 → 싱글톤 → 다시 요청)
+- [`CustomAuthenticationFilter`](https://github.com/zoek1211/auth/blob/085/src/main/java/com/back/global/security/CustomAuthenticationFilter.java) — 인증 성공 시 `rq.setActor(member)`. "Rq 와 중복" 주석들을 정리
+- 테스트
+  - [`RqTest`](https://github.com/zoek1211/auth/blob/085/src/test/java/com/back/global/rq/RqTest.java) — **새 계약으로 다시 씀** (아래 표)
+  - [`CustomAuthenticationFilterTest`](https://github.com/zoek1211/auth/blob/085/src/test/java/com/back/global/security/CustomAuthenticationFilterTest.java)
+    t7 필터 뒤 `rq.getActor()` = 인증한 회원 / t8 DB 에 없는 회원의 유효 토큰 → 인증됨(84강 "SQL 0회" 증거, RqTest t8 에서 옮김) / t9 비로그인 → null
+  - `SecurityConfigTest` t14 — 재발급 `Set-Cookie: accessToken` **2개 → 1개**, "인증 성공" 로그 1번
+  - `ApiV1MemberControllerTest` t21 — apiKey 없이 **유효한** accessToken 쿠키만 → **200** (전에는 401-1, 아래 "계약 변화")
+- 주석: 글·댓글·회원 컨트롤러의 "인증은 Rq 가" 설명에 122강 한 줄씩, Postman 비로그인 작성 테스트 주석에 120강
+
+| RqTest | 029~084 (싱글톤) | 085 (요청 스코프) |
+|---|---|---|
+| t1 | 주입된 rq 는 **진짜** Rq, `req` 가 프록시 | 주입된 rq 가 **스코프 프록시**(CGLIB) |
+| t2 | 요청이 달라도 Rq 는 **하나** | 요청이 다르면 실제 Rq 도 **다르다**, 같은 요청 안에서는 같다 |
+| t3 | `getActor()` 가 그 순간의 헤더를 읽어 섞이지 않음 | 요청 A 에 넣은 actor 가 요청 B 에서 **안 보임** |
+| t4 | 요청 밖 → `IllegalStateException` | 요청 밖 → `ScopeNotActiveException` |
+| t5 | 인증 정보 없음 → 401-1 | `setActor` 안 된 요청 → `null` (401-1 은 시큐리티가, 084) |
+| t6·t7 | `getActor()` 로 쿠키 처리 확인 | `getCookieValue` 를 직접 확인 (쿠키 null, 빈 값, 중복) |
+| t8 | `setCookie`/`deleteCookie` | 그대로 |
+| t9 | — | `Rq` 에 `MemberService` 필드 없음 |
+
+**핵심 코드**
+
+```java
+// Rq (085)
+@RequestScope // 122강: actor 필드 = 요청마다 달라야 하는 값
+@Component
+@RequiredArgsConstructor
+public class Rq {
+    private final HttpServletRequest req;
+    private final HttpServletResponse resp;
+
+    // 이 요청을 보낸 회원. CustomAuthenticationFilter 가 인증에 성공하면 넣어 둔다
+    private Member actor;
+
+    /** 인증은 필터가 끝냈다. 꺼내기만 한다. 비로그인이면 null */
+    public Member getActor() {
+        return actor;
+    }
+
+    public void setActor(Member actor) {
+        this.actor = actor;
+    }
+    // getHeader / setHeader / getCookieValue / setCookie / deleteCookie 는 그대로 (필터가 쓴다)
+}
+```
+
+```java
+// CustomAuthenticationFilter.authenticate (085) — 인증 성공 직후
+logger.debug("인증 성공 : " + member.getUsername());
+
+rq.setActor(member);         // 122강: 컨트롤러는 rq.getActor() 로 꺼내기만
+setAuthentication(member);   // 114강: 시큐리티에게도 알림
+```
+
+**실행 확인**
+
+![무효 토큰 + 올바른 apiKey → Set-Cookie accessToken 이 1줄, 인증 성공 로그 1번. apiKey 없이 유효한 토큰만 보내도 200](docs/images/curl-rq-actor-single-reissue.png)
+
+- Postman CLI — requests 28 · assertions 34 · failed 0
+
+**코드 읽기 — 122강**
+- **한 요청 안의 두 사람: 필터와 컨트롤러**. 필터가 `rq.setActor(...)` 로 넣은 값을 컨트롤러가 `rq.getActor()` 로 꺼내려면 **같은 Rq** 여야 하고,
+  다른 요청과는 **다른 Rq** 여야 합니다. 그게 바로 요청 스코프입니다. 둘 다 싱글톤 빈이라 실제로는 **스코프 프록시**를 들고 있고,
+  프록시가 "지금 요청의 Rq" 로 연결해 줍니다(31~32강의 원리 그대로).
+- **필터 안에서도 요청 스코프를 쓸 수 있나?** 스프링 부트의 `RequestContextFilter` 가 시큐리티 체인보다 **먼저** 현재 요청을 등록해 둡니다. 그래서 필터에서 `rq` 를 불러도 됩니다.
+- **"인증 방식이 바뀌어도 한 곳만"** — 33강에서 인증을 Rq 로 모은 덕분에, 이번에 인증 위치를 필터로 옮길 때 **컨트롤러 코드는 한 줄도 바뀌지 않았습니다**(`rq.getActor()` 그대로).
+- **`getActor()` 가 null 일 수 있다**: 로그인 필요 API 는 시큐리티가 앞에서 막으니(084) 그런 컨트롤러에서는 null 이 아닙니다.
+  공개 API(글 목록 등)에서 쓴다면 null 을 고려해야 합니다(지금은 그런 곳이 없음).
+- **덤: 순환참조 고리 하나가 사라짐** — Rq 가 `MemberService` 를 쓰지 않으므로 108강의 "필터 → Rq → MemberService" 고리에서 Rq 쪽이 빠졌습니다.
+  필터가 여전히 `MemberService` 를 직접 쓰므로 `PasswordEncoder` 는 계속 `AppConfig` 에 둡니다.
+
+**계약 변화 — apiKey 없이 유효한 accessToken 만** (75강의 "apiKey 필수" 가 사라짐)
+
+| | 75~121강 | 122강~ |
+|---|---|---|
+| apiKey 없음 + **유효한** accessToken | 401-1 (`Rq.getActor()` 가 apiKey 를 먼저 검사) | **200** (필터는 유효한 토큰이면 apiKey 를 보지 않는다) |
+| apiKey 없음 + **무효** accessToken | 401-1 → 112강부터 401-3 (필터) | 401-3 (그대로) |
+
+"apiKey 필수" 는 Rq 에만 있던 검사였고, 강사 필터에도 없습니다. 인증을 필터로 모으면서 함께 사라졌습니다(강사 코드와 같음).
+토큰이 만료되면 그때는 apiKey 가 있어야 재발급되므로, 브라우저(쿠키 둘 다)·Postman(`Bearer {apiKey} {accessToken}`) 흐름에는 차이가 없습니다.
+
+**남은 문제** (123강 이후)
+- 회원 정보가 두 곳에 있습니다: 시큐리티의 `SecurityUser`(114·115강)와 Rq 의 `actor`. 123강에서 `SecurityContext` 에서 회원을 복원하는 방식을 봅니다.
+- 익명 요청이 막히면 `JSESSIONID` 가 생깁니다(082). 세션을 쓰지 않는 API 인데 세션이 만들어지는 셈입니다.
+
+**확인**
+- `./gradlew test` — 138개 통과 (RqTest 를 새 계약으로, CustomAuthenticationFilterTest 3개 추가)
+- bootRun → curl (위 캡처), Postman CLI 통과
+
 ---
 
 ## 자주 헷갈리는 점
