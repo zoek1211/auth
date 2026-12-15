@@ -4903,6 +4903,60 @@ UserDetails user = new SecurityUser(member.getId(), member.getUsername(), member
 - `./gradlew test` — 129개 통과 (2개 추가)
 - bootRun → curl + TRACE 로그 (위 캡처)
 
+## 081 · /api/*/adm/** 은 hasRole("ADMIN") — 시큐리티 기본 실패 응답 재현
+
+> 변경분: [`080...081`](https://github.com/zoek1211/auth/compare/080...081) · 강의 119강 · 강사 [`119`](https://github.com/jhs512/p-14181-2/tree/119), [`119-2`](https://github.com/jhs512/p-14181-2/tree/119-2)
+
+이제 시큐리티가 권한을 압니다. 관리자 경로를 **설정 한 줄**로 막습니다. 다만 실패했을 때 **무엇을 응답할지는 아직 정하지 않은** 상태라
+시큐리티·스프링 부트의 기본 응답이 나갑니다. 이 중간 상태를 테스트로 고정해 두고, 082 에서 우리 계약으로 되돌립니다.
+
+**바꾼 점**
+- [`SecurityConfig`](https://github.com/zoek1211/auth/blob/081/src/main/java/com/back/global/security/SecurityConfig.java) — `.requestMatchers("/api/*/adm/**").hasRole("ADMIN")` 를 `"/**"` **위에**
+- 테스트 (그 시점 계약으로 — 강사 `119-2` 도 handler 확인을 지웠다)
+  - [`ApiV1AdmMemberControllerTest`](https://github.com/zoek1211/auth/blob/081/src/test/java/com/back/domain/member/member/controller/ApiV1AdmMemberControllerTest.java) t3·t4 일반 회원 → 403, **handler 없음**, 본문 빈 값 / t6 인증 없음 → **403**
+  - [`ApiV1AdmPostControllerTest`](https://github.com/zoek1211/auth/blob/081/src/test/java/com/back/domain/post/post/controller/ApiV1AdmPostControllerTest.java) t2 같은 내용
+
+**핵심 코드**
+
+```java
+// SecurityConfig (081)
+.authorizeHttpRequests(
+        auth -> auth
+                .requestMatchers("/favicon.ico").permitAll()
+                .requestMatchers("/h2-console/**").permitAll()
+                // "*" = 경로 한 칸(v1, v2 ...), "**" = 그 아래 몇 칸이든 → /api/v1/adm/members/1 도 해당
+                .requestMatchers("/api/*/adm/**").hasRole("ADMIN")   // ROLE_ADMIN 이 있어야 (080)
+                .requestMatchers("/**").permitAll()
+                .anyRequest().authenticated()
+)
+```
+
+**실행 확인** — 막히긴 하지만 응답 모양이 우리 것이 아닙니다.
+
+![user1·인증 없음 모두 403 + 스프링 부트 기본 오류 JSON. 인증 없음에는 JSESSIONID 쿠키까지](docs/images/curl-adm-security-default.png)
+
+- Postman CLI — requests 28 · assertions 34 · **failed 1** (`관리자 / 회원 다건 - 일반 회원 (403-1)` 의 `resultCode` 가 없다) → 082 에서 해결
+
+**코드 읽기 — 119강**
+- **규칙 순서가 전부다**: `authorizeHttpRequests` 는 **위에서부터 처음 맞는 규칙 하나만** 적용합니다.
+  `"/api/*/adm/**"` 줄이 `"/**"` 아래에 있으면 `"/**"` 가 먼저 맞아 `permitAll` → 관리자 검사가 아예 일어나지 않습니다. 좁은 규칙을 위에 둡니다.
+- **`*` 와 `**`**: `*` 는 경로 **한 칸**(`/api/v1/adm/...`, `/api/v2/adm/...`), `**` 는 **몇 칸이든**(`/members`, `/members/1`, `/posts/count`).
+  `/api/adm/...` 처럼 가운데 칸이 빠지면 해당하지 않습니다.
+- **컨트롤러에 가지 않는다**: 테스트의 handler 가 null 입니다. 093 에서는 컨트롤러 안의 `if (!actor.isAdmin())` 가 거절했지만,
+  이제는 시큐리티의 인가 필터(`AuthorizationFilter`, 체인의 마지막)가 먼저 거절합니다.
+- **왜 응답이 이렇게 나오나?**
+  - 권한 없음(`AccessDeniedException`): 기본 `AccessDeniedHandler` 가 `response.sendError(403)` → 서블릿 컨테이너가 `/error` 로 넘김 → 스프링 부트 기본 오류 JSON.
+    MockMvc 에는 이 `/error` 단계가 없어서 테스트에서는 **본문이 빈 값**입니다.
+  - 인증 없음: "로그인하러 가세요" 를 담당하는 **`AuthenticationEntryPoint`** 를 정하지 않았습니다. 로그인 폼·HTTP Basic 도 꺼 두었으니
+    시큐리티는 기본 `Http403ForbiddenEntryPoint` 를 써서 **403** 을 줍니다. 401(누군지 모름)과 403(누군지 알지만 안 됨)이 구분되지 않습니다.
+  - `JSESSIONID`: 시큐리티가 "로그인 후 원래 가려던 곳으로 돌려보내려고" 요청을 세션에 저장(`RequestCache`)했습니다. 폼 로그인을 위한 기본 동작으로, 우리 API 에는 의미가 없습니다.
+
+**남은 문제** — 실패 응답이 우리 계약(`401-1 로그인 후 이용해주세요.` / `403-1 권한이 없습니다.`)이 아니다 → 082
+
+**확인**
+- `./gradlew test` — 129개 통과 (관리자 테스트 4개를 이 시점 계약으로 수정)
+- bootRun → curl (위 캡처), Postman CLI 1건 실패(예상된 남은 문제)
+
 ---
 
 ## 자주 헷갈리는 점

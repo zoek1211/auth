@@ -15,9 +15,11 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * <p>의존성만 넣으면(96강) 시큐리티는 기본 설정으로 <b>모든 요청을 막는다</b> — 로그인 폼(/login)·HTTP Basic, 자체 user 계정.
  * 우리 인증(apiKey·JWT·쿠키)은 시큐리티가 모르므로, 우리 로그인 API 조차 401 이 된다.
  *
- * <p>4부의 목표는 인증·인가를 시큐리티에 맡기는 것이지만, 아직 시큐리티가 우리 방식을 이해하지 못한다(99강).
- * 그래서 일단 <b>전부 허용</b>하고, 인증·인가는 지금처럼 컨트롤러({@code rq.getActor()}, {@code isAdmin()})가 한다.
- * 시큐리티가 우리 방식을 이해하게 만드는 일은 커스텀 필터(105강~)부터.
+ * <p>4부의 목표는 인증·인가를 시큐리티에 맡기는 것이다. 처음(97강)에는 시큐리티가 우리 방식을 이해하지 못해(99강) <b>전부 허용</b>했다.
+ * 커스텀 필터(105강~)가 인증 결과를 시큐리티에 알리게 되면서(114·118강) 인가를 하나씩 시큐리티로 옮긴다.
+ * <ul>
+ *   <li>119강: 관리자 경로 {@code /api/*}{@code /adm/**} 는 {@code ROLE_ADMIN} 만</li>
+ * </ul>
  */
 @Configuration
 @RequiredArgsConstructor
@@ -35,10 +37,14 @@ public class SecurityConfig {
         http
                 .authorizeHttpRequests(
                         auth -> auth
-                                // 위에서부터 처음 맞는 규칙이 적용된다. 지금은 "/**" 가 모든 요청을 허용하므로
-                                // 아래 anyRequest().authenticated() 까지 가는 요청은 없다 (나중에 "/**" 를 좁히면 의미가 생긴다)
+                                // 위에서부터 처음 맞는 규칙 하나만 적용된다 (119강). 그래서 좁은 규칙을 위에 둔다.
+                                // 지금은 "/**" 가 나머지를 모두 허용하므로 아래 anyRequest().authenticated() 까지 가는 요청은 없다
                                 .requestMatchers("/favicon.ico").permitAll()
                                 .requestMatchers("/h2-console/**").permitAll()
+                                // 119강: 관리자 API 는 ROLE_ADMIN 권한(필터가 isAdmin() 이면 넣어 줌, 118강)이 있어야 한다.
+                                // "*" = 경로 한 칸(v1, v2 ...), "**" = 그 아래 몇 칸이든. → /api/v1/adm/members/1 도 해당
+                                // 이 줄이 "/**" 아래에 있으면 "/**" 가 먼저 맞아 permitAll → 관리자 검사가 아예 안 된다
+                                .requestMatchers("/api/*/adm/**").hasRole("ADMIN")
                                 .requestMatchers("/**").permitAll()
                                 .anyRequest().authenticated()
                 )

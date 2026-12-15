@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -113,10 +114,14 @@ public class ApiV1AdmMemberControllerTest {
                 .andExpect(jsonPath("$.msg").value("해당 데이터가 존재하지 않습니다."));
     }
 
-    // ===== 93강: 관리자만 =====
+    // ===== 93강: 관리자만 → 119강: 시큐리티가 컨트롤러 앞에서 막는다 =====
+    // 081(119강) 시점: hasRole("ADMIN") 만 넣고 실패 응답은 아직 시큐리티 기본값.
+    // MockMvc 에는 서블릿 컨테이너의 오류 페이지(/error) 단계가 없어서 본문이 빈 채로 온다.
+    // (실제 서버에서는 스프링 부트의 기본 오류 JSON {timestamp, status, error, path} — README 081 캡처)
+    // → 우리 계약(403-1·401-1 RsData)은 082 에서 되돌린다
 
     @Test
-    @DisplayName("다건조회, 일반 회원 → 403-1 권한이 없습니다. (93강)")
+    @DisplayName("다건조회, 일반 회원 → 시큐리티가 403, 컨트롤러에 가지 않는다. 본문은 아직 시큐리티 기본(빈 값) (93강 → 119강)")
     void t3() throws Exception {
         mvc
                 .perform(
@@ -124,16 +129,14 @@ public class ApiV1AdmMemberControllerTest {
                                 .header("Authorization", "Bearer " + apiKeyOf("user1"))
                 )
                 .andDo(print())
-                // 컨트롤러 안에서 거절한다 → handler 는 getItems (4부에서 시큐리티로 옮기면 컨트롤러에 오기 전에 막힌다)
-                .andExpect(handler().handlerType(ApiV1AdmMemberController.class))
-                .andExpect(handler().methodName("getItems"))
+                // 93강에는 컨트롤러 안에서 거절했다(handler = getItems). 이제 시큐리티의 인가 필터가 먼저 막는다
+                .andExpect(result -> assertThat(result.getHandler()).isNull())
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.resultCode").value("403-1"))
-                .andExpect(jsonPath("$.msg").value("권한이 없습니다."));
+                .andExpect(content().string("")); // 남은 문제: 우리 형식(resultCode·msg)이 아니다 → 082
     }
 
     @Test
-    @DisplayName("단건조회, 일반 회원 → 403-1 (93강)")
+    @DisplayName("단건조회, 일반 회원 → 시큐리티가 403, 컨트롤러에 가지 않는다 (93강 → 119강)")
     void t4() throws Exception {
         mvc
                 .perform(
@@ -141,20 +144,22 @@ public class ApiV1AdmMemberControllerTest {
                                 .header("Authorization", "Bearer " + apiKeyOf("user1"))
                 )
                 .andDo(print())
-                .andExpect(handler().methodName("getItem"))
+                .andExpect(result -> assertThat(result.getHandler()).isNull())
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.resultCode").value("403-1"))
-                .andExpect(jsonPath("$.msg").value("권한이 없습니다."));
+                .andExpect(content().string(""));
     }
 
     @Test
-    @DisplayName("다건·단건, 인증 정보 없음 → 401-1 (403 이 아니라 401: 누군지부터 모른다, 강의에 없음)")
+    @DisplayName("다건·단건, 인증 정보 없음 → 시큐리티 기본은 401 이 아니라 403 (119강 시점의 남은 문제)")
     void t6() throws Exception {
         for (String url : new String[]{"/api/v1/adm/members", "/api/v1/adm/members/1"}) {
             mvc
                     .perform(get(url))
-                    .andExpect(status().isUnauthorized())
-                    .andExpect(jsonPath("$.resultCode").value("401-1"));
+                    .andExpect(result -> assertThat(result.getHandler()).isNull())
+                    // 인증 안 된 요청을 어떻게 처리할지(AuthenticationEntryPoint) 정하지 않았다.
+                    // 로그인 폼·HTTP Basic 을 켜지 않았으니 시큐리티는 기본 Http403ForbiddenEntryPoint → 403.
+                    // "누군지 모른다"(401)와 "누군지 알지만 안 된다"(403)가 구분되지 않는다 → 082 에서 401-1 로
+                    .andExpect(status().isForbidden());
         }
     }
 }
