@@ -191,10 +191,10 @@ sequenceDiagram
     end
     MC->>MS: genAccessToken(member) → JWT {id, username, name}, 20분
     MC->>RQ: rq.setCookie("apiKey", ...), rq.setCookie("accessToken", ...)
-    MC-->>C: 200 · data = { item, apiKey, accessToken }<br/>Set-Cookie: apiKey=...; Path=/; HttpOnly<br/>Set-Cookie: accessToken=...; Path=/; HttpOnly
+    MC-->>C: 200 · data = { item, apiKey, accessToken }<br/>Set-Cookie: apiKey=...#59; Path=/#59; HttpOnly<br/>Set-Cookie: accessToken=...#59; Path=/#59; HttpOnly
     Note over C: 앱: 본문의 apiKey·accessToken 저장<br/>브라우저: 쿠키 자동 저장 (JS 로는 못 읽음)
 
-    C->>F: PUT /api/v1/posts/1<br/>Authorization: Bearer {apiKey} {accessToken}<br/>또는 Cookie: apiKey=...; accessToken=...
+    C->>F: PUT /api/v1/posts/1<br/>Authorization: Bearer {apiKey} {accessToken}<br/>또는 Cookie: apiKey=...#59; accessToken=...
     Note over F: ① 인증 — 누구인가?
     alt 헤더가 Bearer 아님
         F-->>C: 401 · 401-2 JSON (필터가 직접 응답)
