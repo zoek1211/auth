@@ -5078,6 +5078,85 @@ public AdmPostCountResBody count() {
 - `./gradlew test` — 132개 통과 (2개 추가)
 - bootRun → curl (위 캡처)
 
+## 084 · 로그인 필요 API 를 선언적으로 (/api/*/** authenticated)
+
+> 변경분: [`083...084`](https://github.com/zoek1211/auth/compare/083...084) · 강의 120~121강 · 강사 [`120`](https://github.com/jhs512/p-14181-2/tree/120), [`120-2`](https://github.com/jhs512/p-14181-2/tree/120-2), [`121`](https://github.com/jhs512/p-14181-2/tree/121), [`121-2`](https://github.com/jhs512/p-14181-2/tree/121-2)
+
+관리자 다음은 "로그인했나?" 입니다. **공개 API 만 골라 허용**하고, 나머지 `/api/*/**` 는 인증이 있어야 들어가게 합니다.
+비로그인으로 글을 쓰면 이제 컨트롤러가 아니라 시큐리티가 401-1 을 줍니다.
+
+**바꾼 점**
+- [`SecurityConfig`](https://github.com/zoek1211/auth/blob/084/src/main/java/com/back/global/security/SecurityConfig.java) — 규칙 표를 아래처럼. `"/**" permitAll` 은 사라지고 마지막이 `anyRequest().permitAll()`
+- 테스트
+  - 비로그인 401-1 테스트 7개(글 작성·수정·삭제, 댓글 작성·수정·삭제, 내 정보) — handler 확인을 **handler 없음**으로 (강사 `120-2` 와 같은 수정)
+  - [`SecurityConfigTest`](https://github.com/zoek1211/auth/blob/084/src/test/java/com/back/global/security/SecurityConfigTest.java)
+    - t10 — 401-1 을 낸 곳이 컨트롤러 → 시큐리티 인가로 (설명·handler 없음 확인)
+    - **t16** 비로그인 공개 API(조회 4종, 가입, `/v3/api-docs`) → 컨트롤러까지 간다
+    - **t17** 비로그인 `PUT·DELETE /posts/1`, `POST /posts/1/comments`, `/members/me`, `/posts/abc` → 401-1, 컨트롤러 미도달
+
+**핵심 코드**
+
+```java
+// SecurityConfig (084) — 위에서부터 처음 맞는 규칙 하나만
+.authorizeHttpRequests(
+        auth -> auth
+                // 비로그인도 쓰는 조회 API. GET 만 — 같은 URL 의 PUT·DELETE 는 아래 authenticated 로 간다
+                .requestMatchers(
+                        HttpMethod.GET,
+                        "/api/*/posts",
+                        "/api/*/posts/{id:\\d+}",          // {id:\\d+} = 숫자만
+                        "/api/*/posts/{postId:\\d+}/comments",
+                        "/api/*/posts/{postId:\\d+}/comments/{id:\\d+}"
+                ).permitAll()
+                .requestMatchers("/api/*/members/login", "/api/*/members/logout").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/*/members").permitAll()   // 가입
+                .requestMatchers("/api/*/adm/**").hasRole("ADMIN")                // 119강
+                .requestMatchers("/api/*/**").authenticated()                     // 그 밖의 API 는 로그인 필요
+                .anyRequest().permitAll()                                         // Swagger·H2 콘솔·favicon·/error
+)
+```
+
+| 요청 | 처음 맞는 규칙 | 비로그인 결과 |
+|---|---|---|
+| `GET /api/v1/posts/1` | GET 공개 목록 | 200 |
+| `PUT /api/v1/posts/1` | (GET 이 아님) → `/api/*/**` | 401-1 |
+| `GET /api/v1/posts/abc` | (숫자 아님) → `/api/*/**` | 401-1 |
+| `POST /api/v1/members` | POST 가입 | 201 |
+| `GET /api/v1/members/me` | `/api/*/**` | 401-1 |
+| `GET /api/v1/adm/members` | `/api/*/adm/**` | 401-1 (인증 없음) / user1 은 403-1 |
+| `GET /swagger-ui/index.html` | `anyRequest()` | 200 |
+
+**실행 확인**
+
+![비로그인 글 작성 → ExceptionTranslationFilter 가 entry point 로 보내 401-1, 컨트롤러는 실행되지 않음. 공개 조회는 그대로](docs/images/curl-authenticated-api.png)
+
+- Postman CLI — requests 28 · assertions 34 · failed 0
+
+**121강 실험 — 글 상세를 회원만 보게 했다가 원상복구** (강사도 되돌리는 실험이라 커밋 없이 캡처만. V5 의 107강과 같은 방식)
+
+공개 목록에서 `"/api/*/posts/{id:\\d+}"` **한 줄만** 지웠습니다.
+
+![한 줄을 지우자 비로그인 글 단건이 401-1, 로그인하면 200, 목록은 여전히 공개](docs/images/curl-121-experiment.png)
+
+컨트롤러는 한 글자도 바꾸지 않았는데 "글 상세는 회원만" 이라는 **정책**이 바뀌었습니다. 인가가 코드(if 문)가 아니라 **설정(선언)** 이 됐다는 뜻입니다. 확인 후 원래대로 되돌렸습니다(강사 `121-2`).
+
+**코드 읽기 — 120~121강**
+- **기본이 잠김(deny by default)**: `/api/*/**` 를 `authenticated()` 로 두면 **새 API 는 처음부터 로그인 필요**입니다. 공개하려면 위 목록에 **일부러** 넣어야 합니다.
+  반대로 "기본 공개, 필요한 것만 잠금" 이면 잠그는 걸 깜빡한 API 가 그대로 열립니다. 실수했을 때 덜 위험한 쪽을 기본값으로 둡니다.
+- **메서드까지 적는 이유**: `/api/v1/posts/1` 은 GET(조회)·PUT(수정)·DELETE(삭제)가 같은 URL 입니다. `HttpMethod.GET` 을 빼면 수정·삭제까지 공개 규칙에 맞아 버립니다.
+- **`{id:\\d+}`**: 경로 변수에 정규식을 붙여 숫자만 맞게 합니다. 자바 문자열이라 `\d` 를 `\\d` 로 씁니다.
+- **favicon·H2 콘솔 줄이 사라진 이유**: 마지막 `anyRequest().permitAll()` 이 API 가 아닌 모든 것을 허용하므로 따로 적을 필요가 없습니다(강사 코드와 같음).
+- **공개 URL 목록이 두 곳**: 필터의 `PERMIT_ALL_URIS`(108강)와 여기의 `permitAll`. 역할이 다릅니다 —
+  필터 목록은 "인증 정보를 **읽지도 않는다**"(로그인 요청에 낡은 쿠키가 있어도 401-3 이 나지 않게), 여기는 "**막지 않는다**" 입니다.
+  예를 들어 글 목록은 필터가 읽기는 하지만(로그인했으면 누군지 알아 두고) 막지는 않습니다.
+- **401-1 을 내는 곳이 바뀌었다**: 응답은 같지만 이제 `rq.getActor()` 까지 가지 않습니다. 컨트롤러에 도착한 요청은 **항상 인증된 요청**입니다.
+
+**남은 문제** — `Rq.getActor()` 가 여전히 **스스로 인증**합니다. 필터가 이미 한 일을 또 하고, 무효 accessToken 이면 재발급도 두 번(`Set-Cookie: accessToken` 2개) → 085
+
+**확인**
+- `./gradlew test` — 134개 통과 (2개 추가, 비로그인 테스트 7개를 handler 없음으로)
+- bootRun → curl + TRACE 로그, 121강 실험 (위 캡처), Postman CLI 통과
+
 ---
 
 ## 자주 헷갈리는 점

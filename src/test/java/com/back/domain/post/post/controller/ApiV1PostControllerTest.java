@@ -210,9 +210,10 @@ public class ApiV1PostControllerTest {
         // - 33강~ : @RequestHeader 를 쓰지 않고 Rq 가 직접 헤더를 읽는다 → 없으면 401-1
         //           (헤더가 없다 = 누군지 모른다 → 400 보다 401 이 의미에 맞다)
         // - 37강~ : 메시지를 사용자 관점으로. 51강부터는 헤더뿐 아니라 쿠키로도 인증하므로 "헤더"를 말하지 않는다.
+        // - 120강~: 같은 401-1 을 이제 시큐리티의 AuthenticationEntryPoint 가 컨트롤러 앞에서 낸다 (응답 모양은 그대로)
         resultActions
-                .andExpect(handler().handlerType(ApiV1PostController.class))
-                .andExpect(handler().methodName("write"))
+                // 120강: 로그인 필요 API 는 시큐리티(/api/*/** authenticated)가 막는다 → 컨트롤러에 가지 않고 EntryPoint 가 401-1
+                .andExpect(result -> assertThat(result.getHandler()).isNull())
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-1"))
                 .andExpect(jsonPath("$.msg").value("로그인 후 이용해주세요."));
@@ -413,7 +414,8 @@ public class ApiV1PostControllerTest {
 
         // 27~30강: @RequestHeader 누락 → 400-1 / 33강: 수정도 rq.getActor() → 401-1 (6곳이 같은 규칙)
         resultActions
-                .andExpect(handler().methodName("modify"))
+                // 120강: 로그인 필요 API 는 시큐리티(/api/*/** authenticated)가 막는다 → 컨트롤러에 가지 않고 EntryPoint 가 401-1
+                .andExpect(result -> assertThat(result.getHandler()).isNull())
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-1"))
                 .andExpect(jsonPath("$.msg").value("로그인 후 이용해주세요.")); // 37강
@@ -569,7 +571,8 @@ public class ApiV1PostControllerTest {
                 .andDo(print());
 
         resultActions
-                .andExpect(handler().methodName("delete"))
+                // 120강: 로그인 필요 API 는 시큐리티(/api/*/** authenticated)가 막는다 → 컨트롤러에 가지 않고 EntryPoint 가 401-1
+                .andExpect(result -> assertThat(result.getHandler()).isNull())
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-1"))
                 .andExpect(jsonPath("$.msg").value("로그인 후 이용해주세요."));

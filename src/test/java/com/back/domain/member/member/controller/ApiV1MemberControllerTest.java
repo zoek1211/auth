@@ -330,7 +330,8 @@ public class ApiV1MemberControllerTest {
                 .andDo(print());
 
         resultActions
-                .andExpect(handler().methodName("me"))
+                // 120강: 로그인 필요 API 는 시큐리티(/api/*/** authenticated)가 막는다 → 컨트롤러에 가지 않고 EntryPoint 가 401-1
+                .andExpect(result -> assertThat(result.getHandler()).isNull())
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-1"))
                 .andExpect(jsonPath("$.msg").value("로그인 후 이용해주세요."));

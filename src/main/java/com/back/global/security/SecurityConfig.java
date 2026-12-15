@@ -3,6 +3,7 @@ package com.back.global.security;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
@@ -20,7 +21,10 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * <ul>
  *   <li>119강: 관리자 경로 {@code /api/*}{@code /adm/**} 는 {@code ROLE_ADMIN} 만</li>
  *   <li>119-3: 시큐리티가 막을 때의 응답도 우리 계약으로 — 인증 없음 401-1, 권한 없음 403-1</li>
+ *   <li>120강: 공개 API 만 골라 허용하고, 나머지 API 는 로그인(인증)해야 — 컨트롤러가 "로그인했나?" 를 확인하지 않아도 된다</li>
  * </ul>
+ *
+ * <p>시큐리티가 하는 인가는 <b>URL 접근 권한</b>뿐이다(117강). "이 글의 작성자인가?" 는 여전히 엔티티·컨트롤러가 확인한다.
  */
 @Configuration
 @RequiredArgsConstructor
@@ -39,15 +43,36 @@ public class SecurityConfig {
                 .authorizeHttpRequests(
                         auth -> auth
                                 // 위에서부터 처음 맞는 규칙 하나만 적용된다 (119강). 그래서 좁은 규칙을 위에 둔다.
-                                // 지금은 "/**" 가 나머지를 모두 허용하므로 아래 anyRequest().authenticated() 까지 가는 요청은 없다
-                                .requestMatchers("/favicon.ico").permitAll()
-                                .requestMatchers("/h2-console/**").permitAll()
+
+                                // 120강: 비로그인도 쓰는 조회 API (GET 만 — 같은 URL 의 POST·PUT·DELETE 는 아래 authenticated 로 간다)
+                                // {id:\\d+} = 숫자만. /api/v1/posts/abc 같은 요청은 이 규칙에 안 맞는다
+                                .requestMatchers(
+                                        HttpMethod.GET,
+                                        "/api/*/posts",
+                                        "/api/*/posts/{id:\\d+}",
+                                        "/api/*/posts/{postId:\\d+}/comments",
+                                        "/api/*/posts/{postId:\\d+}/comments/{id:\\d+}"
+                                ).permitAll()
+                                // 120강: 로그인·로그아웃은 로그인 전에(또는 만료 뒤에) 부르는 API
+                                .requestMatchers(
+                                        "/api/*/members/login",
+                                        "/api/*/members/logout"
+                                ).permitAll()
+                                // 120강: 회원가입. POST 만 — 같은 경로의 다른 메서드가 생겨도 열리지 않게
+                                .requestMatchers(
+                                        HttpMethod.POST,
+                                        "/api/*/members"
+                                ).permitAll()
                                 // 119강: 관리자 API 는 ROLE_ADMIN 권한(필터가 isAdmin() 이면 넣어 줌, 118강)이 있어야 한다.
                                 // "*" = 경로 한 칸(v1, v2 ...), "**" = 그 아래 몇 칸이든. → /api/v1/adm/members/1 도 해당
-                                // 이 줄이 "/**" 아래에 있으면 "/**" 가 먼저 맞아 permitAll → 관리자 검사가 아예 안 된다
+                                // 아래 "/api/*/**" 보다 위에 있어야 한다 (아래에 있으면 authenticated 가 먼저 맞아 user1 도 통과)
                                 .requestMatchers("/api/*/adm/**").hasRole("ADMIN")
-                                .requestMatchers("/**").permitAll()
-                                .anyRequest().authenticated()
+                                // 120강: 그 밖의 API 는 전부 로그인 필요 (글·댓글 작성/수정/삭제, 내 정보 ...)
+                                // 새 API 를 만들면 기본이 "잠김" → 공개하려면 위 목록에 일부러 넣어야 한다
+                                .requestMatchers("/api/*/**").authenticated()
+                                // API 가 아닌 것(Swagger UI, H2 콘솔, favicon, /error 등)은 허용.
+                                // 097 의 favicon·h2-console 개별 줄은 이 줄에 포함되므로 지웠다 (강사 코드와 같음)
+                                .anyRequest().permitAll()
                 )
                 .headers(
                         headers -> headers

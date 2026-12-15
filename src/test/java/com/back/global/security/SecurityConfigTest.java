@@ -15,6 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 import jakarta.servlet.Filter;
@@ -24,8 +25,10 @@ import java.util.Arrays;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -167,7 +170,7 @@ public class SecurityConfigTest {
     }
 
     @Test
-    @DisplayName("인증 정보가 하나도 없는 요청은 필터가 막지 않는다 — 공개 API 는 200, 로그인 필요 API 는 지금처럼 Rq 가 401-1 (110강)")
+    @DisplayName("인증 정보가 하나도 없는 요청은 필터가 막지 않는다 — 공개 API 는 200, 로그인 필요 API 는 그 뒤의 시큐리티 인가가 401-1 (110강, 120강)")
     void t10(CapturedOutput output) throws Exception {
         mvc.perform(get("/api/v1/posts/1"))
                 .andExpect(status().isOk());
@@ -177,10 +180,13 @@ public class SecurityConfigTest {
                         .content("""
                                 {"title": "제목", "content": "내용"}
                                 """))
+                .andExpect(result -> assertThat(result.getHandler()).isNull())
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-1"));
 
-        // 두 요청 모두 필터는 "인증 정보 없음" 으로 통과시켰다 → 401-1 은 컨트롤러(Rq.getActor)가 낸 것
+        // 두 요청 모두 필터는 "인증 정보 없음" 으로 통과시켰다.
+        // 401-1 은 072~083 에는 컨트롤러(Rq.getActor)가, 120강부터는 필터 뒤의 시큐리티 인가(AuthorizationFilter → EntryPoint)가 낸다.
+        // "신분증 확인(필터)" 과 "입장 결정(인가)" 의 역할 분리가 완성됐다
         assertThat(output.getOut().split("인증 정보 없음", -1).length - 1).isEqualTo(2);
     }
 
@@ -260,5 +266,48 @@ public class SecurityConfigTest {
         assertThat(notAdmin.getResponse().getContentAsString(StandardCharsets.UTF_8)).contains("권한이 없습니다.");
         // 참고: 익명 요청에 JSESSIONID 쿠키가 생기는 것(RequestCache 가 요청을 세션에 저장)은 EntryPoint 를 바꿔도 그대로다.
         // 응답 모양과는 별개의 동작이고 강의 범위 밖이라 여기서는 다루지 않는다 (README 082)
+    }
+
+    @Test
+    @DisplayName("비로그인: 공개 API(글·댓글 조회, 가입, Swagger)는 시큐리티가 막지 않는다 — 컨트롤러까지 간다 (120강)")
+    void t16() throws Exception {
+        // 조회 4종 (GET 만 permitAll)
+        for (String url : List.of("/api/v1/posts", "/api/v1/posts/1", "/api/v1/posts/1/comments", "/api/v1/posts/1/comments/1")) {
+            mvc.perform(get(url))
+                    .andExpect(result -> assertThat(result.getHandler()).as(url).isNotNull())
+                    .andExpect(status().isOk());
+        }
+
+        // 가입 (POST /api/*/members 만 permitAll)
+        mvc.perform(post("/api/v1/members")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username": "newUser120", "password": "1234", "nickname": "새회원"}
+                                """))
+                .andExpect(handler().methodName("join"))
+                .andExpect(status().isCreated());
+
+        // API 가 아닌 것 (anyRequest().permitAll())
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("비로그인: 같은 URL 이라도 GET 이 아니면, 그리고 그 밖의 API 는 시큐리티가 401-1 — 컨트롤러에 가지 않는다 (120강)")
+    void t17() throws Exception {
+        List<MockHttpServletRequestBuilder> requests = List.of(
+                put("/api/v1/posts/1"),               // 같은 URL, 다른 메서드 → GET 규칙에 안 맞음
+                delete("/api/v1/posts/1"),
+                post("/api/v1/posts/1/comments"),
+                get("/api/v1/members/me"),            // 내 정보
+                get("/api/v1/posts/abc")              // {id:\\d+} — 숫자가 아니면 공개 규칙에 안 맞는다 → 나머지 /api/*/** 로
+        );
+
+        for (MockHttpServletRequestBuilder request : requests) {
+            mvc.perform(request)
+                    .andExpect(result -> assertThat(result.getHandler()).isNull())
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.resultCode").value("401-1"));
+        }
     }
 }
