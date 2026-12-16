@@ -44,7 +44,7 @@ public class CustomAuthenticationFilterTest {
     @Autowired
     private MemberService memberService;
     @Autowired
-    private Rq rq; // 122강: 필터가 인증한 회원을 넣어 두는 곳 (요청 스코프 프록시)
+    private Rq rq; // 123강: 필터가 SecurityContext 에 적은 회원을 복원해 주는 곳 (122강에는 회원을 직접 담아 두었다)
     @Value("${custom.jwt.secretKey}")
     private String jwtSecretKey;
 
@@ -182,7 +182,7 @@ public class CustomAuthenticationFilterTest {
     }
 
     @Test
-    @DisplayName("필터가 인증한 회원을 Rq 에 넣어 둔다 → 컨트롤러의 rq.getActor() 는 꺼내기만 (122강)")
+    @DisplayName("필터가 시큐리티에 적은 회원을 rq.getActor() 가 복원한다 — apiKey 로 인증해도 결과는 사본 (122~123강)")
     void t7() throws Exception {
         Member user1 = memberService.findByUsername("user1").get();
 
@@ -193,6 +193,11 @@ public class CustomAuthenticationFilterTest {
 
         assertThat(actor.getId()).isEqualTo(user1.getId());
         assertThat(actor.getUsername()).isEqualTo("user1");
+        assertThat(actor.getName()).isEqualTo(user1.getName());
+        // 122강에는 필터가 DB 에서 읽은 회원 객체 자체가 넘어왔다(apiKey 도 채워짐).
+        // 123강: SecurityUser(id·username·name)로부터 새로 만든 사본 → DB 에만 있는 값은 비어 있다
+        assertThat(actor).isNotSameAs(user1);
+        assertThat(actor.getApiKey()).isNull();
     }
 
     @Test
@@ -217,7 +222,7 @@ public class CustomAuthenticationFilterTest {
     }
 
     @Test
-    @DisplayName("인증 정보 없는 요청이면 rq.getActor() 는 null (122강)")
+    @DisplayName("인증 정보 없는 요청이면 rq.getActor() 는 null (122~123강)")
     void t9() throws Exception {
         assertThat(actorSeenAfterFilter(new MockHttpServletRequest("GET", "/api/v1/posts"))).isNull();
     }

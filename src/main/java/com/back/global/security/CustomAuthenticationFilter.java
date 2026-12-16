@@ -37,7 +37,7 @@ import java.util.Map;
  *   <li>있으면 인증하고(33~112강에 {@code Rq.getActor()} 가 하던 규칙 그대로), 무효 accessToken 이면 재발급 (111강)</li>
  *   <li>인증 정보가 <b>틀렸으면</b> 컨트롤러까지 가지 않고 여기서 401 JSON 으로 응답 (112강)</li>
  *   <li>인증에 성공하면 그 사실을 {@link SecurityContextHolder} 에 적어 <b>시큐리티에게 알린다</b> (114강) → 인가는 시큐리티가 (119~120강)</li>
- *   <li>같은 회원을 {@link Rq#setActor} 로 Rq 에도 넣어 둔다 → 컨트롤러는 {@code rq.getActor()} 로 꺼내기만 (122강)</li>
+ *   <li>컨트롤러는 {@code rq.getActor()} 로 그 기록에서 회원을 복원한다 (123강. 122강에는 Rq 에도 따로 적었다)</li>
  * </ul>
  *
  * <p>인증 로직은 이제 <b>이 필터 한 곳</b>에만 있다. (111~121강에는 {@code Rq.getActor()} 도 같은 인증을 한 번 더 했다)
@@ -63,8 +63,8 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
     );
 
     // 108강: 요청 헤더·쿠키를 읽고(getHeader, getCookieValue), 응답에 쿠키·헤더를 쓰는(setCookie, setHeader) 방법은 Rq 에 이미 있다.
-    // 122강: Rq 는 @RequestScope. 싱글톤인 이 필터에는 스코프 프록시가 주입되어, 호출할 때마다 "지금 처리 중인 요청" 의 Rq 로 연결된다.
-    // (스프링 부트의 RequestContextFilter 가 시큐리티 체인보다 먼저 현재 요청을 등록해 두므로 필터 안에서도 쓸 수 있다)
+    // Rq 는 싱글톤이지만(123강) 안의 req·resp 프록시가 "지금 처리 중인 요청" 으로 연결된다 (35강).
+    // 스프링 부트의 RequestContextFilter 가 시큐리티 체인보다 먼저 현재 요청을 등록해 두므로 필터 안에서도 쓸 수 있다
     private final Rq rq;
     // 111강: 토큰 해석(payload)·apiKey 조회·토큰 발급
     // 주의: 필터 → MemberService → PasswordEncoder 로 의존이 이어진다 → PasswordEncoder 를 SecurityConfig 에 두면 순환 → AppConfig 에 (108-2)
@@ -180,9 +180,8 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
 
         logger.debug("인증 성공 : " + member.getUsername());
 
-        // 122강: 컨트롤러가 다시 인증하지 않고 꺼내 쓰도록 이 요청의 Rq 에 넣어 둔다 (Rq 는 @RequestScope → 요청마다 따로)
-        rq.setActor(member);
-
+        // 122강에는 여기서 rq.setActor(member) 로 Rq 에도 적었다.
+        // 123강: 컨트롤러는 rq.getActor() 로 아래 SecurityContext 의 SecurityUser 에서 회원을 복원한다 → 적는 곳은 한 곳
         setAuthentication(member);
     }
 

@@ -2,40 +2,46 @@ package com.back.global.rq;
 
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
+import com.back.global.security.SecurityUser;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.support.ScopeNotActiveException;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import java.lang.reflect.Field;
 import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * {@link Rq} 가 요청마다 따로 존재하는지(요청 스코프) 확인하는 테스트.
+ * {@link Rq} 의 스코프와 {@code getActor()} 가 회원을 어디서 가져오는지 확인하는 테스트.
  *
- * <p>계약의 변화 — 같은 이름의 테스트가 세 번 바뀌었다.
+ * <p>계약의 변화 — 같은 이름의 테스트가 네 번 바뀌었다.
  * <ul>
  *   <li>V2(025, 31~32강): {@code @RequestScope} 프록시 → 요청마다 다른 실제 Rq</li>
  *   <li>V3(029, 35강): 싱글톤. 프록시는 Rq 가 아니라 Rq 안의 {@code req} 쪽에. getActor() 가 그 순간의 요청 헤더를 읽어 인증</li>
- *   <li><b>V6(085, 122강)</b>: 다시 {@code @RequestScope}. 인증은 필터가 하고 Rq 는 결과({@code actor})를 <b>필드</b>에 보관 →
- *       요청마다 다른 Rq 여야 회원이 섞이지 않는다. 인증 규칙 테스트(401-1, 토큰 우선 등)는 {@code CustomAuthenticationFilterTest} 로.</li>
+ *   <li>V6(085, 122강): 다시 {@code @RequestScope}. 필터가 인증한 회원을 Rq 의 {@code actor} 필드에 보관</li>
+ *   <li><b>V7(091, 123강)</b>: 다시 싱글톤. {@code actor} 필드 대신 {@link SecurityContextHolder} 의 {@link SecurityUser} 로부터 복원.
+ *       인증 규칙 테스트(401-2, 토큰 우선 등)는 여전히 {@code CustomAuthenticationFilterTest}.</li>
  * </ul>
  *
- * <p>MockMvc 없이 "요청 중인 상태"를 만들려고 {@link RequestContextHolder} 에 가짜 요청을 직접 넣는다/뺀다.
- * (스프링도 실제 요청을 처리하는 동안 같은 곳에 현재 요청을 넣어 두고, 스코프 프록시는 거기서 현재 요청을 찾는다.)
+ * <p>필터를 거치지 않고 "인증된 상태" 를 만들려고 {@link SecurityContextHolder} 에 인증 정보를 직접 넣는다.
+ * (필터도 결국 같은 곳에 같은 모양으로 넣는다 — 114~115강)
  */
 @ActiveProfiles("test")
 @SpringBootTest
@@ -44,90 +50,82 @@ public class RqTest {
     private Rq rq;
     @Autowired
     private ApplicationContext context;
-    @Autowired
-    private MemberService memberService;
 
     @AfterEach
-    void clearRequest() {
-        // 다음 테스트에 "요청 중" 상태가 남지 않게 정리
+    void clear() {
+        // 다음 테스트에 "요청 중"·"인증됨" 상태가 남지 않게 정리 (스레드에 붙어 있는 값들이라 직접 지워야 한다)
         RequestContextHolder.resetRequestAttributes();
+        SecurityContextHolder.clearContext();
     }
 
-    /** 새 가짜 요청(요청 객체 + 응답 객체). 아직 현재 요청으로 설정하지 않음 */
-    private RequestAttributes newRequest() {
-        return new ServletRequestAttributes(new MockHttpServletRequest(), new MockHttpServletResponse());
-    }
+    /** 필터가 인증에 성공했을 때 SecurityContext 에 넣는 것과 같은 모양의 인증 정보를 넣는다 (114·115강) */
+    private void authenticateAs(int id, String username, String name) {
+        SecurityUser user = new SecurityUser(id, username, name, List.of());
 
-    /** 현재 요청에 딸린 <b>실제</b> Rq. 스코프 프록시 뒤의 진짜 객체는 "scopedTarget.{빈 이름}" 으로 등록된다 */
-    private Rq currentTarget() {
-        return (Rq) context.getBean("scopedTarget.rq");
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(user, user.getPassword(), user.getAuthorities())
+        );
     }
 
     @Test
-    @DisplayName("주입된 rq 는 스코프 프록시다 — 실제 Rq 는 요청마다 따로 (122강, 35강의 반대)")
+    @DisplayName("rq 는 다시 프록시가 아닌 진짜 Rq 한 개(싱글톤)이고, 요청별 값을 담는 필드가 없다 (123강, 35강과 같은 조건)")
     void t1() {
-        // V3(35강)에서는 isFalse 였다 (진짜 Rq 하나)
-        assertThat(AopUtils.isAopProxy(rq)).isTrue();
-        // 클래스를 상속해 만든 프록시(CGLIB) — Rq 는 인터페이스가 아니므로 → 이름에 $$SpringCGLIB$$
-        assertThat(rq.getClass()).isNotEqualTo(Rq.class);
-        assertThat(rq).isInstanceOf(Rq.class);
+        // V6(122강)에서는 isTrue 였다 (스코프 프록시)
+        assertThat(AopUtils.isAopProxy(rq)).isFalse();
+        assertThat(context.getBean(Rq.class)).isSameAs(rq);
+        // 122강의 actor(Member) 필드가 사라졌다. 남은 필드는 "현재 요청" 프록시인 req·resp 뿐
+        assertThat(Arrays.stream(Rq.class.getDeclaredFields()).map(Field::getName))
+                .containsExactlyInAnyOrder("req", "resp");
     }
 
     @Test
-    @DisplayName("요청이 다르면 실제 Rq 도 다르고, 같은 요청 안에서는 같다 (122강)")
+    @DisplayName("getActor() 는 SecurityContext 의 SecurityUser 로부터 회원(id·username·name)을 복원한다 — DB 조회 없음 (123강)")
     void t2() {
-        RequestAttributes request1 = newRequest();
-        RequestAttributes request2 = newRequest();
+        // DB 에 없는 회원 → DB 에서 찾았다면 나올 수 없는 결과
+        authenticateAs(999999, "ghost", "유령");
 
-        RequestContextHolder.setRequestAttributes(request1);
-        Rq inRequest1 = currentTarget();
-        assertThat(currentTarget()).isSameAs(inRequest1); // 같은 요청 → 같은 Rq (필터가 넣고 컨트롤러가 꺼내는 그 Rq)
+        Member actor = rq.getActor();
 
-        RequestContextHolder.setRequestAttributes(request2);
-        Rq inRequest2 = currentTarget();
-
-        // V3(35강)에서는 isSameAs 였다 (싱글톤)
-        assertThat(inRequest1).isNotSameAs(inRequest2);
+        assertThat(actor.getId()).isEqualTo(999999);
+        assertThat(actor.getUsername()).isEqualTo("ghost");
+        assertThat(actor.getName()).isEqualTo("유령");
+        // 신분증 사본: SecurityUser 에 없는 값은 비어 있다
+        assertThat(actor.getApiKey()).isNull();
+        assertThat(actor.getCreateDate()).isNull();
     }
 
     @Test
-    @DisplayName("요청 A 에 넣은 actor 는 요청 B 에서 보이지 않는다 → 요청끼리 회원이 섞이지 않는다 (122강)")
+    @DisplayName("비로그인 요청의 익명 인증(principal = \"anonymousUser\")이면 null — SecurityUser 인지 확인하는 이유 (123강)")
     void t3() {
-        Member user1 = memberService.findByUsername("user1").get();
-        RequestAttributes requestA = newRequest();
-        RequestAttributes requestB = newRequest();
+        // 시큐리티의 AnonymousAuthenticationFilter 가 비로그인 요청에 넣는 것과 같은 인증
+        SecurityContextHolder.getContext().setAuthentication(
+                new AnonymousAuthenticationToken("key", "anonymousUser", List.of(new SimpleGrantedAuthority("ROLE_ANONYMOUS")))
+        );
 
-        // 서버 스레드가 요청 A, B, A 를 번갈아 맡는 상황. 같은 rq(프록시)로 접근한다
-        RequestContextHolder.setRequestAttributes(requestA);
-        rq.setActor(user1); // 필터가 A 를 인증
-
-        RequestContextHolder.setRequestAttributes(requestB);
-        assertThat(rq.getActor()).isNull(); // B 는 비로그인 요청 — 싱글톤이었다면 user1 이 보였을 것
-
-        RequestContextHolder.setRequestAttributes(requestA);
-        assertThat(rq.getActor()).isSameAs(user1);
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull(); // 인증 객체는 있다
+        assertThat(rq.getActor()).isNull(); // 하지만 우리 회원은 아니다
     }
 
     @Test
-    @DisplayName("요청 밖에서 rq 를 쓰면 예외 (초기 데이터, 스케줄러 등에서는 Rq 를 쓸 수 없다)")
+    @DisplayName("인증 정보가 아예 없으면 null. 요청 밖에서 불러도 예외가 아니다 — 이제 요청 스코프에 기대지 않는다 (123강)")
     void t4() {
-        // 주의: @SpringBootTest(웹 환경 MOCK)는 테스트 메서드마다 가짜 요청을 미리 넣어 준다.
-        // (ServletTestExecutionListener) → 그대로 두면 "요청 중"이라 예외가 안 난다. 직접 지워서 요청 밖을 만든다.
+        // @SpringBootTest 가 미리 넣어 준 가짜 요청을 지워 "요청 밖" 을 만든다
         RequestContextHolder.resetRequestAttributes();
 
-        // V3 에서는 req 프록시가 IllegalStateException("No thread-bound request found").
-        // 이제는 Rq 프록시가 연결할 "요청 스코프" 자체가 없다 → ScopeNotActiveException (V2 와 같음)
-        assertThatThrownBy(rq::getActor)
-                .isInstanceOf(ScopeNotActiveException.class);
+        // V6(122강)에서는 ScopeNotActiveException 이었다 (요청 스코프 Rq 를 만들 수 없음)
+        assertThat(rq.getActor()).isNull();
     }
 
     @Test
-    @DisplayName("필터가 setActor 를 부르지 않은 요청(비로그인)이면 getActor() 는 null — 401-1 은 이제 Rq 가 아니라 시큐리티가 (120·122강)")
-    void t5() {
-        RequestContextHolder.setRequestAttributes(newRequest());
+    @DisplayName("SecurityContext 는 스레드(= 요청)마다 따로 — 이 스레드의 회원이 다른 스레드에서 보이지 않는다 (124강)")
+    void t5() throws Exception {
+        authenticateAs(1, "user1", "유저1");
 
-        // 33~121강: 인증 정보가 없으면 getActor() 가 ServiceException 401-1 을 던졌다
-        assertThat(rq.getActor()).isNull();
+        // 서버는 요청마다 다른 스레드가 처리한다. 다른 스레드 = 다른 요청이라고 보고 같은 싱글톤 rq 로 물어본다
+        Member seenInOtherThread = CompletableFuture.supplyAsync(rq::getActor).get();
+
+        assertThat(seenInOtherThread).isNull();
+        assertThat(rq.getActor().getUsername()).isEqualTo("user1"); // 이 스레드에서는 그대로
     }
 
     // ===== 52강: getHeader / getCookieValue (필터가 인증 정보를 읽을 때 쓴다) =====

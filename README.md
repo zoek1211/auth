@@ -5356,6 +5356,108 @@ setAuthentication(member);   // 114강: 시큐리티에게도 알림
 **범위 밖 (123강~)**: `SecurityContext` 의 `SecurityUser` 로부터 `Member` 복원(회원 정보가 두 곳에 있는 문제), 익명 거절 시 생기는 `JSESSIONID`(세션 정책),
 `@PreAuthorize`, CORS, 쿠키 `Secure`·`SameSite`, 운영 로그 레벨 분리
 
+# V7 — 시큐리티 마무리: Principal 로 회원 복원 · Jackson · @WithUserDetails · 쿠키 · CORS (123~132강)
+
+> 4부 「스프링 시큐리티」 마지막 구간 · 스펙 [`SPEC-V7.md`](SPEC-V7.md) · 이슈 #70~#81.
+> V6 에서 시큐리티에게 인증 결과를 알렸으니, 이제 **시큐리티를 회원 정보의 유일한 출처**로 삼고 오류 JSON·테스트·설정·쿠키·CORS 를 정리합니다.
+
+## 091 · Rq.getActor() 는 시큐리티 Principal 로부터 회원 복원 (@RequestScope 제거)
+
+> 변경분: [`090...091`](https://github.com/zoek1211/auth/compare/090...091) · 강의 123~124강 · 강사 [`123`](https://github.com/jhs512/p-14181-2/tree/123)
+
+085(122강)에서 필터는 인증한 회원을 **두 곳**에 적었습니다: `rq.setActor(member)` 와 `SecurityContextHolder`(SecurityUser).
+`SecurityUser` 에는 id·username·name 이 다 있으니, `Rq.getActor()` 는 거기서 `Member` 를 **복원**하면 됩니다.
+그러면 Rq 에 요청별 값(`actor` 필드)이 사라지고, 35강의 조건대로 **다시 싱글톤**이 됩니다.
+
+**바꾼 점**
+- [`Rq`](https://github.com/zoek1211/auth/blob/091/src/main/java/com/back/global/rq/Rq.java)
+  - `@RequestScope`, `actor` 필드, `setActor()` 제거
+  - `getActor()` — `SecurityContextHolder` → `Authentication` → principal 이 `SecurityUser` 면 `new Member(id, username, name)`, 아니면 null
+  - 클래스 Javadoc: 스코프의 역사에 123강 한 줄 (요청 → 싱글톤 → 요청 → **다시 싱글톤**)
+- [`CustomAuthenticationFilter`](https://github.com/zoek1211/auth/blob/091/src/main/java/com/back/global/security/CustomAuthenticationFilter.java) — `rq.setActor(member)` 제거, 주석 정리
+- [`SecurityUser`](https://github.com/zoek1211/auth/blob/091/src/main/java/com/back/global/security/SecurityUser.java) — Javadoc 의 "나중에(123강)" 를 현재형으로
+- 테스트
+  - [`RqTest`](https://github.com/zoek1211/auth/blob/091/src/test/java/com/back/global/rq/RqTest.java) t1~t5 를 **새 계약으로** (아래 표)
+  - [`CustomAuthenticationFilterTest`](https://github.com/zoek1211/auth/blob/091/src/test/java/com/back/global/security/CustomAuthenticationFilterTest.java) t7 —
+    apiKey 로 인증해도 컨트롤러가 받는 회원은 DB 객체가 아니라 **사본**(`isNotSameAs`, apiKey null)
+
+| RqTest | 085 (요청 스코프) | 091 (싱글톤) |
+|---|---|---|
+| t1 | 주입된 rq 가 스코프 프록시 | 프록시가 **아님**, 빈은 하나, 필드는 `req`·`resp` 뿐 |
+| t2 | 요청이 다르면 실제 Rq 도 다르다 | `SecurityContext` 의 `SecurityUser`(DB 에 없는 id 999999)로부터 회원 복원 — DB 조회 없음 |
+| t3 | 요청 A 의 actor 가 요청 B 에서 안 보임 | 익명 인증(`"anonymousUser"`)이면 null |
+| t4 | 요청 밖 → `ScopeNotActiveException` | 요청 밖에서도 예외 없이 null |
+| t5 | `setActor` 안 된 요청 → null | 다른 스레드(= 다른 요청)에서는 이 스레드의 회원이 안 보임 (124강) |
+
+**핵심 코드**
+
+```java
+// Rq (091)
+@Component // 123강: 다시 싱글톤 (@RequestScope 제거)
+@RequiredArgsConstructor
+public class Rq {
+    private final HttpServletRequest req;   // "현재 요청" 프록시 (35강)
+    private final HttpServletResponse resp;
+
+    /** 시큐리티에 적힌 인증 정보(SecurityUser)로부터 회원을 복원. 비로그인이면 null */
+    public Member getActor() {
+        return Optional
+                // 124강: SecurityContext 는 요청(스레드)마다 따로 — 싱글톤 Rq 가 읽어도 "지금 요청" 의 인증 정보
+                .ofNullable(SecurityContextHolder.getContext().getAuthentication())
+                .map(Authentication::getPrincipal)
+                // 함정: 비로그인 요청에도 익명 인증(principal = 문자열 "anonymousUser")이 들어 있다 → 타입 확인
+                .filter(principal -> principal instanceof SecurityUser)
+                .map(principal -> (SecurityUser) principal)
+                .map(securityUser -> new Member(securityUser.getId(), securityUser.getUsername(), securityUser.getName()))
+                .orElse(null);
+    }
+}
+```
+
+```java
+// CustomAuthenticationFilter.authenticate (091) — 인증 성공 직후
+logger.debug("인증 성공 : " + member.getUsername());
+
+// 122강의 rq.setActor(member) 는 지웠다. 적는 곳은 시큐리티 한 곳
+setAuthentication(member);
+```
+
+**실행 확인**
+
+![비로그인 공개 API 200, apiKey 로 글 작성하면 복원한 회원(유저1)이 작성자, 내 정보는 복원한 id 로 다시 조회](docs/images/curl-rq-actor-from-principal.png)
+
+**코드 읽기 — 123강**
+- **정보의 출처는 하나로**. 같은 회원이 `Rq.actor` 와 `SecurityContext` 두 곳에 있으면, 한쪽만 바뀌는 날 둘이 어긋납니다.
+  시큐리티는 어차피 인가를 위해 `SecurityContext` 를 봐야 하므로, 그쪽을 기준으로 두고 Rq 는 **읽어서 변환만** 합니다.
+- **왜 `instanceof` 확인이 꼭 필요한가**. 우리 필터 뒤에 있는 시큐리티의 `AnonymousAuthenticationFilter` 는 인증 정보가 없는 요청에
+  principal 이 **문자열** `"anonymousUser"` 인 익명 인증을 넣습니다. 그냥 `(SecurityUser)` 로 형변환하면 공개 API 에서 `ClassCastException` 이 납니다.
+- **apiKey 로 인증해도 "사본"**. 085 에서는 apiKey 로 인증하면 필터가 DB 에서 읽은 회원 객체가 그대로 컨트롤러로 갔습니다(apiKey·가입일까지 채워짐).
+  이제는 인증 방식과 상관없이 id·username·name 만 있는 사본입니다. 컨트롤러는 이미 그렇게 쓰고 있었으므로(작성자 = id 참조, 내 정보 = id 로 재조회, 87강) 바뀌는 동작은 없습니다.
+- **Rq 의 스코프가 또 바뀌었는데 컨트롤러 코드는 그대로**. 33강에서 "회원 꺼내기" 를 `rq.getActor()` 한 곳에 모아 둔 덕분입니다.
+
+### 124강 · SecurityContext 는 요청마다 따로 (설명 강의)
+
+`SecurityContextHolder` 는 "이 요청을 보낸 사람이 누구인지" 적어 두는 **요청별 임시 메모장**입니다.
+
+| 단계 | SecurityContext |
+|---|---|
+| 1. 요청 도착 | 비어 있음 — 누구인지 모른다 |
+| 2. 인증 (`CustomAuthenticationFilter`) | 신분증(apiKey·JWT)을 확인하고 `SecurityUser` 를 적는다 (없으면 뒤의 필터가 익명 인증을 적는다) |
+| 3. 인가 (`AuthorizationFilter`) | 적힌 내용으로 "들어가도 되나" 판단 |
+| 4. 컨트롤러 (`rq.getActor()`) | 적힌 내용으로 회원 복원 (123강) |
+| 5. 응답 후 | 비운다 — 다음 요청은 처음부터 |
+
+기본 저장 방식은 **스레드별**(`ThreadLocal`)입니다. 톰캣은 요청 하나를 스레드 하나가 처리하므로 "스레드별 = 요청별" 이 되고,
+동시에 여러 요청이 와도 서로의 회원이 섞이지 않습니다. 그래서 싱글톤 Rq 가 `SecurityContextHolder` 를 읽어도 안전합니다.
+RqTest t5 는 다른 스레드에서 같은 rq 에 물어보면 null 이 나오는 것으로 이것을 보여 줍니다.
+
+**남은 문제** (125강 이후)
+- 필터·EntryPoint·AccessDeniedHandler 가 오류 JSON 을 **문자열 템플릿**으로 씁니다. msg 에 따옴표가 들어가면 깨진 JSON 이 됩니다.
+
+**확인**
+- `./gradlew test` — 138개 통과 (RqTest t1~t5 교체, 필터 t7 에 사본 확인 추가)
+- bootRun → curl (위 캡처), Postman CLI — requests 28 · assertions 34 · failed 0
+
 ---
 
 ## 자주 헷갈리는 점

@@ -1,12 +1,14 @@
 package com.back.global.rq;
 
 import com.back.domain.member.member.entity.Member;
+import com.back.global.security.SecurityUser;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
-import org.springframework.web.context.annotation.RequestScope;
 
 import java.util.Arrays;
 import java.util.Optional;
@@ -20,63 +22,60 @@ import java.util.Optional;
  * <p>34강: Rq 는 비즈니스 로직(서비스)이 아니라 <b>컨트롤러 수준의 중복</b>(요청에서 무언가 꺼내기)을 모으는 역할이다.
  * 그래서 서비스가 아니라 global/rq 에 두고, 컨트롤러(와 108강부터 인증 필터)에서만 쓴다.
  *
- * <h3>스코프의 역사: 요청 → 싱글톤 → 다시 요청 (31·35·122강)</h3>
+ * <h3>스코프의 역사: 요청 → 싱글톤 → 요청 → 다시 싱글톤 (31·35·122·123강)</h3>
  * <ul>
  *   <li>31~34강(025~026): {@code @RequestScope} — 요청마다 Rq 를 새로 만들었다.</li>
  *   <li>35강(029): Rq 가 요청별 값을 <b>필드에 저장하지 않으므로</b> 싱글톤이어도 됐다.
  *       주입된 {@link HttpServletRequest} 가 "현재 요청으로 연결해 주는" 프록시라, Rq 가 1개여도 요청끼리 섞이지 않았다.
  *       그때 남긴 주의: "요청별 값(예: actor)을 필드로 두는 순간 요청끼리 섞인다 → 그때는 다시 {@code @RequestScope}".</li>
- *   <li><b>122강(085): 바로 그 순간이 왔다.</b> 인증은 {@code CustomAuthenticationFilter} 가 하고, 그 결과(회원)를
- *       {@link #setActor} 로 Rq 의 {@code actor} <b>필드</b>에 넣어 둔다. 싱글톤이면 요청 A 의 회원이 요청 B 에 보인다 → 다시 {@code @RequestScope}.</li>
+ *   <li>122강(085): 바로 그 순간이 왔다. 필터가 인증한 회원을 Rq 의 {@code actor} <b>필드</b>에 넣었다 → {@code @RequestScope}.</li>
+ *   <li><b>123강(091)</b>: 그런데 필터는 같은 회원을 시큐리티({@code SecurityContextHolder})에도 적는다 — 같은 정보가 두 곳에.
+ *       {@link SecurityUser} 에 id·username·name 이 있으니 거기서 {@link Member} 를 <b>복원</b>하면 된다.
+ *       {@code actor} 필드가 사라지면 요청별 값이 없으므로 35강의 조건 그대로 다시 싱글톤.</li>
  * </ul>
  *
- * <p>{@code @RequestScope} 빈을 싱글톤(컨트롤러, 필터)에 주입하면 실제 Rq 대신 <b>스코프 프록시</b>가 들어간다.
- * 프록시의 메서드를 부르면 그 순간의 요청에 딸린 실제 Rq 로 넘긴다(없으면 그 요청용으로 만든다). (31~32강과 같은 원리)
- *
- * <p>이 동작은 {@code RqTest} 가 증명한다.
+ * <p>요청별 값은 Rq 가 아니라 {@code req}(요청 프록시)와 {@code SecurityContextHolder}(요청 스레드별 메모장, 124강)가 들고 있다.
+ * 이 동작은 {@code RqTest} 가 증명한다.
  */
-@RequestScope // 122강: actor 필드 = 요청마다 달라야 하는 값
-@Component
+@Component // 123강: 다시 싱글톤 (@RequestScope 제거)
 @RequiredArgsConstructor
 public class Rq {
     // 122강: 인증(apiKey·JWT 확인)은 이제 CustomAuthenticationFilter 의 일 → Rq 에는 MemberService 가 필요 없다.
     // (덤: 108강의 순환참조 고리 "필터 → Rq → MemberService" 중 Rq 쪽 고리가 사라졌다. 필터는 여전히 MemberService 를 쓴다)
 
-    // HttpServletRequest 도 프록시가 주입된다 — "호출 시점의 현재 요청" 으로 연결 (35강).
-    // Rq 자체가 요청 스코프가 된 지금은 없어도 되는 장치지만, 프록시 위에 프록시라도 결과는 같다
+    // HttpServletRequest 는 프록시가 주입된다 — "호출 시점의 현재 요청" 으로 연결 (35강). 싱글톤 Rq 가 요청별로 동작하는 이유
     private final HttpServletRequest req;
     // 48강: 요청마다 HttpServletRequest(받은 편지)와 HttpServletResponse(보낼 편지)가 한 쌍으로 생긴다.
     // 응답도 req 와 같은 원리로 "현재 요청의 응답"으로 연결되는 프록시가 주입된다.
     private final HttpServletResponse resp;
 
-    // 122강: 이 요청을 보낸 회원. CustomAuthenticationFilter 가 인증에 성공하면 넣어 둔다.
-    // 요청마다 다른 값 → 이 필드 때문에 Rq 는 @RequestScope 여야 한다
-    private Member actor;
-
     /**
-     * 현재 요청을 보낸 회원(actor). 인증은 {@code CustomAuthenticationFilter} 가 이미 끝냈고, 여기서는 꺼내기만 한다. (122강)
+     * 현재 요청을 보낸 회원(actor). 시큐리티에 적힌 인증 정보({@link SecurityUser})로부터 복원한다. (123강)
      *
-     * <p>33강~112강까지는 이 메서드가 헤더·쿠키를 읽고 apiKey·accessToken 으로 직접 인증했다(재발급 포함).
-     * 111강부터 같은 일을 필터가 먼저 하게 되자 <b>같은 인증이 두 번</b> 일어났다(재발급 쿠키도 2개).
-     * 이제 필터가 {@link #setActor} 로 넣어 둔 결과를 돌려줄 뿐이다 → 인증 로직은 필터 한 곳에만.
+     * <p>33강~112강까지는 이 메서드가 헤더·쿠키를 읽고 apiKey·accessToken 으로 직접 인증했다.
+     * 122강에서 인증을 필터로 넘기고 필터가 넣어 준 {@code actor} 필드를 돌려줬다.
+     * 123강: 필터는 이미 같은 회원을 {@code SecurityContextHolder} 에 적어 두었다(114~115강) → 거기서 읽으면 Rq 에 저장할 것이 없다.
      *
      * <p>로그인이 필요한 API 는 시큐리티 인가(120강, {@code /api/*}{@code /**} authenticated)가 컨트롤러 앞에서 막으므로,
      * 그런 컨트롤러에서 부르면 <b>null 이 아니다</b>. 공개 API(글 목록 등)에서 비로그인이면 null.
      *
-     * <p>토큰으로 인증된 경우 이 객체는 DB 에서 읽은 것이 아니라 payload(id·username·name)로 만든 "신분증 사본" 이다 (84·86강).
+     * <p>돌려주는 객체는 DB 에서 읽은 것이 아니라 id·username·name 만 채운 "신분증 사본" 이다 (84·86강과 같은 생성자).
+     * apiKey 로 인증한 경우에도 마찬가지 — 필터가 DB 에서 읽은 회원이 아니라 사본이 나온다.
      * 가입일 등 최신 정보가 필요하면 id 로 다시 조회한다 (87강, 내 정보).
      *
      * @return 인증된 회원, 인증 정보 없는 요청이면 null
      */
     public Member getActor() {
-        return actor;
-    }
-
-    /**
-     * 현재 요청의 회원을 기록한다. {@code CustomAuthenticationFilter} 가 인증에 성공했을 때만 부른다. (122강)
-     */
-    public void setActor(Member actor) {
-        this.actor = actor;
+        return Optional
+                // 124강: SecurityContext 는 요청(스레드)마다 따로 — 싱글톤 Rq 가 읽어도 "지금 요청" 의 인증 정보다
+                .ofNullable(SecurityContextHolder.getContext().getAuthentication()) // 요청 밖 등 아무도 안 적었으면 null
+                .map(Authentication::getPrincipal)
+                // 함정: 비로그인 요청도 null 이 아니다. 우리 필터 뒤의 AnonymousAuthenticationFilter 가
+                // principal 이 문자열 "anonymousUser" 인 익명 인증을 넣어 둔다 → 타입을 확인해야 공개 API 에서 ClassCastException 이 안 난다
+                .filter(principal -> principal instanceof SecurityUser)
+                .map(principal -> (SecurityUser) principal)
+                .map(securityUser -> new Member(securityUser.getId(), securityUser.getUsername(), securityUser.getName()))
+                .orElse(null);
     }
 
     /**

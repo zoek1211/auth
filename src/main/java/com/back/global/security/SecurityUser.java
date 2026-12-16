@@ -10,7 +10,7 @@ import java.util.Collection;
  * 시큐리티에게 알려 줄 "인증된 회원" 정보. (115강)
  *
  * <p>시큐리티 기본 {@link User} 에는 username·password·권한만 있다. 우리 회원의 <b>id</b> 와 <b>name</b> 을 담을 곳이 없어서
- * 상속해 두 칸을 더한다. (나중에 컨트롤러가 이 객체로부터 회원을 복원할 때 쓴다 — 123강)
+ * 상속해 두 칸을 더한다. 123강부터 {@code Rq.getActor()} 가 이 두 칸과 username 으로 회원을 복원한다.
  *
  * <p>비밀번호 칸은 항상 {@code ""} 다. 시큐리티가 이 객체로 인증(비밀번호 비교)을 하는 게 아니다 —
  * 신원 확인은 {@link CustomAuthenticationFilter} 가 우리 방식(apiKey·JWT)으로 이미 끝냈고,
