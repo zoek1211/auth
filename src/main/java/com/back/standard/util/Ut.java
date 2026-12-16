@@ -5,6 +5,8 @@ import io.jsonwebtoken.ClaimsBuilder;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
@@ -93,6 +95,37 @@ public class Ut {
                 return new LinkedHashMap<>(claims);
             } catch (JwtException | IllegalArgumentException e) {
                 return null;
+            }
+        }
+    }
+
+    /**
+     * 객체 → JSON 문자열. 어디서든 {@code ObjectMapper} 를 주입받지 않고 한 줄로. (126강)
+     *
+     * <p>125강에서 필터·시큐리티 핸들러가 각각 {@code ObjectMapper} 를 주입받았다. JSON 으로 바꾸고 싶을 때마다
+     * 필드를 하나씩 늘리는 대신, jwt 처럼 {@code Ut.json.toString(obj)} 로 부른다.
+     */
+    public static class json {
+        // 126강: 일단 직접 만든다. Jackson 설정(application.yml)이 적용되지 않은 "날것" 이라는 문제는 127강에서
+        private static final ObjectMapper objectMapper = new ObjectMapper();
+
+        /** 객체를 JSON 문자열로. 직렬화할 수 없으면 null */
+        public static String toString(Object object) {
+            return toString(object, null);
+        }
+
+        /**
+         * 객체를 JSON 문자열로. 직렬화할 수 없으면 {@code defaultValue}.
+         *
+         * <p>강사 코드는 {@code catch (Exception e)} 로 모든 예외를 기본값으로 바꾼다. 여기서는 jwt.payload 와 같은 원칙으로
+         * Jackson 의 직렬화 실패({@link JacksonException})만 기본값으로 바꾼다. 그 밖의 예외(코드 버그)는 숨기지 않는다.
+         * (Jackson 3 의 JacksonException 은 언체크 예외라 catch 하지 않아도 컴파일은 된다 — 일부러 잡는 것)
+         */
+        public static String toString(Object object, String defaultValue) {
+            try {
+                return objectMapper.writeValueAsString(object);
+            } catch (JacksonException e) {
+                return defaultValue;
             }
         }
     }

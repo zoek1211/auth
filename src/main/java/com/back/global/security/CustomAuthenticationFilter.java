@@ -5,6 +5,7 @@ import com.back.domain.member.member.service.MemberService;
 import com.back.global.exception.ServiceException;
 import com.back.global.rq.Rq;
 import com.back.global.rsData.RsData;
+import com.back.standard.util.Ut;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -18,7 +19,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
-import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.util.Collection;
@@ -70,9 +70,7 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
     // 111강: 토큰 해석(payload)·apiKey 조회·토큰 발급
     // 주의: 필터 → MemberService → PasswordEncoder 로 의존이 이어진다 → PasswordEncoder 를 SecurityConfig 에 두면 순환 → AppConfig 에 (108-2)
     private final MemberService memberService;
-    // 125강: 오류 JSON 을 손으로 쓰지 않고 Jackson 으로. 스프링 부트가 미리 만들어 둔 ObjectMapper 빈을 주입받는다
-    // (Spring Boot 4 = Jackson 3 → 패키지가 com.fasterxml.jackson 이 아니라 tools.jackson)
-    private final ObjectMapper objectMapper;
+    // 125강에는 ObjectMapper 를 주입받았다. 126강: Ut.json.toString 으로 바꿔 필드가 필요 없다
 
     /**
      * 요청마다 한 번 실행된다. 인증을 시도하고, 통과하면 {@code filterChain.doFilter} 로 다음 필터 → ... → 컨트롤러로 넘긴다.
@@ -238,15 +236,16 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
      * (강사 코드는 {@code application/json} 만 지정)
      *
      * <p>112~124강은 문자열 템플릿으로 JSON 을 만들었다. 템플릿은 값을 <b>그대로 끼워 넣을 뿐</b>이라
-     * msg 에 따옴표·역슬래시·줄바꿈이 있으면 깨진 JSON 이 된다(테스트 t11). 125강: Jackson 이 {@link RsData} 를 직렬화한다.
+     * msg 에 따옴표·역슬래시·줄바꿈이 있으면 깨진 JSON 이 된다(테스트 t11). 125강: Jackson 이 {@link RsData} 를 직렬화한다 (126강부터 {@code Ut.json}).
      * 덤으로 컨트롤러 오류 응답(GlobalExceptionHandler → RsData)과 <b>모양이 같아진다</b> — {@code data: null} 키까지.
      */
     private void writeErrorResponse(HttpServletResponse response, RsData<Void> rsData) throws IOException {
         response.setStatus(rsData.statusCode());               // "401-3" → 401
         response.setContentType("application/json;charset=UTF-8");
         // RsData 의 statusCode 는 @JsonIgnore 라 JSON 에 나오지 않는다 (HTTP 상태로 이미 전달)
+        // 126강: 주입받은 ObjectMapper 대신 Ut.json (125강 → 126강)
         response.getWriter().write(
-                objectMapper.writeValueAsString(rsData)
+                Ut.json.toString(rsData)
         );
     }
 }

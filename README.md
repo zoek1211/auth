@@ -5560,6 +5560,73 @@ private final ObjectMapper objectMapper; // 125-3
 - `./gradlew test` — 141개 통과 (+1)
 - bootRun → curl (위 캡처)
 
+## 094 · Ut.json.toString — 어디서든 JSON 화
+
+> 변경분: [`093...094`](https://github.com/zoek1211/auth/compare/093...094) · 강의 126강 · 강사 [`126`](https://github.com/jhs512/p-14181-2/tree/126)
+
+092·093 에서 JSON 이 필요한 클래스마다 `ObjectMapper` 필드를 하나씩 늘렸습니다. 126강은 `Ut.jwt` 처럼 `Ut.json.toString(obj)` 하나로 모읍니다.
+필터·`SecurityConfig` 의 `ObjectMapper` 필드는 사라집니다.
+
+**바꾼 점**
+- [`Ut`](https://github.com/zoek1211/auth/blob/094/src/main/java/com/back/standard/util/Ut.java) — `Ut.json` 중첩 클래스
+  - `private static final ObjectMapper objectMapper = new ObjectMapper()` (126강: 일단 직접 생성)
+  - `toString(Object)` / `toString(Object, String defaultValue)` — 직렬화 실패(`JacksonException`)면 기본값
+- [`CustomAuthenticationFilter`](https://github.com/zoek1211/auth/blob/094/src/main/java/com/back/global/security/CustomAuthenticationFilter.java),
+  [`SecurityConfig`](https://github.com/zoek1211/auth/blob/094/src/main/java/com/back/global/security/SecurityConfig.java) — `ObjectMapper` 필드 제거, `Ut.json.toString(...)`
+- [`UtTest`](https://github.com/zoek1211/auth/blob/094/src/test/java/com/back/standard/util/UtTest.java) (새 파일, 스프링 없는 단위 테스트)
+  - t1 `RsData` → `{"resultCode":...,"msg":...,"data":null}` / t2 따옴표·역슬래시·줄바꿈 이스케이프 / t3 직렬화 실패 → 기본값·null
+
+**핵심 코드**
+
+```java
+// Ut (094)
+public static class json {
+    // 126강: 일단 직접 만든다. 스프링 부트의 Jackson 설정이 적용되지 않은 "날것" (→ 127강)
+    private static final ObjectMapper objectMapper = new ObjectMapper();
+
+    public static String toString(Object object) {
+        return toString(object, null);
+    }
+
+    public static String toString(Object object, String defaultValue) {
+        try {
+            return objectMapper.writeValueAsString(object);
+        } catch (JacksonException e) { // 강사 코드는 Exception — 직렬화 실패만 기본값으로 (아래)
+            return defaultValue;
+        }
+    }
+}
+```
+
+```java
+// CustomAuthenticationFilter.writeErrorResponse (094)
+response.getWriter().write(
+        Ut.json.toString(rsData) // 125강의 objectMapper.writeValueAsString(rsData)
+);
+```
+
+**실행 확인**
+
+![security 패키지에서 ObjectMapper 필드가 사라지고 Ut.json 만 남음, UtTest 3개 통과, 응답은 093 과 같음](docs/images/ut-json.png)
+
+**코드 읽기 — 126강**
+- **주입 대신 static 유틸**. 주입은 "이 클래스가 무엇에 의존하는지" 가 생성자에 드러난다는 장점이 있지만, JSON 변환처럼 어디서나 쓰는 기능을
+  클래스마다 주입받으면 필드·생성자가 불어납니다. `Ut.jwt`(66강)와 같은 판단입니다.
+- **왜 `catch (Exception e)` 가 아니라 `JacksonException` 만?** (강의와 다른 점) 모든 예외를 기본값(null)으로 바꾸면, 코드 버그(NPE 등)도
+  "JSON 이 null" 로 둔갑해 원인을 찾기 어렵습니다. 바로 다음 127강에서 `objectMapper` 가 static 필드에 **나중에 주입**되는 구조로 바뀌는데,
+  주입 전에 부르면 NPE 입니다. 그 NPE 를 삼키지 않으려는 것입니다. 71강 `Ut.jwt.payload` 와 같은 원칙입니다.
+- **Jackson 3 의 기본값 변화**: t3 을 처음에는 "속성이 하나도 없는 `new Object()`" 로 썼는데 실패하지 않고 `{}` 가 나왔습니다.
+  Jackson 2 는 `FAIL_ON_EMPTY_BEANS` 가 기본으로 켜져 예외였지만 Jackson 3 은 꺼져 있습니다. 그래서 "자기 자신을 담은 Map" 으로 바꿨고,
+  이것은 중첩 깊이 제한(Jackson 3 기본 500)에 걸려 `StreamConstraintsException` 이 납니다(실행해서 확인).
+
+**남은 문제** (127강)
+- `new ObjectMapper()` 는 스프링 부트가 `application.yml`(`spring.jackson.*`)로 설정한 `ObjectMapper` 와 **다른 객체**입니다.
+  컨트롤러 응답(스프링의 것)과 필터 응답(Ut 의 것)의 직렬화 규칙이 달라질 수 있습니다.
+
+**확인**
+- `./gradlew test` — 144개 통과 (+3, UtTest)
+- bootRun → curl (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점

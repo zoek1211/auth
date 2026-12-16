@@ -1,0 +1,46 @@
+package com.back.standard.util;
+
+import com.back.global.rsData.RsData;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.util.HashMap;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * {@link Ut.json} 테스트. (126강, 강의에 없는 테스트)
+ *
+ * <p>126강의 {@code Ut.json} 은 {@code new ObjectMapper()} 를 스스로 만들므로 스프링 없이 실행되는 순수 단위 테스트다.
+ */
+public class UtTest {
+    @Test
+    @DisplayName("Ut.json.toString(RsData) — 필터·시큐리티 핸들러가 쓰는 오류 JSON 모양 (126강)")
+    void t1() {
+        String json = Ut.json.toString(new RsData<Void>("401-1", "로그인 후 이용해주세요."));
+
+        // 레코드 컴포넌트 순서대로, statusCode 는 @JsonIgnore 로 빠진다
+        assertThat(json).isEqualTo("{\"resultCode\":\"401-1\",\"msg\":\"로그인 후 이용해주세요.\",\"data\":null}");
+    }
+
+    @Test
+    @DisplayName("따옴표·역슬래시·줄바꿈은 이스케이프된다 — 문자열 템플릿이 못 하던 일 (125~126강)")
+    void t2() {
+        String json = Ut.json.toString(Map.of("msg", "\"a\" \\ \n"));
+
+        assertThat(json).isEqualTo("{\"msg\":\"\\\"a\\\" \\\\ \\n\"}");
+    }
+
+    @Test
+    @DisplayName("직렬화할 수 없는 객체(자기 자신을 담은 Map)면 기본값, 기본값을 안 주면 null (126강)")
+    void t3() {
+        // 자기 자신을 담은 Map → JSON 으로 끝없이 중첩된다. Jackson 3 은 중첩 깊이 제한(기본 500)을 넘으면 StreamConstraintsException(JacksonException 의 한 종류)
+        // (참고: Jackson 2 에서는 속성이 없는 new Object() 도 실패했지만, Jackson 3 은 FAIL_ON_EMPTY_BEANS 기본값이 꺼져 "{}" 가 된다)
+        Map<String, Object> selfReferencing = new HashMap<>();
+        selfReferencing.put("self", selfReferencing);
+
+        assertThat(Ut.json.toString(selfReferencing, "{}")).isEqualTo("{}");
+        assertThat(Ut.json.toString(selfReferencing)).isNull();
+    }
+}
