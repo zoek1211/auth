@@ -5985,6 +5985,71 @@ private List<String> getAuthoritiesAsStringList() {
 - `./gradlew test` — 155개 통과 (+4)
 - bootRun → 시작 로그에서 `customUserDetailsService` 사용 확인, 관리자 API 는 apiKey 헤더로 그대로 200 (curl)
 
+## 100 · 나머지 테스트에도 @WithUserDetails
+
+> 변경분: [`099...100`](https://github.com/zoek1211/auth/compare/099...100) · 강의 130강 · 강사 [`130-3`](https://github.com/jhs512/p-14181-2/tree/130-3)
+
+099 의 방식을 글·댓글·회원·관리자 테스트에 넓힙니다. 기준은 하나입니다.
+**"그 회원으로 행동하기만 하면 되는 테스트"** 는 `@WithUserDetails`, **"인증 방식 자체를 검증하는 테스트"** 는 헤더·쿠키를 그대로 둡니다.
+
+**바꾼 점** (테스트 19개, 테스트 수는 그대로 155)
+
+| 파일 | `@WithUserDetails` 로 바꾼 테스트 |
+|---|---|
+| [`ApiV1AdmMemberControllerTest`](https://github.com/zoek1211/auth/blob/100/src/test/java/com/back/domain/member/member/controller/ApiV1AdmMemberControllerTest.java) | t2·t5 `admin`, t3·t4 `user1`(권한 없음 403-1) — `apiKeyOf()` 도우미 삭제 |
+| [`ApiV1MemberControllerTest`](https://github.com/zoek1211/auth/blob/100/src/test/java/com/back/domain/member/member/controller/ApiV1MemberControllerTest.java) | t8 내 정보 `user1` |
+| [`ApiV1AdmPostControllerTest`](https://github.com/zoek1211/auth/blob/100/src/test/java/com/back/domain/post/post/controller/ApiV1AdmPostControllerTest.java) | t1 글 수 `admin` |
+| [`ApiV1PostControllerTest`](https://github.com/zoek1211/auth/blob/100/src/test/java/com/back/domain/post/post/controller/ApiV1PostControllerTest.java) | t1·t7·t8·t9 작성, t2 수정·t3 삭제(작성자 `user1`), t16·t18 남의 글(`user2`) |
+| [`ApiV1PostCommentControllerTest`](https://github.com/zoek1211/auth/blob/100/src/test/java/com/back/domain/post/postComment/controller/ApiV1PostCommentControllerTest.java) | t3 삭제·t4 수정(댓글 작성자 `user1`), t5 작성, t9·t10 남의 댓글(`user1`) |
+
+- "작성자의 apiKey 로" 요청하던 테스트(글·댓글 수정·삭제)는 작성자를 `user1` 로 고정하는 대신, **그 전제를 테스트 안에서 확인**합니다
+  (`assertThat(post.getAuthor().getUsername()).isEqualTo("user1")`). 샘플 데이터가 바뀌면 이 줄이 먼저 알려 줍니다.
+
+**그대로 둔 테스트** — 필터를 지나야 의미가 있다
+
+| 무엇을 검증하나 | 예 |
+|---|---|
+| 인증 수단·우선순위 | 헤더 vs 쿠키(51강), `Bearer {apiKey} {accessToken}` 의 토큰 우선(81강), 쿠키 accessToken 만(122강) |
+| 인증 실패 | 401-2(Bearer 형식 아님), 401-3(없는 apiKey) |
+| 재발급 | 무효 토큰 + apiKey → 새 토큰 헤더·쿠키(88강) |
+| "인증 수단의 주인 = 작성자" | 글 t10·댓글 t6 (apiKey 주인), 글 t23·t24 (토큰 주인) |
+| 흐름 | 가입 → 로그인 → 받은 apiKey 로 글 작성, 로그인 쿠키 → 내 정보 |
+| 관리자 글 수 t2 | 일반 회원 403-1 과 비로그인 401-1 을 한 테스트에서 비교 |
+
+**핵심 코드**
+
+```java
+// ApiV1PostControllerTest.t2 (100)
+@Test
+@DisplayName("글 수정")
+@WithUserDetails("user1") // 130-3: 인증 헤더 대신 "이미 인증된 상태"
+void t2() throws Exception {
+    int id = 1;
+    Post post = postService.findById(id).get();
+    // 27강: 수정은 작성자 본인만 → 아래 @WithUserDetails("user1") 이 작성자 본인이라는 전제를 확인
+    assertThat(post.getAuthor().getUsername()).isEqualTo("user1");
+
+    mvc.perform(put("/api/v1/posts/" + id)  // 099 까지: .header("Authorization", "Bearer " + actorApiKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(...))
+    ...
+}
+```
+
+**실행 확인**
+
+![파일별 @WithUserDetails 와 헤더·쿠키 테스트 수, 전체 155개 통과, 바꾼 모양과 그대로 둔 기준](docs/images/with-user-details-rest.png)
+
+**코드 읽기 — 130강**
+- **보일러플레이트가 줄면 테스트의 주제가 보인다**. "글 수정" 테스트의 주제는 수정 결과인데, 앞의 세 줄(회원 조회·apiKey·헤더)은 주제와 무관한 준비였습니다.
+- **`@WithUserDetails` 는 필터를 건너뛴다**. 그래서 이것만 쓰면 apiKey·JWT 인증이 고장 나도 테스트가 통과할 수 있습니다.
+  인증 방식을 검증하는 테스트를 헤더·쿠키 그대로 남겨 두는 이유입니다(위 표). 둘이 역할을 나눠 맡는 셈입니다.
+- **권한(인가) 테스트는 바꿔도 된다**: "user1 이 관리자 API 에 오면 403" 은 인증 방식과 상관없이 **누구인가**만 중요합니다.
+  `SecurityContext` 에 `user1`(권한 없음)이 있으면 시큐리티가 막는지를 보는 것이라 `@WithUserDetails("user1")` 로 충분합니다.
+
+**확인**
+- `./gradlew test` — 155개 통과 (테스트 수 변화 없음)
+
 ---
 
 ## 자주 헷갈리는 점

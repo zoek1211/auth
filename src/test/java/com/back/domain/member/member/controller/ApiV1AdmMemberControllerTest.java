@@ -41,10 +41,7 @@ public class ApiV1AdmMemberControllerTest {
     @Autowired
     private MockMvc mvc;
 
-    /** 테스트용: 샘플 회원의 apiKey (test 프로필에서는 username 과 같지만, 그 사실에 기대지 않고 DB 에서 읽는다) */
-    private String apiKeyOf(String username) {
-        return memberService.findByUsername(username).get().getApiKey();
-    }
+    // 130-3: 회원별 apiKey 를 꺼내던 apiKeyOf(username) 도우미는 @WithUserDetails 로 바뀌어 필요 없어졌다
 
     @Test
     @DisplayName("다건조회 → 200, MemberWithUsernameDto 목록 (90강)")
@@ -81,13 +78,13 @@ public class ApiV1AdmMemberControllerTest {
 
     @Test
     @DisplayName("단건조회 → 200, MemberWithUsernameDto (92강)")
+    @WithUserDetails("admin") // 130-3: 인증 헤더 대신 "이미 인증된 상태"
     void t2() throws Exception {
         int id = 1;
 
         ResultActions resultActions = mvc
                 .perform(
                         get("/api/v1/adm/members/" + id)
-                                .header("Authorization", "Bearer " + apiKeyOf("admin"))
                 )
                 .andDo(print());
 
@@ -106,11 +103,11 @@ public class ApiV1AdmMemberControllerTest {
 
     @Test
     @DisplayName("단건조회, 없는 id → 404-1 (GlobalExceptionHandler, 강의에 없음)")
+    @WithUserDetails("admin") // 130-3: 인증 헤더 대신 "이미 인증된 상태"
     void t5() throws Exception {
         mvc
                 .perform(
                         get("/api/v1/adm/members/" + Integer.MAX_VALUE)
-                                .header("Authorization", "Bearer " + apiKeyOf("admin"))
                 )
                 .andDo(print())
                 .andExpect(handler().methodName("getItem"))
@@ -126,11 +123,11 @@ public class ApiV1AdmMemberControllerTest {
 
     @Test
     @DisplayName("다건조회, 일반 회원 → 403-1 권한이 없습니다. — 시큐리티 AccessDeniedHandler 가, 컨트롤러에 가기 전에 (93강 → 119강)")
+    @WithUserDetails("user1") // 130-3: 인증 헤더 대신 "이미 인증된 상태". 일반 회원 = 권한(인가) 테스트, 인증 방식과 무관
     void t3() throws Exception {
         mvc
                 .perform(
                         get("/api/v1/adm/members")
-                                .header("Authorization", "Bearer " + apiKeyOf("user1"))
                 )
                 .andDo(print())
                 // 93강에는 컨트롤러 안에서 거절했다(handler = getItems). 이제 시큐리티의 인가 필터가 먼저 막는다
@@ -142,11 +139,11 @@ public class ApiV1AdmMemberControllerTest {
 
     @Test
     @DisplayName("단건조회, 일반 회원 → 403-1, 컨트롤러에 가지 않는다 (93강 → 119강)")
+    @WithUserDetails("user1") // 130-3: 인증 헤더 대신 "이미 인증된 상태". 일반 회원
     void t4() throws Exception {
         mvc
                 .perform(
                         get("/api/v1/adm/members/1")
-                                .header("Authorization", "Bearer " + apiKeyOf("user1"))
                 )
                 .andDo(print())
                 .andExpect(result -> assertThat(result.getHandler()).isNull())

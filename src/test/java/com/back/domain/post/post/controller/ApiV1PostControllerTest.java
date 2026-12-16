@@ -14,6 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.security.test.context.support.WithUserDetails;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,11 +48,11 @@ public class ApiV1PostControllerTest {
 
     @Test
     @DisplayName("글 작성")
+    @WithUserDetails("user1") // 130-3: 인증 헤더 대신 "이미 인증된 상태"
     void t1() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
                         post("/api/v1/posts")
-                                .header("Authorization", "Bearer " + apiKeyOf("user1"))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -83,11 +84,11 @@ public class ApiV1PostControllerTest {
 
     @Test
     @DisplayName("글 작성, without title")
+    @WithUserDetails("user1") // 130-3: 인증 헤더 대신 "이미 인증된 상태"
     void t7() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
                         post("/api/v1/posts")
-                                .header("Authorization", "Bearer " + apiKeyOf("user1"))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -111,11 +112,11 @@ public class ApiV1PostControllerTest {
 
     @Test
     @DisplayName("글 작성, without content")
+    @WithUserDetails("user1") // 130-3: 인증 헤더 대신 "이미 인증된 상태"
     void t8() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
                         post("/api/v1/posts")
-                                .header("Authorization", "Bearer " + apiKeyOf("user1"))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -139,6 +140,7 @@ public class ApiV1PostControllerTest {
 
     @Test
     @DisplayName("글 작성, with wrong json syntax")
+    @WithUserDetails("user1") // 130-3: 인증 헤더 대신 "이미 인증된 상태"
     void t9() throws Exception {
 
         String wrongJsonBody = """
@@ -150,7 +152,6 @@ public class ApiV1PostControllerTest {
         ResultActions resultActions = mvc
                 .perform(
                         post("/api/v1/posts")
-                                .header("Authorization", "Bearer " + apiKeyOf("user1"))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(wrongJsonBody)
                 )
@@ -334,17 +335,16 @@ public class ApiV1PostControllerTest {
 
     @Test
     @DisplayName("글 수정")
+    @WithUserDetails("user1") // 130-3: 인증 헤더 대신 "이미 인증된 상태"
     void t2() throws Exception {
         int id = 1;
-        // 27강: 수정은 작성자 본인만 가능 → 그 글 작성자의 apiKey 로 요청한다.
+        // 27강: 수정은 작성자 본인만 가능 → 그 글 작성자(user1)로 인증된 상태에서 요청한다 (130-3).
         Post post = postService.findById(id).get();
-        Member actor = post.getAuthor();
-        String actorApiKey = actor.getApiKey();
+        assertThat(post.getAuthor().getUsername()).isEqualTo("user1"); // 아래 @WithUserDetails("user1") 이 작성자 본인이라는 전제를 확인
 
         ResultActions resultActions = mvc
                 .perform(
                         put("/api/v1/posts/" + id)
-                                .header("Authorization", "Bearer " + actorApiKey)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -367,6 +367,7 @@ public class ApiV1PostControllerTest {
 
     @Test
     @DisplayName("글 수정, without permission → 403-1 {id}번 글 수정 권한이 없습니다. 글은 바뀌지 않는다 (38강)")
+    @WithUserDetails("user2") // 130-3: 인증 헤더 대신 "이미 인증된 상태". 작성자가 아닌 회원
     void t16() throws Exception {
         int id = 1; // 1번 글 작성자 = user1 (BaseInitData)
 
@@ -374,7 +375,6 @@ public class ApiV1PostControllerTest {
                 .perform(
                         put("/api/v1/posts/" + id)
                                 // user2 는 로그인(인증)은 된 회원이지만 1번 글의 작성자가 아니다.
-                                .header("Authorization", "Bearer " + apiKeyOf("user2"))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -423,17 +423,16 @@ public class ApiV1PostControllerTest {
 
     @Test
     @DisplayName("글 삭제")
+    @WithUserDetails("user1") // 130-3: 인증 헤더 대신 "이미 인증된 상태"
     void t3() throws Exception {
         int id = 1;
-        // 28강: 삭제도 작성자 본인만 → 그 글 작성자의 apiKey 로 요청
+        // 28강: 삭제도 작성자 본인만 → 그 글 작성자(user1)로 인증된 상태에서 요청 (130-3)
         Post post = postService.findById(id).get();
-        Member actor = post.getAuthor();
-        String actorApiKey = actor.getApiKey();
+        assertThat(post.getAuthor().getUsername()).isEqualTo("user1"); // 아래 @WithUserDetails("user1") 이 작성자 본인이라는 전제를 확인
 
         ResultActions resultActions = mvc
                 .perform(
                         delete("/api/v1/posts/" + id)
-                                .header("Authorization", "Bearer " + actorApiKey)
                 )
                 .andDo(print());
 
@@ -452,13 +451,13 @@ public class ApiV1PostControllerTest {
 
     @Test
     @DisplayName("글 삭제, without permission → 403-2 {id}번 글 삭제 권한이 없습니다. 글은 남아 있다 (36·38강)")
+    @WithUserDetails("user2") // 130-3: 인증 헤더 대신 "이미 인증된 상태". 작성자가 아닌 회원
     void t18() throws Exception {
         int id = 1; // 1번 글 작성자 = user1
 
         ResultActions resultActions = mvc
                 .perform(
                         delete("/api/v1/posts/" + id)
-                                .header("Authorization", "Bearer " + apiKeyOf("user2"))
                 )
                 .andDo(print());
 

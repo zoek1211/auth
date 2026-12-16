@@ -14,6 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.security.test.context.support.WithUserDetails;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -293,14 +294,13 @@ public class ApiV1MemberControllerTest {
 
     @Test
     @DisplayName("내 정보 → 200, 본문 = MemberWithUsernameDto 그대로 (91강: RsData 없이, username 추가 / apiKey 없음)")
+    @WithUserDetails("user1") // 130-3: 인증 헤더 대신 "이미 인증된 상태" — 응답 비교용 actor 는 DB 에서 그대로 읽는다
     void t8() throws Exception {
         Member actor = memberService.findByUsername("user1").get();
-        String actorApiKey = actor.getApiKey();
 
         ResultActions resultActions = mvc
                 .perform(
                         get("/api/v1/members/me")
-                                .header("Authorization", "Bearer " + actorApiKey)
                 )
                 .andDo(print());
 

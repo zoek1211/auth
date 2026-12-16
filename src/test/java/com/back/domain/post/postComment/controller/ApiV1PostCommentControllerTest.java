@@ -1,6 +1,5 @@
 package com.back.domain.post.postComment.controller;
 
-import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
 import com.back.domain.post.post.entity.Post;
 import com.back.domain.post.post.service.PostService;
@@ -13,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.security.test.context.support.WithUserDetails;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -105,19 +105,18 @@ public class ApiV1PostCommentControllerTest {
 
     @Test
     @DisplayName("댓글 삭제")
+    @WithUserDetails("user1") // 130-3: 인증 헤더 대신 "이미 인증된 상태"
     void t3() throws Exception {
         int postId = 1;
         int id = 1;
-        // 30강: 삭제는 댓글 작성자 본인만 → 그 댓글 작성자의 apiKey 로 요청
+        // 30강: 삭제는 댓글 작성자 본인만 → 그 댓글 작성자(user1)로 인증된 상태에서 요청 (130-3)
         Post post = postService.findById(postId).get();
         PostComment postComment = post.findCommentById(id).get();
-        Member actor = postComment.getAuthor();
-        String actorApiKey = actor.getApiKey();
+        assertThat(postComment.getAuthor().getUsername()).isEqualTo("user1"); // 아래 @WithUserDetails("user1") 이 작성자 본인이라는 전제를 확인
 
         ResultActions resultActions = mvc
                 .perform(
                         delete("/api/v1/posts/%d/comments/%d".formatted(postId, id))
-                                .header("Authorization", "Bearer " + actorApiKey)
                 )
                 .andDo(print());
 
@@ -131,19 +130,18 @@ public class ApiV1PostCommentControllerTest {
 
     @Test
     @DisplayName("댓글 수정")
+    @WithUserDetails("user1") // 130-3: 인증 헤더 대신 "이미 인증된 상태"
     void t4() throws Exception {
         int postId = 1;
         int id = 1;
         // 30강: 수정도 댓글 작성자 본인만
         Post post = postService.findById(postId).get();
         PostComment postComment = post.findCommentById(id).get();
-        Member actor = postComment.getAuthor();
-        String actorApiKey = actor.getApiKey();
+        assertThat(postComment.getAuthor().getUsername()).isEqualTo("user1"); // 아래 @WithUserDetails("user1") 이 작성자 본인이라는 전제를 확인
 
         ResultActions resultActions = mvc
                 .perform(
                         put("/api/v1/posts/%d/comments/%d".formatted(postId, id))
-                                .header("Authorization", "Bearer " + actorApiKey)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -163,16 +161,14 @@ public class ApiV1PostCommentControllerTest {
 
     @Test
     @DisplayName("댓글 작성")
+    @WithUserDetails("user1") // 130-3: 인증 헤더 대신 "이미 인증된 상태"
     void t5() throws Exception {
         int postId = 1;
-        // 29강: 헤더 apiKey 의 주인이 작성자가 된다.
-        Member actor = memberService.findByUsername("user1").get();
-        String actorApiKey = actor.getApiKey();
+        // 29강: 인증된 회원이 작성자가 된다. (apiKey 주인 = 작성자는 t6 이 헤더로 확인)
 
         ResultActions resultActions = mvc
                 .perform(
                         post("/api/v1/posts/%d/comments".formatted(postId))
-                                .header("Authorization", "Bearer " + actorApiKey)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -282,6 +278,7 @@ public class ApiV1PostCommentControllerTest {
 
     @Test
     @DisplayName("댓글 수정, without permission → 403-1 {id}번 댓글 수정 권한이 없습니다. 내용은 그대로 (39강)")
+    @WithUserDetails("user1") // 130-3: 인증 헤더 대신 "이미 인증된 상태". 댓글 작성자가 아닌 회원
     void t9() throws Exception {
         int postId = 1;
         int id = 3; // 댓글 1-3 의 작성자 = user2 (BaseInitData)
@@ -290,7 +287,6 @@ public class ApiV1PostCommentControllerTest {
                 .perform(
                         put("/api/v1/posts/%d/comments/%d".formatted(postId, id))
                                 // user1 은 1번 "글"의 작성자지만, 3번 "댓글"의 작성자는 아니다.
-                                .header("Authorization", "Bearer " + apiKeyOf("user1"))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
                                         {
@@ -312,6 +308,7 @@ public class ApiV1PostCommentControllerTest {
 
     @Test
     @DisplayName("댓글 삭제, without permission → 403-2 {id}번 댓글 삭제 권한이 없습니다. 글 작성자여도 (36·39강)")
+    @WithUserDetails("user1") // 130-3: 인증 헤더 대신 "이미 인증된 상태". 글 작성자지만 댓글 작성자는 아님
     void t10() throws Exception {
         int postId = 1;
         int id = 3; // 작성자 user2
@@ -319,7 +316,6 @@ public class ApiV1PostCommentControllerTest {
         ResultActions resultActions = mvc
                 .perform(
                         delete("/api/v1/posts/%d/comments/%d".formatted(postId, id))
-                                .header("Authorization", "Bearer " + apiKeyOf("user1")) // 글 작성자
                 )
                 .andDo(print());
 

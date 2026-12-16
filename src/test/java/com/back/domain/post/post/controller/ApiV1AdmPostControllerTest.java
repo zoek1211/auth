@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.security.test.context.support.WithUserDetails;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,12 +36,11 @@ public class ApiV1AdmPostControllerTest {
 
     @Test
     @DisplayName("글 수, 관리자 → 200 {all} (94강)")
+    @WithUserDetails("admin") // 130-3: 인증 헤더 대신 "이미 인증된 상태"
     void t1() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
                         get("/api/v1/adm/posts/count")
-                                // test 프로필의 샘플 회원 apiKey = username (53강)
-                                .header("Authorization", "Bearer admin")
                 )
                 .andDo(print());
 
