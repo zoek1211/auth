@@ -1,5 +1,7 @@
 package com.back.global.app;
 
+import com.back.standard.util.Ut;
+import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -54,9 +56,23 @@ public class AppConfig {
         AppConfig.objectMapper = objectMapper;
     }
 
-    /** 스프링 부트의 ObjectMapper. {@code Ut.json} 이 쓴다 (127강). 스프링이 뜨기 전에는 null */
+    /** 스프링 부트의 ObjectMapper (127강). 스프링이 뜨기 전에는 null */
     public static ObjectMapper getObjectMapper() {
         return objectMapper;
+    }
+
+    /**
+     * {@code Ut.json} 에 스프링 부트의 ObjectMapper 를 넣어 준다. (127-2)
+     *
+     * <p>127강에는 Ut 가 {@code AppConfig.getObjectMapper()} 를 불렀다 = standard 가 global 을 알았다.
+     * 방향을 뒤집어, 앱을 아는 쪽(AppConfig)이 앱을 모르는 쪽(Ut)에 넣어 준다. 의존 방향: global → standard (반대는 없음)
+     *
+     * <p>{@code @PostConstruct}: 이 빈의 주입(위의 {@code @Autowired} 세터들)이 <b>모두 끝난 뒤</b> 스프링이 한 번 불러 준다.
+     * 생성자 안에서는 아직 세터 주입 전이라 objectMapper 가 null 이다.
+     */
+    @PostConstruct
+    public void postConstruct() {
+        Ut.json.objectMapper = objectMapper;
     }
 
     /** dev 프로필(로컬 개발, {@code ./gradlew bootRun})인가 */

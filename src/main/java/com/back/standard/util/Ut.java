@@ -1,12 +1,12 @@
 package com.back.standard.util;
 
-import com.back.global.app.AppConfig;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ClaimsBuilder;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
@@ -106,8 +106,16 @@ public class Ut {
      * 필드를 하나씩 늘리는 대신, jwt 처럼 {@code Ut.json.toString(obj)} 로 부른다.
      */
     public static class json {
-        // 126강에는 new ObjectMapper() 를 직접 만들었다 → spring.jackson.* 설정을 모르는 "날것" (UtJsonSpringSettingTest)
-        // 127강: 스프링 부트가 만든 것을 AppConfig 에서 꺼내 쓴다
+        /**
+         * 직렬화에 쓸 ObjectMapper. <b>밖에서 넣어 준다</b> (127-2).
+         *
+         * <p>126강: {@code new ObjectMapper()} — spring.jackson.* 설정을 모르는 "날것".
+         * 127강: {@code AppConfig.getObjectMapper()} — 스프링의 것을 쓰지만 Ut 가 앱 설정 클래스를 알게 됐다.
+         * 127-2: Ut 는 "누가 넣어 주는지" 모른다. 이 앱에서는 {@code AppConfig} 가 스프링 부트의 ObjectMapper 를 넣고,
+         * 다른 프로젝트로 가져가면 그 프로젝트가 원하는 ObjectMapper 를 넣으면 된다.
+         * (스프링 없이 쓴다면 {@code Ut.json.objectMapper = new ObjectMapper();} 한 줄)
+         */
+        public static ObjectMapper objectMapper;
 
         /** 객체를 JSON 문자열로. 직렬화할 수 없으면 null */
         public static String toString(Object object) {
@@ -123,8 +131,8 @@ public class Ut {
          */
         public static String toString(Object object, String defaultValue) {
             try {
-                // 주의: standard 패키지의 Ut 가 앱 설정 클래스(global.app.AppConfig)를 import 하게 됐다 → 127-2 에서 고친다
-                return AppConfig.getObjectMapper().writeValueAsString(object);
+                // 아무도 안 넣었으면 NPE — 기본값으로 숨기지 않는다 (JacksonException 만 잡는 이유, 094)
+                return objectMapper.writeValueAsString(object);
             } catch (JacksonException e) {
                 return defaultValue;
             }

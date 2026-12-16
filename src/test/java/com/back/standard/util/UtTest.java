@@ -1,6 +1,5 @@
 package com.back.standard.util;
 
-import com.back.global.app.AppConfig;
 import com.back.global.rsData.RsData;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -10,7 +9,10 @@ import org.springframework.test.context.ActiveProfiles;
 
 import tools.jackson.databind.ObjectMapper;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -20,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>126강(094)에는 {@code Ut.json} 이 {@code new ObjectMapper()} 를 스스로 만들어 스프링 없이 실행되는 순수 단위 테스트였다.
  * 127강: 스프링 부트의 ObjectMapper 를 쓰므로 <b>스프링이 떠야</b> 동작한다 → {@code @SpringBootTest}.
- * (스프링 없이 부르면 {@code AppConfig.getObjectMapper()} 가 null → NPE. JacksonException 이 아니라서 기본값으로 숨겨지지 않는다)
+ * (스프링 없이 부르면 아무도 {@code Ut.json.objectMapper} 를 넣지 않아 null → NPE. JacksonException 이 아니라서 기본값으로 숨겨지지 않는다)
  */
 @ActiveProfiles("test")
 @SpringBootTest
@@ -61,6 +63,30 @@ public class UtTest {
     @DisplayName("Ut.json 이 쓰는 ObjectMapper = 스프링 부트의 ObjectMapper 빈 (같은 객체) — 컨트롤러 응답과 같은 직렬화 규칙 (127강)")
     void t4() {
         // 126강(094)에는 Ut.json 이 new ObjectMapper() 로 만든 별개의 객체였다
-        assertThat(AppConfig.getObjectMapper()).isSameAs(springObjectMapper);
+        // 127강(095)에는 AppConfig.getObjectMapper() 를 불렀다. 127-2: AppConfig 가 Ut.json.objectMapper 에 넣어 준다
+        assertThat(Ut.json.objectMapper).isSameAs(springObjectMapper);
+    }
+
+    @Test
+    @DisplayName("standard 패키지는 이 앱(com.back.global·domain)도 스프링도 import 하지 않는다 — 다른 프로젝트로 그대로 가져갈 수 있게 (66·127강)")
+    void t5() throws Exception {
+        // 컴파일된 클래스가 아니라 소스의 import 줄을 본다: "무엇을 아는가" 가 가장 잘 드러나는 곳
+        try (var paths = Files.walk(Path.of("src/main/java/com/back/standard"))) {
+            List<String> imports = paths
+                    .filter(path -> path.toString().endsWith(".java"))
+                    .flatMap(path -> {
+                        try {
+                            return Files.readAllLines(path).stream().filter(line -> line.startsWith("import "));
+                        } catch (Exception e) {
+                            throw new RuntimeException(e);
+                        }
+                    })
+                    .toList();
+
+            assertThat(imports).isNotEmpty(); // 경로를 잘못 짚어 "아무것도 안 읽고 통과" 하는 일을 막는다
+            // 127강(095)에는 import com.back.global.app.AppConfig 가 있었다
+            assertThat(imports).noneMatch(line -> line.startsWith("import com.back."));
+            assertThat(imports).noneMatch(line -> line.startsWith("import org.springframework."));
+        }
     }
 }

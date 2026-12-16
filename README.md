@@ -5712,6 +5712,65 @@ class UtJsonSpringSettingTest {
 - `./gradlew test` — 145개 통과 (+1, UtTest t4)
 - 실험 테스트: 094 코드에서 실패, 095 코드에서 통과 (위 캡처) — 커밋하지 않음
 
+## 096 · Ut 가 AppConfig 를 모르게 (AppConfig 가 넣어 준다)
+
+> 변경분: [`095...096`](https://github.com/zoek1211/auth/compare/095...096) · 강의 127강 · 강사 [`127-2`](https://github.com/jhs512/p-14181-2/tree/127-2)
+
+095 에서 `standard` 패키지의 `Ut` 가 `com.back.global.app.AppConfig` 를 import 했습니다. 127-2 는 **의존 방향을 뒤집습니다**.
+`Ut.json` 은 `public static ObjectMapper objectMapper` 칸만 열어 두고, 앱을 아는 `AppConfig` 가 `@PostConstruct` 에서 그 칸을 채웁니다.
+
+**바꾼 점**
+- [`Ut`](https://github.com/zoek1211/auth/blob/096/src/main/java/com/back/standard/util/Ut.java) — `import ...AppConfig` 제거, `public static ObjectMapper objectMapper` 를 직접 사용
+- [`AppConfig`](https://github.com/zoek1211/auth/blob/096/src/main/java/com/back/global/app/AppConfig.java) — `@PostConstruct postConstruct()` 에서 `Ut.json.objectMapper = objectMapper`
+- [`UtTest`](https://github.com/zoek1211/auth/blob/096/src/test/java/com/back/standard/util/UtTest.java)
+  - t4 `Ut.json.objectMapper` 가 스프링 빈과 같은 객체
+  - t5 `standard` 패키지 소스에 `import com.back.`·`import org.springframework.` 이 없다 (먼저 써서 095 에서 실패 확인)
+
+**핵심 코드**
+
+```java
+// Ut.json (096)
+public static class json {
+    // 밖에서 넣어 준다. Ut 는 누가 넣는지 모른다 (127-2)
+    public static ObjectMapper objectMapper;
+
+    public static String toString(Object object, String defaultValue) {
+        try {
+            return objectMapper.writeValueAsString(object); // 아무도 안 넣었으면 NPE — 숨기지 않는다
+        } catch (JacksonException e) {
+            return defaultValue;
+        }
+    }
+}
+```
+
+```java
+// AppConfig (096)
+@PostConstruct // 이 빈의 주입(@Autowired 세터들)이 모두 끝난 뒤 스프링이 한 번 불러 준다
+public void postConstruct() {
+    Ut.json.objectMapper = objectMapper; // 앱을 아는 쪽이 앱을 모르는 쪽에 넣어 준다
+}
+```
+
+**실행 확인**
+
+![095 코드에서 UtTest t5 실패(AppConfig import) → 096 에서 Ut 의 import 는 jjwt·Jackson·JDK 뿐, AppConfig 가 Ut.json.objectMapper 를 채움, UtTest 5개 통과](docs/images/ut-json-inverted-dependency.png)
+
+**코드 읽기 — 127-2강**
+- **`standard` 는 스프링을 몰라야 한다** (강의 노트: "재활용성이 높아집니다"). `Ut` 를 다른 프로젝트에 복사해도,
+  그 프로젝트에 `com.back.global.app.AppConfig` 가 없으면 095 의 `Ut` 는 컴파일조차 되지 않습니다.
+  096 의 `Ut` 는 jjwt·Jackson 만 있으면 컴파일되고, 쓰는 쪽이 `Ut.json.objectMapper = ...` 한 줄로 연결합니다.
+- **의존 방향**: 095 는 `standard → global`(유틸이 앱을 안다), 096 은 `global → standard`(앱이 유틸을 안다)만 있습니다.
+  "구체적인 것(앱 설정)이 일반적인 것(유틸)을 알고, 반대는 모르게" 가 기본 원칙입니다. t5 가 이 규칙을 지켜 줍니다.
+- **왜 세터가 아니라 `@PostConstruct` 에서?** 세터 안에서 바로 `Ut.json.objectMapper = objectMapper` 를 해도 동작은 같습니다.
+  강사 코드처럼 "AppConfig 자신의 준비(주입)가 다 끝난 뒤, 바깥에 나눠 주는 일" 을 한 곳에 모아 두는 쪽을 따랐습니다.
+- **`public static` 필드는 아무나 바꿀 수 있다**는 단점이 남습니다. 테스트에서 바꾸면 다른 테스트에 영향을 줍니다(095 의 실험을 커밋하지 않은 이유와 같음).
+  학습 범위에서는 강사 코드대로 두고, 바꾸는 곳은 `AppConfig` 한 곳뿐임을 주석으로 남겼습니다.
+
+**확인**
+- `./gradlew test` — 146개 통과 (+1, UtTest t5)
+- bootRun → curl 응답은 093 과 같음 (오류 JSON 모양 변화 없음)
+
 ---
 
 ## 자주 헷갈리는 점
