@@ -313,4 +313,21 @@ public class SecurityConfigTest {
                     .andExpect(jsonPath("$.resultCode").value("401-1"));
         }
     }
+
+    @Test
+    @DisplayName("EntryPoint·AccessDeniedHandler 의 JSON 도 Jackson 이 RsData 를 직렬화한 모양 — data(null) 키까지 컨트롤러 오류와 같다 (125-3)")
+    void t18() throws Exception {
+        // 092 의 필터 오류 JSON 과 같은 확인. 093 전에는 템플릿이라 data 키가 없었다
+        mvc.perform(get("/api/v1/adm/members"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$", org.hamcrest.Matchers.hasKey("data")))
+                .andExpect(jsonPath("$.data").isEmpty()) // null
+                .andExpect(jsonPath("$.statusCode").doesNotExist());
+
+        mvc.perform(get("/api/v1/adm/members").header("Authorization", "Bearer user1"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$", org.hamcrest.Matchers.hasKey("data")))
+                .andExpect(jsonPath("$.data").isEmpty())
+                .andExpect(jsonPath("$.statusCode").doesNotExist());
+    }
 }

@@ -5512,6 +5512,54 @@ private void writeErrorResponse(HttpServletResponse response, RsData<Void> rsDat
 - `./gradlew test` — 140개 통과 (+2)
 - bootRun → curl (위 캡처)
 
+## 093 · 시큐리티 401/403 JSON 도 Jackson 으로
+
+> 변경분: [`092...093`](https://github.com/zoek1211/auth/compare/092...093) · 강의 125강 · 강사 [`125-3`](https://github.com/jhs512/p-14181-2/tree/125-3)
+
+082(119-3)에서 만든 `AuthenticationEntryPoint`(401-1)·`AccessDeniedHandler`(403-1)도 템플릿 대신 `RsData` 를 Jackson 으로 직렬화합니다.
+이제 오류 JSON 을 쓰는 세 곳(필터, 시큐리티 두 핸들러, 컨트롤러)이 모두 같은 방법·같은 모양입니다.
+
+**바꾼 점**
+- [`SecurityConfig`](https://github.com/zoek1211/auth/blob/093/src/main/java/com/back/global/security/SecurityConfig.java)
+  — `ObjectMapper` 주입, 두 핸들러가 `objectMapper.writeValueAsString(new RsData<Void>("401-1", ...))`
+- [`SecurityConfigTest`](https://github.com/zoek1211/auth/blob/093/src/test/java/com/back/global/security/SecurityConfigTest.java)
+  t18 — 401-1·403-1 JSON 에 `data` 키(null), `statusCode` 없음 (먼저 써서 092 코드에서 실패 확인)
+
+**핵심 코드**
+
+```java
+// SecurityConfig (093)
+private final ObjectMapper objectMapper; // 125-3
+
+.authenticationEntryPoint(
+        (request, response, authException) -> {
+            response.setContentType("application/json;charset=UTF-8");
+            response.setStatus(401);
+            // 템플릿 대신 RsData 직렬화 → 컨트롤러 오류 응답과 같은 모양(data: null 포함)
+            response.getWriter().write(
+                    objectMapper.writeValueAsString(
+                            new RsData<Void>("401-1", "로그인 후 이용해주세요.")
+                    )
+            );
+        }
+)
+// accessDeniedHandler 도 같은 모양으로 403-1 "권한이 없습니다."
+```
+
+**실행 확인**
+
+![인증 없음 401-1, 일반 회원 403-1 — 둘 다 data: null 이 있는 RsData JSON](docs/images/curl-security-handlers-jackson.png)
+
+**코드 읽기**
+- **같은 일을 하는 코드가 세 곳**입니다: 필터의 `writeErrorResponse`, EntryPoint, AccessDeniedHandler 가 모두
+  "Content-Type 정하기 → 상태 정하기 → RsData 를 JSON 으로 쓰기" 를 합니다. 다음 126강에서 "JSON 으로 쓰기" 부분을 `Ut.json.toString` 으로 모읍니다.
+- **SecurityConfig 가 `ObjectMapper` 를 주입받아도 순환참조가 생기지 않나?** `ObjectMapper` 는 스프링 부트의 `JacksonAutoConfiguration` 이 만들고
+  우리 빈에 의존하지 않으므로 고리가 생기지 않습니다(108-2강의 `PasswordEncoder` 순환과 비교).
+
+**확인**
+- `./gradlew test` — 141개 통과 (+1)
+- bootRun → curl (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점

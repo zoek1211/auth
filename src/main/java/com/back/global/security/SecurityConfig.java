@@ -1,5 +1,6 @@
 package com.back.global.security;
 
+import com.back.global.rsData.RsData;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -9,6 +10,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 스프링 시큐리티 설정. (97강)
@@ -30,6 +32,8 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @RequiredArgsConstructor
 public class SecurityConfig {
     private final CustomAuthenticationFilter customAuthenticationFilter; // 105강
+    // 125-3: 401/403 JSON 도 필터(092)처럼 Jackson 으로. 스프링 부트가 만들어 둔 ObjectMapper 빈
+    private final ObjectMapper objectMapper;
     // PasswordEncoder 빈은 104강에서 여기 두었다가 108-2강에서 AppConfig 로 옮겼다 (순환참조 → AppConfig#passwordEncoder 주석)
 
     /**
@@ -100,12 +104,12 @@ public class SecurityConfig {
                                             // charset=UTF-8: 없으면 응답 기본 인코딩(ISO-8859-1)이라 한글 msg 가 깨진다 (073 과 같은 이유)
                                             response.setContentType("application/json;charset=UTF-8");
                                             response.setStatus(401);
-                                            response.getWriter().write("""
-                                                    {
-                                                        "resultCode": "401-1",
-                                                        "msg": "로그인 후 이용해주세요."
-                                                    }
-                                                    """);
+                                            // 125-3: 템플릿 대신 RsData 를 직렬화 → 컨트롤러 오류 응답과 같은 모양(data: null 포함)
+                                            response.getWriter().write(
+                                                    objectMapper.writeValueAsString(
+                                                            new RsData<Void>("401-1", "로그인 후 이용해주세요.")
+                                                    )
+                                            );
                                         }
                                 )
                                 // 인증은 됐지만 권한이 모자랄 때 (예: user1 → 관리자 API). "누군지 알지만 안 된다"
@@ -113,12 +117,11 @@ public class SecurityConfig {
                                         (request, response, accessDeniedException) -> {
                                             response.setContentType("application/json;charset=UTF-8");
                                             response.setStatus(403);
-                                            response.getWriter().write("""
-                                                    {
-                                                        "resultCode": "403-1",
-                                                        "msg": "권한이 없습니다."
-                                                    }
-                                                    """);
+                                            response.getWriter().write(
+                                                    objectMapper.writeValueAsString(
+                                                            new RsData<Void>("403-1", "권한이 없습니다.")
+                                                    )
+                                            );
                                         }
                                 )
                 );
