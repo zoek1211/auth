@@ -5848,6 +5848,57 @@ t4 를 두 가지 확인으로 바꿨습니다. ① 지금 들어 있는 `Object
 - `./gradlew test` — 148개 통과 (+2)
 - bootRun → Swagger UI (위 캡처)
 
+## 098 · REST API 에서 안 쓰는 시큐리티 기능 끄기
+
+> 변경분: [`097...098`](https://github.com/zoek1211/auth/compare/097...098) · 강의 129강 · 강사 [`129`](https://github.com/jhs512/p-14181-2/tree/129)
+
+필수는 아니지만, 쓰지 않는 기능을 **명시적으로 끄면** 설정만 읽어도 "이 서버는 무엇을 안 쓰는가" 가 보입니다(강의 제목).
+폼 로그인·시큐리티 기본 로그아웃·HTTP Basic·세션 관리를 끕니다.
+
+**바꾼 점**
+- [`SecurityConfig`](https://github.com/zoek1211/auth/blob/098/src/main/java/com/back/global/security/SecurityConfig.java) — `formLogin`·`logout`·`httpBasic`·`sessionManagement` 를 `disable`, 각각 왜 안 쓰는지 주석
+- [`SecurityConfigTest`](https://github.com/zoek1211/auth/blob/098/src/test/java/com/back/global/security/SecurityConfigTest.java)
+  - t19 `/logout`(GET·POST) → 404, `Location` 없음 (먼저 써서 097 에서 **302 → /login?logout** 으로 실패 확인)
+  - t20 `Authorization: Basic ...` → 필터가 401-2, `WWW-Authenticate` 없음 (097 에서도 통과 — 원래 꺼져 있었다는 확인)
+  - t21 **남은 문제** 고정: 익명 요청이 막히면 여전히 세션이 생긴다
+
+**핵심 코드**
+
+```java
+// SecurityConfig (098)
+.csrf(AbstractHttpConfigurer::disable)
+.formLogin(AbstractHttpConfigurer::disable)         // 우리 로그인은 POST /api/v1/members/login (JSON)
+.logout(AbstractHttpConfigurer::disable)            // 우리 로그아웃은 DELETE /api/v1/members/logout
+.httpBasic(AbstractHttpConfigurer::disable)         // 우리는 Bearer apiKey·JWT
+.sessionManagement(AbstractHttpConfigurer::disable) // 로그인 상태를 세션이 아니라 요청마다 토큰으로 확인
+```
+
+**실행 확인**
+
+![필터 체인에서 LogoutFilter·DisableEncodeUrlFilter 가 빠짐, /logout 은 302 → 404, 익명 401 에는 여전히 JSESSIONID](docs/images/security-disable-unused.png)
+
+**코드 읽기 — 129강**
+
+| 기능 | 097 에서 실제로 켜져 있었나 | 끄면 |
+|---|---|---|
+| `formLogin` | 아니오 — 직접 만든 체인(`SecurityFilterChain` 빈)에서는 부르지 않으면 꺼져 있다 | 변화 없음 (가독성) |
+| `httpBasic` | 아니오 — 같은 이유 | 변화 없음 (가독성, t20) |
+| `logout` | **예** — 스프링 부트가 주는 `HttpSecurity` 에 기본으로 들어 있다 | `LogoutFilter` 가 빠짐 → `/logout` 이 302 → 404 (t19) |
+| `sessionManagement` | **예** — 기본 포함 | `DisableEncodeUrlFilter` 등이 빠짐 |
+
+- **시큐리티 기본 로그아웃이 왜 문제였나**: `/logout` 요청을 `LogoutFilter` 가 가로채 세션을 비우고 `/login?logout` 으로 보냈습니다.
+  우리 앱에는 그런 페이지가 없고, 우리 로그아웃(쿠키 삭제)과도 무관합니다. CSRF 를 꺼 두면(98강) **GET** 으로도 동작했습니다.
+- **`sessionManagement` 를 꺼도 세션이 생긴다** (t21). 세션을 만드는 것은 `RequestCache` 입니다. 인증이 필요한 곳에서 익명 요청을 막을 때,
+  "로그인하고 돌아올 원래 요청" 을 세션에 저장해 둡니다(폼 로그인용 기능). `sessionManagement` 는 세션을 **관리**하는 기능(세션 고정 공격 방어 등)이라 별개입니다.
+  없애려면 `.requestCache(AbstractHttpConfigurer::disable)` 나 `sessionCreationPolicy(STATELESS)` 를 써야 하지만, 강사 코드에도 없고 강의 범위 밖이라 "남은 문제" 로 둡니다.
+
+**남은 문제**
+- 익명 요청이 막히면 `JSESSIONID` 가 생깁니다 (위, t21).
+
+**확인**
+- `./gradlew test` — 151개 통과 (+3)
+- bootRun → curl (위 캡처), 필터 목록은 `FilterChainProxy` 에서 꺼내 확인
+
 ---
 
 ## 자주 헷갈리는 점

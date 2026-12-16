@@ -330,4 +330,40 @@ public class SecurityConfigTest {
                 .andExpect(jsonPath("$.data").isEmpty())
                 .andExpect(jsonPath("$.statusCode").doesNotExist());
     }
+
+    @Test
+    @DisplayName("시큐리티 기본 로그아웃(/logout)이 꺼져 있다 — 우리 로그아웃은 DELETE /api/v1/members/logout 하나 (129강)")
+    void t19() throws Exception {
+        // 129강 전: 시큐리티의 LogoutFilter 가 /logout 을 가로채 302 → /login?logout (있지도 않은 로그인 페이지)
+        // CSRF 를 꺼 두면(98강) GET 으로도 동작했다
+        for (var request : List.of(get("/logout"), post("/logout"))) {
+            mvc.perform(request)
+                    .andExpect(status().isNotFound())               // 이제 아무도 처리하지 않는 URL
+                    .andExpect(header().doesNotExist("Location"));
+        }
+    }
+
+    @Test
+    @DisplayName("HTTP Basic 인증(Authorization: Basic ...)은 쓰지 않는다 — 필터가 Bearer 형식이 아니라고 401-2 (129강)")
+    void t20() throws Exception {
+        // "user1:1234" 를 Base64 로 → 시큐리티의 HTTP Basic 이 켜져 있었다면 아이디·비밀번호 인증을 시도했을 헤더
+        String basic = "Basic " + java.util.Base64.getEncoder().encodeToString("user1:1234".getBytes());
+
+        mvc.perform(get("/api/v1/members/me").header("Authorization", basic))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-2"))
+                .andExpect(header().doesNotExist("WWW-Authenticate")); // Basic 이 켜져 있으면 브라우저에 로그인 창을 띄우라는 헤더
+    }
+
+    @Test
+    @DisplayName("남은 문제: sessionManagement 를 꺼도 익명 요청이 막히면 세션(JSESSIONID)이 생긴다 — RequestCache 의 일 (129강에서 확인)")
+    void t21() throws Exception {
+        // 시큐리티는 인증이 필요한 곳에서 막을 때 "로그인 후 돌아올 원래 요청" 을 세션에 저장해 둔다(RequestCache, 폼 로그인용 기능).
+        // sessionManagement 는 세션 "관리"(고정 공격 방어 등)를 끄는 것이지 세션 사용 자체를 막지 않는다
+        MvcResult result = mvc.perform(get("/api/v1/members/me"))
+                .andExpect(status().isUnauthorized())
+                .andReturn();
+
+        assertThat(result.getRequest().getSession(false)).isNotNull(); // 세션이 만들어졌다 (강사 코드도 같음, 강의 범위 밖이라 그대로 둔다)
+    }
 }

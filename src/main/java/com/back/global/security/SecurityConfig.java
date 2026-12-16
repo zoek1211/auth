@@ -89,6 +89,15 @@ public class SecurityConfig {
                 // 이 API 는 폼 페이지를 서버가 그려 주지 않으므로 토큰을 받을 곳이 없다.
                 // 쿠키 인증을 쓰지만 브라우저 기본 SameSite=Lax 라서 다른 사이트의 POST 에는 쿠키가 실리지 않는다 → README 98강 표
                 .csrf(AbstractHttpConfigurer::disable)
+                // 129강: REST API 에서 쓰지 않는 시큐리티 기능을 명시적으로 끈다. 필수는 아니지만 설정만 읽어도 "무엇을 안 쓰는지" 보인다
+                // 폼 로그인(로그인 페이지 + POST /login) — 우리 로그인은 POST /api/v1/members/login (JSON). 이 체인에선 원래 꺼져 있었다
+                .formLogin(AbstractHttpConfigurer::disable)
+                // 시큐리티 기본 로그아웃 — 켜져 있으면 /logout 을 가로채 302 → /login?logout. 우리 로그아웃은 DELETE /api/v1/members/logout
+                .logout(AbstractHttpConfigurer::disable)
+                // HTTP Basic(Authorization: Basic base64(아이디:비번)) — 우리는 Bearer apiKey·JWT. 이 체인에선 원래 꺼져 있었다
+                .httpBasic(AbstractHttpConfigurer::disable)
+                // 세션 관리(세션 고정 공격 방어, 동시 세션 제한 등) — 로그인 상태를 세션이 아니라 요청마다 토큰으로 확인하므로 필요 없다
+                .sessionManagement(AbstractHttpConfigurer::disable)
                 // 105강: 우리 필터를 UsernamePasswordAuthenticationFilter "앞" 에.
                 // 시큐리티가 인증 여부를 판단하는 필터들보다 먼저 우리 인증 정보(apiKey·JWT)를 처리해 두기 위해 (102강)
                 .addFilterBefore(customAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
