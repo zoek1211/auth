@@ -1,8 +1,14 @@
 package com.back.standard.util;
 
+import com.back.global.app.AppConfig;
 import com.back.global.rsData.RsData;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -12,9 +18,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * {@link Ut.json} 테스트. (126강, 강의에 없는 테스트)
  *
- * <p>126강의 {@code Ut.json} 은 {@code new ObjectMapper()} 를 스스로 만들므로 스프링 없이 실행되는 순수 단위 테스트다.
+ * <p>126강(094)에는 {@code Ut.json} 이 {@code new ObjectMapper()} 를 스스로 만들어 스프링 없이 실행되는 순수 단위 테스트였다.
+ * 127강: 스프링 부트의 ObjectMapper 를 쓰므로 <b>스프링이 떠야</b> 동작한다 → {@code @SpringBootTest}.
+ * (스프링 없이 부르면 {@code AppConfig.getObjectMapper()} 가 null → NPE. JacksonException 이 아니라서 기본값으로 숨겨지지 않는다)
  */
+@ActiveProfiles("test")
+@SpringBootTest
 public class UtTest {
+    @Autowired
+    private ObjectMapper springObjectMapper; // 스프링 부트가 만든 ObjectMapper 빈 (spring.jackson.* 설정이 적용된 것)
+
     @Test
     @DisplayName("Ut.json.toString(RsData) — 필터·시큐리티 핸들러가 쓰는 오류 JSON 모양 (126강)")
     void t1() {
@@ -42,5 +55,12 @@ public class UtTest {
 
         assertThat(Ut.json.toString(selfReferencing, "{}")).isEqualTo("{}");
         assertThat(Ut.json.toString(selfReferencing)).isNull();
+    }
+
+    @Test
+    @DisplayName("Ut.json 이 쓰는 ObjectMapper = 스프링 부트의 ObjectMapper 빈 (같은 객체) — 컨트롤러 응답과 같은 직렬화 규칙 (127강)")
+    void t4() {
+        // 126강(094)에는 Ut.json 이 new ObjectMapper() 로 만든 별개의 객체였다
+        assertThat(AppConfig.getObjectMapper()).isSameAs(springObjectMapper);
     }
 }

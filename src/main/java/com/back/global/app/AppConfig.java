@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 앱 전역 설정 · 실행 환경(프로필) 확인. (54강)
@@ -40,6 +41,22 @@ public class AppConfig {
     @Autowired
     public void setEnvironment(Environment environment) {
         AppConfig.environment = environment;
+    }
+
+    // 127강: 스프링 부트가 만든 ObjectMapper 를 static 에 담아 두고 Ut.json 이 꺼내 쓴다. environment 와 같은 "static 에 주입" 방식
+    private static ObjectMapper objectMapper;
+
+    /**
+     * 스프링 부트가 만든(= {@code spring.jackson.*} 설정이 적용된) {@link ObjectMapper} 를 static 필드에 담는다. (127강)
+     */
+    @Autowired
+    public void setObjectMapper(ObjectMapper objectMapper) {
+        AppConfig.objectMapper = objectMapper;
+    }
+
+    /** 스프링 부트의 ObjectMapper. {@code Ut.json} 이 쓴다 (127강). 스프링이 뜨기 전에는 null */
+    public static ObjectMapper getObjectMapper() {
+        return objectMapper;
     }
 
     /** dev 프로필(로컬 개발, {@code ./gradlew bootRun})인가 */

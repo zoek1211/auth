@@ -1,12 +1,12 @@
 package com.back.standard.util;
 
+import com.back.global.app.AppConfig;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ClaimsBuilder;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
@@ -106,8 +106,8 @@ public class Ut {
      * 필드를 하나씩 늘리는 대신, jwt 처럼 {@code Ut.json.toString(obj)} 로 부른다.
      */
     public static class json {
-        // 126강: 일단 직접 만든다. Jackson 설정(application.yml)이 적용되지 않은 "날것" 이라는 문제는 127강에서
-        private static final ObjectMapper objectMapper = new ObjectMapper();
+        // 126강에는 new ObjectMapper() 를 직접 만들었다 → spring.jackson.* 설정을 모르는 "날것" (UtJsonSpringSettingTest)
+        // 127강: 스프링 부트가 만든 것을 AppConfig 에서 꺼내 쓴다
 
         /** 객체를 JSON 문자열로. 직렬화할 수 없으면 null */
         public static String toString(Object object) {
@@ -123,7 +123,8 @@ public class Ut {
          */
         public static String toString(Object object, String defaultValue) {
             try {
-                return objectMapper.writeValueAsString(object);
+                // 주의: standard 패키지의 Ut 가 앱 설정 클래스(global.app.AppConfig)를 import 하게 됐다 → 127-2 에서 고친다
+                return AppConfig.getObjectMapper().writeValueAsString(object);
             } catch (JacksonException e) {
                 return defaultValue;
             }

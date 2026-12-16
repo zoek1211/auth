@@ -5627,6 +5627,91 @@ response.getWriter().write(
 - `./gradlew test` — 144개 통과 (+3, UtTest)
 - bootRun → curl (위 캡처)
 
+## 095 · Ut.json 이 스프링 부트의 ObjectMapper 를 쓴다 (AppConfig 를 바라보는 구조)
+
+> 변경분: [`094...095`](https://github.com/zoek1211/auth/compare/094...095) · 강의 127강 · 강사 [`127`](https://github.com/jhs512/p-14181-2/tree/127)
+
+094 의 `new ObjectMapper()` 는 스프링 부트가 `application.yml`(`spring.jackson.*`)로 설정한 `ObjectMapper` 와 **다른 객체**입니다.
+127강은 스프링 부트의 것을 `AppConfig` 의 static 필드에 담아 두고 `Ut.json` 이 꺼내 쓰게 합니다(54강 `environment` 와 같은 "static 에 주입" 방식).
+
+**바꾼 점**
+- [`AppConfig`](https://github.com/zoek1211/auth/blob/095/src/main/java/com/back/global/app/AppConfig.java)
+  — `private static ObjectMapper objectMapper` + `@Autowired setObjectMapper(...)` + `static getObjectMapper()`
+- [`Ut`](https://github.com/zoek1211/auth/blob/095/src/main/java/com/back/standard/util/Ut.java)
+  — `Ut.json` 의 `new ObjectMapper()` 제거, `AppConfig.getObjectMapper().writeValueAsString(...)` (그래서 `import com.back.global.app.AppConfig`)
+- [`UtTest`](https://github.com/zoek1211/auth/blob/095/src/test/java/com/back/standard/util/UtTest.java)
+  - 순수 단위 테스트 → `@SpringBootTest` (스프링이 떠야 `AppConfig` 에 `ObjectMapper` 가 들어온다)
+  - t4 `AppConfig.getObjectMapper()` 가 스프링의 `ObjectMapper` 빈과 **같은 객체**
+
+**핵심 코드**
+
+```java
+// AppConfig (095)
+private static ObjectMapper objectMapper;
+
+@Autowired // static 필드에는 직접 주입이 안 된다 → 인스턴스 세터가 static 필드에 옮겨 담는다 (54강)
+public void setObjectMapper(ObjectMapper objectMapper) {
+    AppConfig.objectMapper = objectMapper;
+}
+
+public static ObjectMapper getObjectMapper() {
+    return objectMapper;
+}
+```
+
+```java
+// Ut.json (095)
+public static String toString(Object object, String defaultValue) {
+    try {
+        // 주의: standard 패키지의 Ut 가 앱 설정 클래스(global.app.AppConfig)를 import 하게 됐다 → 127-2
+        return AppConfig.getObjectMapper().writeValueAsString(object);
+    } catch (JacksonException e) {
+        return defaultValue;
+    }
+}
+```
+
+**실행 확인 — 설정이 적용되는지 실험**
+
+`application.yaml` 에는 Jackson 설정이 하나도 없어서 그대로는 차이가 보이지 않습니다. 그래서 **설정을 하나 켠 실험 테스트**로 확인했습니다.
+
+```java
+// 실험용 (커밋하지 않음) — 이 테스트에서만 속성 이름을 snake_case 로
+@SpringBootTest(properties = "spring.jackson.property-naming-strategy=SNAKE_CASE")
+class UtJsonSpringSettingTest {
+    @Autowired ObjectMapper springObjectMapper;
+
+    @Test
+    void t1() {
+        RsData<Void> rsData = new RsData<>("401-1", "로그인 후 이용해주세요.");
+        assertThat(springObjectMapper.writeValueAsString(rsData)).contains("\"result_code\""); // 컨트롤러 응답
+        assertThat(Ut.json.toString(rsData)).contains("\"result_code\"");                   // 필터·시큐리티 응답
+    }
+}
+```
+
+![094 에서는 Ut.json 만 resultCode 그대로(실패), 095 에서는 result_code(통과). 커밋한 UtTest 4개 통과. 남은 문제: Ut 가 AppConfig 를 import](docs/images/ut-json-spring-object-mapper.png)
+
+**코드 읽기 — 127강**
+- **메모리를 아끼려는 게 아니다** (강의 노트). `ObjectMapper` 하나는 크지 않습니다. 목적은 **직렬화 규칙을 하나로** 맞추는 것입니다.
+  컨트롤러 응답은 스프링 MVC 가 스프링의 `ObjectMapper` 로 만들고, 필터·시큐리티 응답은 `Ut.json` 이 만듭니다.
+  둘이 다른 객체면, 나중에 `spring.jackson.*` 설정(날짜 형식, null 생략, 이름 규칙 등)을 추가했을 때 **필터 응답만** 옛 모양으로 남습니다. 위 실험이 그 상황입니다.
+- **왜 실험 테스트를 커밋하지 않았나?** 프로퍼티가 다른 `@SpringBootTest` 는 **스프링 컨텍스트를 하나 더** 만듭니다.
+  그런데 `AppConfig.objectMapper` 는 static, 즉 JVM 전체에 하나뿐입니다. 컨텍스트가 만들어질 때마다 세터가 불려 **나중에 만들어진 쪽이 덮어씁니다**.
+  테스트 실행 순서에 따라, 기본 컨텍스트를 쓰는 다른 테스트가 snake_case `ObjectMapper` 를 받게 될 수 있습니다.
+  "static 에 주입" 방식의 함정이라 실험만 하고, 커밋한 테스트는 "같은 객체인가"(t4) 로 대신했습니다.
+- **`UtTest` 가 `@SpringBootTest` 가 된 것도 대가**입니다. 094 에서는 스프링 없이 돌던 테스트가, 이제는 스프링이 떠야 `ObjectMapper` 가 들어옵니다.
+  스프링 없이 `Ut.json.toString` 을 부르면 `getObjectMapper()` 가 null 이라 **NPE** 가 납니다.
+  094 에서 `catch (Exception e)` 대신 `JacksonException` 만 잡기로 한 덕분에 이 NPE 가 "null 반환" 으로 숨겨지지 않고 그대로 드러납니다.
+
+**남은 문제** (127-2)
+- `standard` 패키지의 `Ut` 가 앱의 설정 클래스 `com.back.global.app.AppConfig` 를 **import** 합니다.
+  `standard` 는 "이 앱을 몰라서 다른 프로젝트에 그대로 가져갈 수 있는 코드" 인데(66강), 이제 `AppConfig` 없이는 컴파일되지 않습니다.
+
+**확인**
+- `./gradlew test` — 145개 통과 (+1, UtTest t4)
+- 실험 테스트: 094 코드에서 실패, 095 코드에서 통과 (위 캡처) — 커밋하지 않음
+
 ---
 
 ## 자주 헷갈리는 점
