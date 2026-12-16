@@ -43,7 +43,7 @@ public class ApiV1AdmPostController {
      */
     @GetMapping("/count")
     @Transactional(readOnly = true)
-    @Operation(summary = "글 수")
+    @Operation(summary = "전체 글 개수") // 128강: 강사 코드의 요약 문구로
     public AdmPostCountResBody count() {
         return new AdmPostCountResBody(
                 postService.count()

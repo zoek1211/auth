@@ -5771,6 +5771,83 @@ public void postConstruct() {
 - `./gradlew test` — 146개 통과 (+1, UtTest t5)
 - bootRun → curl 응답은 093 과 같음 (오류 JSON 모양 변화 없음)
 
+## 097 · 액션 @Operation·@Transactional 점검을 테스트로
+
+> 변경분: [`096...097`](https://github.com/zoek1211/auth/compare/096...097) · 강의 128강 · 강사 [`128`](https://github.com/jhs512/p-14181-2/tree/128)
+
+128강은 "주기적으로 액션 메서드에 `@Transactional`·`@Operation` 을 점검하라" 입니다. 강사 코드는 이 시점에 빠져 있던 `@Operation` 7개를 채웁니다.
+이 저장소는 처음부터 모든 액션에 둘 다 달아 두었기 때문에 채울 곳이 없었습니다. 그래서 **점검을 사람 대신 테스트가 하도록** 만들었습니다.
+
+**규칙** (강의 노트)
+
+| 액션이 하는 일 | `@Transactional` |
+|---|---|
+| DB 쓰기·수정·삭제가 하나라도 있음 | `@Transactional` |
+| DB 조회만 | `@Transactional(readOnly = true)` |
+| DB 를 안 씀 (예: 로그아웃 = 쿠키 삭제뿐) | 없음 |
+
+`@Operation` 은 무조건 답니다.
+
+**바꾼 점**
+- [`ActionAnnotationRuleTest`](https://github.com/zoek1211/auth/blob/097/src/test/java/com/back/global/web/ActionAnnotationRuleTest.java) (새 파일)
+  - 스프링 MVC 가 실제로 등록한 매핑(`RequestMappingHandlerMapping`)에서 `com.back` 의 액션만 골라 검사합니다
+  - t1 모든 액션에 `@Operation` / t2 GET 액션에 `@Transactional` 이 있으면 `readOnly = true`
+- `@Operation` 요약 문구 2개를 강사 코드에 맞춤: 가입(`"회원가입"` → `"가입"`), 관리자 글 수(`"글 수"` → `"전체 글 개수"`)
+- [`UtTest`](https://github.com/zoek1211/auth/blob/097/src/test/java/com/back/standard/util/UtTest.java) t4 를 **순서와 상관없이 통과하도록** 고침 (아래 "진행 중 발견")
+
+**핵심 코드**
+
+```java
+// ActionAnnotationRuleTest (097)
+@Autowired
+@Qualifier("requestMappingHandlerMapping")
+private RequestMappingHandlerMapping handlerMapping; // URL ↔ 액션 메서드 목록을 가진 스프링 MVC 의 빈
+
+@Test
+void t1() {
+    List<String> missing = handlerMapping.getHandlerMethods().values().stream()
+            .filter(hm -> hm.getBeanType().getPackageName().startsWith("com.back")) // springdoc 등 라이브러리 엔드포인트 제외
+            .filter(hm -> !hm.hasMethodAnnotation(Operation.class))
+            .map(hm -> hm.getBeanType().getSimpleName() + "#" + hm.getMethod().getName())
+            .toList();
+
+    assertThat(missing).as("@Operation 이 없는 액션").isEmpty();
+}
+```
+
+**실행 확인**
+
+일부러 두 곳을 어긴 뒤 실행해 테스트가 잡아내는 것을 확인했습니다(실험 뒤 `git checkout` 으로 되돌림).
+
+![어긴 두 액션을 이름으로 알려 주며 실패, 되돌리면 통과. 현재 액션 19개의 HTTP 메서드와 @Transactional 상태](docs/images/action-annotation-rule.png)
+
+![Swagger UI — 모든 액션에 요약, 가입·전체 글 개수는 강사 문구로](docs/images/swagger-v7-operations.png)
+
+**코드 읽기 — 128강**
+- **왜 readOnly 인가**. `readOnly = true` 이면 JPA 가 변경 감지(더티 체킹)를 위한 스냅샷을 만들지 않고 flush 도 하지 않습니다.
+  실수로 엔티티를 바꿔도 DB 에 반영되지 않습니다. 성능과 "이 액션은 읽기만 한다" 는 의도 표시, 두 가지를 얻습니다.
+- **로그인이 POST 인데 readOnly 인 이유**: 로그인은 회원을 **조회**해 비밀번호를 비교하고 토큰을 만들 뿐, DB 에 쓰지 않습니다.
+  그래서 t2 는 "GET 이면 readOnly" 만 검사하고 "POST 면 readOnly 가 아니어야 한다" 는 검사하지 않습니다(HTTP 메서드만으로는 DB 쓰기를 알 수 없음).
+- **"주기적으로 점검" 을 테스트로 바꾸면** 사람이 잊어도 `./gradlew test` 가 알려 줍니다. 컨트롤러를 새로 만들어도 이 테스트를 고칠 필요가 없습니다.
+
+**진행 중 발견 — static 칸과 테스트 컨텍스트 여러 개**
+
+이 테스트 클래스를 추가하자 096 에서 통과하던 `UtTest` t4(`Ut.json.objectMapper` 가 스프링 빈과 **같은 객체**)가 실패했습니다.
+
+| 원인 | |
+|---|---|
+| 테스트 컨텍스트 | 설정이 다른 `@SpringBootTest` 마다 컨텍스트가 따로 만들어집니다. 이 저장소에는 `@AutoConfigureMockMvc` 가 있는 것과 없는 것, **2개** |
+| `Ut.json.objectMapper` | static = JVM 에 **하나**. 컨텍스트가 만들어질 때마다 `AppConfig.postConstruct()` 가 덮어씁니다 → **나중에 만들어진 컨텍스트**의 것이 남습니다 |
+| 왜 이제야 | 테스트 클래스가 늘어 실행 순서가 바뀌었습니다. 096 의 t4 는 순서 덕에 통과하고 있었을 뿐입니다 |
+
+t4 를 두 가지 확인으로 바꿨습니다. ① 지금 들어 있는 `ObjectMapper` 는 **스프링 부트가 만든 것**이다(부트의 `JacksonComponentModule` 이 등록되어 있음. `new ObjectMapper()` 에는 등록된 모듈이 없다).
+② `appConfig.postConstruct()` 를 부른 직후에는 이 컨텍스트의 빈과 **같은 객체**다.
+실제 앱은 컨텍스트가 하나라 문제가 없습니다. 하지만 "static 에 주입" 방식(54·127강)은 테스트에서 이런 식으로 드러난다는 것을 기억해 둘 만합니다.
+
+**확인**
+- `./gradlew test` — 148개 통과 (+2)
+- bootRun → Swagger UI (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점

@@ -1,9 +1,11 @@
 package com.back.standard.util;
 
+import com.back.global.app.AppConfig;
 import com.back.global.rsData.RsData;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.jackson.JacksonComponentModule;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -29,6 +31,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 public class UtTest {
     @Autowired
     private ObjectMapper springObjectMapper; // 스프링 부트가 만든 ObjectMapper 빈 (spring.jackson.* 설정이 적용된 것)
+    @Autowired
+    private AppConfig appConfig;
 
     @Test
     @DisplayName("Ut.json.toString(RsData) — 필터·시큐리티 핸들러가 쓰는 오류 JSON 모양 (126강)")
@@ -60,10 +64,18 @@ public class UtTest {
     }
 
     @Test
-    @DisplayName("Ut.json 이 쓰는 ObjectMapper = 스프링 부트의 ObjectMapper 빈 (같은 객체) — 컨트롤러 응답과 같은 직렬화 규칙 (127강)")
+    @DisplayName("Ut.json 의 ObjectMapper 는 스프링 부트가 만든 것이고, AppConfig 가 자기 컨텍스트의 빈을 넣어 준다 (127강)")
     void t4() {
-        // 126강(094)에는 Ut.json 이 new ObjectMapper() 로 만든 별개의 객체였다
-        // 127강(095)에는 AppConfig.getObjectMapper() 를 불렀다. 127-2: AppConfig 가 Ut.json.objectMapper 에 넣어 준다
+        // ① 지금 들어 있는 것은 스프링 부트가 만든(spring.jackson.* 이 적용된) ObjectMapper 다.
+        //    부트는 자기 모듈(JacksonComponentModule 등)을 등록해 두고, new ObjectMapper() 에는 등록된 모듈이 하나도 없다 (126강 상태)
+        assertThat(Ut.json.objectMapper.registeredModules())
+                .extracting(module -> module.getRegistrationId().toString())
+                .contains(JacksonComponentModule.class.getName());
+
+        // ② "이 컨텍스트의 빈과 같은 객체" 는 AppConfig 가 넣어 준 직후에만 보장된다.
+        //    함정(097 에서 발견): 테스트 실행 중 스프링 컨텍스트가 둘(@AutoConfigureMockMvc 유무) 생기고, static 칸은 JVM 에 하나라
+        //    나중에 만들어진 컨텍스트의 ObjectMapper 가 남는다. 096 처럼 곧바로 isSameAs 를 보면 테스트 순서에 따라 실패한다.
+        appConfig.postConstruct(); // 스프링이 시작할 때 불러 주는 메서드를 직접 한 번 더
         assertThat(Ut.json.objectMapper).isSameAs(springObjectMapper);
     }
 

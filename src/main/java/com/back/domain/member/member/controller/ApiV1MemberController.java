@@ -57,7 +57,7 @@ public class ApiV1MemberController {
 
     @PostMapping
     @Transactional
-    @Operation(summary = "회원가입")
+    @Operation(summary = "가입") // 128강: 강사 코드의 요약 문구로
     public RsData<MemberDto> join(
             @RequestBody @Valid MemberJoinReqBody reqBody
     ) {
