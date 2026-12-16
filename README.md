@@ -6118,6 +6118,78 @@ resp.addCookie(cookie);
 - `./gradlew test` — 155개 통과 (테스트 수 변화 없음, 단언 추가)
 - bootRun → curl·Postman CLI (위 캡처) — requests 28 · assertions 34 · failed 0
 
+## 102 · CORS 를 시큐리티로, WebMvcConfig 삭제
+
+> 변경분: [`101...102`](https://github.com/zoek1211/auth/compare/101...102) · 강의 132강 · 강사 [`132`](https://github.com/jhs512/p-14181-2/tree/132)
+
+CORS 설정을 스프링 MVC(`WebMvcConfig.addCorsMappings`)에서 시큐리티(`http.cors(...)` + `CorsConfigurationSource` 빈)로 옮기고 `WebMvcConfig` 를 지웁니다.
+강의는 "시큐리티 전용 CORS 설정" 이라고만 하지만, 실행해 보니 **101 상태에서 실제로 고장 나 있던 것**을 고치는 변경이었습니다.
+
+**101 에서 재현한 문제** (테스트를 먼저 쓰고 실행 → 실패, curl 로도 확인)
+
+| 요청 (`Origin: http://localhost:3000`) | 101 | 102 |
+|---|---|---|
+| preflight `OPTIONS /api/v1/posts/1` (PUT 하려고) | **401-1** + JSESSIONID | 200 + `Access-Control-Allow-*` |
+| preflight `OPTIONS /api/v1/posts` (공개 API 인데도) | **401-1** | 200 |
+| preflight, 허용 안 된 출처 `https://evil.example` | 401-1 | **403** `Invalid CORS request` |
+| 본 요청 `GET /api/v1/posts` | 200 + `Access-Control-Allow-Origin` | 같음 |
+
+브라우저는 preflight 가 실패하면 본 요청을 아예 보내지 않습니다. 즉 `localhost:3000` 의 프런트에서는 글 작성(JSON POST)·수정·삭제가 불가능했습니다.
+원인: preflight 에는 쿠키·`Authorization` 이 실리지 않습니다. 그런데 MVC 의 CORS 처리는 시큐리티 필터 **뒤**(DispatcherServlet)에 있어서,
+시큐리티의 인가 규칙(120강 `/api/*/**` authenticated — `OPTIONS` 는 GET 전용 `permitAll` 에도 안 맞음)이 먼저 401-1 로 막았습니다.
+
+**바꾼 점**
+- [`SecurityConfig`](https://github.com/zoek1211/auth/blob/102/src/main/java/com/back/global/security/SecurityConfig.java)
+  - `.cors(cors -> cors.configurationSource(corsConfigurationSource()))`
+  - `@Bean corsConfigurationSource()` — 출처 `https://cdpn.io`·`http://localhost:3000`, 메서드에 **`OPTIONS` 추가**, `allowCredentials(true)`, 헤더 `*`, `/api/**`
+  - 클래스 Javadoc 에 129·132강 줄
+- `WebMvcConfig` **삭제** (`global/webMvc` 패키지째)
+- [`CorsTest`](https://github.com/zoek1211/auth/blob/102/src/test/java/com/back/global/security/CorsTest.java) (새 파일)
+  — t1 허용 출처 preflight 200 + 허용 헤더 / t2 다른 출처 403 / t3 본 요청의 허용 헤더 (t1·t2 는 101 에서 401 로 실패 확인)
+
+**핵심 코드**
+
+```java
+// SecurityConfig (102)
+http
+        // CorsFilter 가 체인 앞쪽에서 preflight 에 직접 응답 → 인가 규칙까지 가지 않는다
+        .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+        .authorizeHttpRequests(...)
+        ...
+
+@Bean
+public UrlBasedCorsConfigurationSource corsConfigurationSource() {
+    CorsConfiguration configuration = new CorsConfiguration();
+    configuration.setAllowedOrigins(List.of("https://cdpn.io", "http://localhost:3000"));
+    configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+    configuration.setAllowCredentials(true); // 쿠키 허용 → 출처를 "*" 로 둘 수 없다
+    configuration.setAllowedHeaders(List.of("*"));
+
+    UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+    source.registerCorsConfiguration("/api/**", configuration);
+    return source;
+}
+```
+
+**실행 확인**
+
+![101: localhost:3000 의 preflight 가 401-1. 102: 200 + Access-Control-Allow-Origin·Methods·Credentials, 다른 출처는 403 Invalid CORS request](docs/images/curl-cors-security.png)
+
+**코드 읽기 — 132강**
+- **CORS 는 브라우저의 규칙**입니다. 서버가 막는 것이 아니라, 서버가 `Access-Control-Allow-*` 헤더로 "이 출처는 괜찮다" 고 알려 주면 브라우저가 응답을 자바스크립트에 넘겨줍니다.
+  curl·Postman 은 브라우저가 아니라 CORS 와 무관합니다(그래서 지금까지 테스트·Postman 이 모두 통과했습니다).
+- **필터 순서가 핵심**. 시큐리티 체인: `HeaderWriterFilter` → **`CorsFilter`** → `CustomAuthenticationFilter` → … → `AuthorizationFilter`.
+  `CorsFilter` 는 preflight 를 보면 허용 여부를 판단해 **바로 응답하고 체인을 끝냅니다**. 그래서 인증·인가 필터를 지나지 않습니다. (098 의 필터 목록에는 `CorsFilter` 가 없었습니다)
+- **`allowCredentials(true)` 와 출처 `*` 는 함께 쓸 수 없다**: 쿠키를 실은 요청까지 아무 사이트에나 열어 주면 위험하므로, CORS 규칙상 출처를 정확히 적어야 합니다.
+- **`OPTIONS` 를 메서드 목록에 넣은 것**(강사 코드)은 의도를 드러내는 의미가 큽니다. preflight 자체의 허용 여부는 `Access-Control-Request-Method`(실제로 보낼 메서드)로 판단합니다.
+
+**남은 문제**
+- 허용 출처가 코드에 고정 — 운영에서는 설정 파일로 빼는 것이 보통입니다(쿠키 `Domain` 과 같은 문제, 101).
+
+**확인**
+- `./gradlew test` — 158개 통과 (+3, CorsTest)
+- bootRun → curl (위 캡처), Postman CLI — requests 28 · assertions 34 · failed 0
+
 ---
 
 ## 자주 헷갈리는 점

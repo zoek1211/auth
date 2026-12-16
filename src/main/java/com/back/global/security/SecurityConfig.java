@@ -11,6 +11,10 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import java.util.List;
 
 /**
  * 스프링 시큐리티 설정. (97강)
@@ -24,6 +28,8 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  *   <li>119강: 관리자 경로 {@code /api/*}{@code /adm/**} 는 {@code ROLE_ADMIN} 만</li>
  *   <li>119-3: 시큐리티가 막을 때의 응답도 우리 계약으로 — 인증 없음 401-1, 권한 없음 403-1</li>
  *   <li>120강: 공개 API 만 골라 허용하고, 나머지 API 는 로그인(인증)해야 — 컨트롤러가 "로그인했나?" 를 확인하지 않아도 된다</li>
+ *   <li>129강: REST API 에서 안 쓰는 기능(폼 로그인·로그아웃·HTTP Basic·세션 관리)을 명시적으로 끈다</li>
+ *   <li>132강: CORS 도 여기서 — preflight 를 인가 규칙보다 먼저 처리</li>
  * </ul>
  *
  * <p>시큐리티가 하는 인가는 <b>URL 접근 권한</b>뿐이다(117강). "이 글의 작성자인가?" 는 여전히 엔티티·컨트롤러가 확인한다.
@@ -43,6 +49,10 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) {
         http
+                // 132강: CORS 를 시큐리티 체인 맨 앞쪽(CorsFilter)에서 처리한다. 아래 corsConfigurationSource() 빈을 쓴다.
+                // 101 까지는 MVC 설정(WebMvcConfig)이 처리했는데, 그건 시큐리티 필터 "뒤" 라서 인증 정보 없는 preflight(OPTIONS)를
+                // 시큐리티가 먼저 401-1 로 막았다. CorsFilter 는 preflight 에 직접 응답하고 체인을 끝내므로 인가 규칙까지 가지 않는다
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .authorizeHttpRequests(
                         auth -> auth
                                 // 위에서부터 처음 맞는 규칙 하나만 적용된다 (119강). 그래서 좁은 규칙을 위에 둔다.
@@ -136,5 +146,32 @@ public class SecurityConfig {
                 );
 
         return http.build();
+    }
+
+    /**
+     * CORS 규칙. (132강, 101 까지 {@code WebMvcConfig.addCorsMappings} 에 있던 것을 시큐리티 쪽으로)
+     *
+     * <p>CORS = 브라우저가 "다른 출처(스킴·호스트·포트 중 하나라도 다른 곳)의 페이지가 우리 API 를 부르는 것" 을 허락받는 절차.
+     * 서버가 응답 헤더 {@code Access-Control-Allow-*} 로 허락하지 않으면 브라우저가 응답을 자바스크립트에 넘겨주지 않는다.
+     * (curl·Postman 은 브라우저가 아니라 CORS 와 무관하다)
+     */
+    @Bean
+    public UrlBasedCorsConfigurationSource corsConfigurationSource() {
+        CorsConfiguration configuration = new CorsConfiguration();
+
+        // 허용할 출처: 강의 실습용 코드펜(cdpn.io)과 프런트 개발 서버(localhost:3000)
+        configuration.setAllowedOrigins(List.of("https://cdpn.io", "http://localhost:3000"));
+        // 132강: OPTIONS 가 추가됐다 (WebMvcConfig 에는 없었다)
+        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        // 쿠키(apiKey·accessToken)를 실은 요청을 허용. 이때는 출처를 "*" 로 둘 수 없고 위처럼 정확히 적어야 한다 (CORS 규칙)
+        configuration.setAllowCredentials(true);
+        // 요청 헤더는 모두 허용 (Content-Type: application/json, Authorization 등)
+        configuration.setAllowedHeaders(List.of("*"));
+
+        // /api/** 에만 적용 (Swagger·H2 콘솔은 같은 출처에서 쓰므로 필요 없다)
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/**", configuration);
+
+        return source;
     }
 }
