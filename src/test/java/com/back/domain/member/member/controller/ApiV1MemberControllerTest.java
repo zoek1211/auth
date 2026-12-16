@@ -21,6 +21,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -144,7 +145,7 @@ public class ApiV1MemberControllerTest {
     }
 
     @Test
-    @DisplayName("로그인 → 200-1, 응답에 회원 정보(item)와 apiKey (20강) + apiKey 쿠키 Path=/, HttpOnly (48~49강) + accessToken 본문·쿠키 (74강)")
+    @DisplayName("로그인 → 200-1, 응답에 회원 정보(item)와 apiKey (20강) + apiKey 쿠키 Path=/, HttpOnly (48~49강) + accessToken 본문·쿠키 (74강) + Domain·Secure·SameSite=Strict·1년 (131강)")
     void t4() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
@@ -193,6 +194,19 @@ public class ApiV1MemberControllerTest {
                             assertThat(accessTokenCookie.getValue()).isNotBlank();
                             assertThat(accessTokenCookie.getPath()).isEqualTo("/");
                             assertThat(accessTokenCookie.isHttpOnly()).isTrue();
+
+                            // 131강: 두 쿠키 모두 Domain=localhost, Secure, SameSite=Strict, 수명 1년 (100 까지는 세션 쿠키)
+                            for (Cookie cookie : List.of(apiKeyCookie, accessTokenCookie)) {
+                                assertThat(cookie.getDomain()).isEqualTo("localhost");
+                                assertThat(cookie.getSecure()).isTrue();
+                                assertThat(cookie.getAttribute("SameSite")).isEqualTo("Strict");
+                                assertThat(cookie.getMaxAge()).isEqualTo(60 * 60 * 24 * 365);
+                            }
+                            // 브라우저가 받는 Set-Cookie 헤더 문자열에도 속성이 실린다.
+                            // 함정: MockMvc 의 가짜 응답(MockHttpServletResponse)은 이 문자열에 SameSite 를 쓰지 않는다 → 위의 쿠키 객체로 확인.
+                            // 실제 톰캣은 "...; Secure; HttpOnly; SameSite=Strict" 로 보낸다 (README 101 curl 캡처)
+                            assertThat(result.getResponse().getHeaders("Set-Cookie"))
+                                    .allSatisfy(header -> assertThat(header).contains("Secure", "Domain=localhost", "Max-Age=31536000"));
 
                             // 본문과 쿠키의 토큰은 같은 것이고, 우리 키로 서명된 user1 의 토큰이다 (강의에 없음)
                             String accessToken = JsonPath.read(result.getResponse().getContentAsString(), "$.data.accessToken");
@@ -480,6 +494,12 @@ public class ApiV1MemberControllerTest {
                     assertThat(accessTokenCookie.getMaxAge()).isEqualTo(0);
                     assertThat(accessTokenCookie.getPath()).isEqualTo("/");
                     assertThat(accessTokenCookie.isHttpOnly()).isTrue();
+                    // 131강: 지우는 쿠키도 만들 때와 같은 Domain 이어야 같은 쿠키로 본다 (Rq.setCookie 한 곳에서 만들어서 자동으로 맞는다)
+                    for (Cookie cookie : List.of(apiKeyCookie, accessTokenCookie)) {
+                        assertThat(cookie.getDomain()).isEqualTo("localhost");
+                        assertThat(cookie.getSecure()).isTrue();
+                        assertThat(cookie.getAttribute("SameSite")).isEqualTo("Strict");
+                    }
                 });
     }
 

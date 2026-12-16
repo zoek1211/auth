@@ -139,7 +139,9 @@ public class Rq {
      * <p>59강: {@code value} 가 null 이거나 비어 있으면 <b>삭제</b>(지금 만료)로 본다. → {@link #deleteCookie(String)} 가 이것을 쓴다.
      * 쿠키 규칙(Path, HttpOnly)이 이 메서드 한 곳에만 있게 된다. (043 에서는 두 메서드가 각각 Path·HttpOnly 를 설정했다)
      *
-     * <p>{@code Max-Age} 를 안 주므로 만든 쿠키는 <b>세션 쿠키</b>다: 브라우저를 완전히 닫으면 사라진다. (59강, 영구 쿠키는 범위 밖)
+     * <p>131강: {@code Domain=localhost}, {@code Secure}, {@code SameSite=Strict}, 수명 1년({@code Max-Age=31536000}).
+     * → {@code Set-Cookie: name=value; Path=/; Domain=localhost; Max-Age=31536000; Expires=...; Secure; HttpOnly; SameSite=Strict}
+     * (100 까지는 Max-Age 가 없는 세션 쿠키였다: 브라우저를 완전히 닫으면 사라졌다)
      */
     public void setCookie(String name, String value) {
         // new Cookie(name, null) 도 만들어지긴 하지만 "값 없음"을 한 가지("")로 통일해 아래 조건을 단순하게
@@ -152,11 +154,19 @@ public class Rq {
         // HttpOnly: 자바스크립트(document.cookie)로 읽을 수 없다. 브라우저는 여전히 자동으로 보낸다.
         // → XSS 스크립트가 심겨도 apiKey 를 꺼내 갈 수 없다. (46강)
         cookie.setHttpOnly(true);
+        // 131강: 이 쿠키가 따라갈 도메인. localhost(포트 무관)로 가는 요청에만 붙는다.
+        // 강사 코드대로 고정값 — 다른 주소(127.0.0.1, 운영 도메인)로 접속하면 브라우저가 이 쿠키를 저장하지 않는다 (README 101 남은 문제)
+        cookie.setDomain("localhost");
+        // 131강: HTTPS 로만 보낸다(도청 방지). 예외로 브라우저·curl 은 http://localhost 를 "안전한 출처" 로 쳐서 개발 중에도 동작한다
+        cookie.setSecure(true);
+        // 131강: 다른 사이트에서 시작된 요청에는 이 쿠키를 아예 싣지 않는다 (CSRF 방어, 98강 표). 브라우저 기본값은 Lax
+        cookie.setAttribute("SameSite", "Strict");
 
         // 값이 없다 = 이 쿠키를 지워라. 수명 0초 → 브라우저가 받자마자 삭제 (55강, 59강에서 여기로)
-        if (value.isBlank()) {
-            cookie.setMaxAge(0);
-        }
+        if (value.isBlank()) cookie.setMaxAge(0);
+        // 131강: 값이 있으면 1년. 100 까지는 Max-Age 가 없는 세션 쿠키라 브라우저를 닫으면 로그인이 풀렸다.
+        // accessToken 쿠키도 1년 살지만 토큰 자체는 20분이면 만료 → 그때는 apiKey 쿠키로 재발급 (88강). 쿠키 수명 ≠ 토큰 수명
+        else cookie.setMaxAge(60 * 60 * 24 * 365);
 
         resp.addCookie(cookie);
     }

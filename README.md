@@ -5842,6 +5842,8 @@ void t1() {
 
 t4 를 두 가지 확인으로 바꿨습니다. ① 지금 들어 있는 `ObjectMapper` 는 **스프링 부트가 만든 것**이다(부트의 `JacksonComponentModule` 이 등록되어 있음. `new ObjectMapper()` 에는 등록된 모듈이 없다).
 ② `appConfig.postConstruct()` 를 부른 직후에는 이 컨텍스트의 빈과 **같은 객체**다.
+> **정정 (101)**: ② 도 틀린 확인이었습니다. `postConstruct()` 가 넘기는 `AppConfig.objectMapper` **역시 static** 이라, 다시 불러도 "나중에 만들어진 컨텍스트의 것" 이 들어갑니다.
+> 101 에서 테스트 순서가 또 바뀌자 실패했고, ② 를 "`Ut.json.objectMapper` 와 `AppConfig.getObjectMapper()` 가 같은 객체"(= AppConfig 가 받은 것을 그대로 넘겼다)로 바꿨습니다.
 실제 앱은 컨텍스트가 하나라 문제가 없습니다. 하지만 "static 에 주입" 방식(54·127강)은 테스트에서 이런 식으로 드러난다는 것을 기억해 둘 만합니다.
 
 **확인**
@@ -6049,6 +6051,72 @@ void t2() throws Exception {
 
 **확인**
 - `./gradlew test` — 155개 통과 (테스트 수 변화 없음)
+
+## 101 · 쿠키 Secure·SameSite=Strict·Max-Age=1년
+
+> 변경분: [`100...101`](https://github.com/zoek1211/auth/compare/100...101) · 강의 131강 · 강사 [`131`](https://github.com/jhs512/p-14181-2/tree/131)
+
+`Rq.setCookie` 한 곳에 쿠키 속성 네 가지를 더합니다. 로그인 쿠키, 재발급 쿠키, 로그아웃(삭제) 쿠키가 모두 이 메서드를 거치므로 한 번에 바뀝니다(59강의 설계 덕분).
+
+| 속성 | 값 | 왜 |
+|---|---|---|
+| `Domain` | `localhost` | 이 도메인(포트 무관)으로 가는 요청에만 붙는다 |
+| `Secure` | (켜짐) | HTTPS 로만 보낸다 — 도청 방지. 단, 브라우저·curl·Postman 은 `http://localhost` 를 예외로 안전하게 친다 |
+| `SameSite` | `Strict` | 다른 사이트에서 시작된 요청에는 싣지 않는다 — CSRF 방어(98강 표). 브라우저 기본값은 `Lax` |
+| `Max-Age` | 1년(`31536000`초) | 100 까지는 세션 쿠키 → 브라우저를 닫으면 로그인이 풀렸다 |
+
+**바꾼 점**
+- [`Rq.setCookie`](https://github.com/zoek1211/auth/blob/101/src/main/java/com/back/global/rq/Rq.java) — `setDomain("localhost")`, `setSecure(true)`, `setAttribute("SameSite", "Strict")`, 값이 있으면 `setMaxAge(1년)` 없으면 `0`
+- [`SecurityConfig`](https://github.com/zoek1211/auth/blob/101/src/main/java/com/back/global/security/SecurityConfig.java) — CSRF 를 끈 근거 주석에 "131강부터 SameSite=Strict 명시"
+- 테스트
+  - `RqTest` t8 — 1년 쿠키, 네 쿠키 모두 Path·Domain·Secure·HttpOnly·SameSite (먼저 써서 100 에서 **-1(세션 쿠키)** 로 실패 확인)
+  - `ApiV1MemberControllerTest` t4 로그인 쿠키 2개의 속성 + `Set-Cookie` 헤더 문자열, t16 로그아웃 쿠키의 Domain·Secure·SameSite
+  - `UtTest` t4 — 097 에서 고친 확인이 또 순서에 따라 실패해 다시 고침 (아래 "진행 중 발견")
+
+**핵심 코드**
+
+```java
+// Rq.setCookie (101)
+Cookie cookie = new Cookie(name, value);
+cookie.setPath("/");
+cookie.setHttpOnly(true);
+cookie.setDomain("localhost");             // 131강
+cookie.setSecure(true);                    // 131강: HTTPS 로만 (localhost 는 예외)
+cookie.setAttribute("SameSite", "Strict"); // 131강: 다른 사이트발 요청에는 안 실림
+
+if (value.isBlank()) cookie.setMaxAge(0);    // 지우기 (55·59강)
+else cookie.setMaxAge(60 * 60 * 24 * 365);   // 131강: 1년. 쿠키 수명 ≠ 토큰 수명(20분)
+
+resp.addCookie(cookie);
+```
+
+**실행 확인**
+
+![로그인 Set-Cookie 에 Max-Age=31536000·Domain=localhost·Secure·HttpOnly·SameSite=Strict, http://localhost 로 쿠키 인증 200, 127.0.0.1 로는 401-1, 로그아웃 쿠키도 같은 속성, Postman CLI 쿠키 인증 통과](docs/images/curl-cookie-secure-samesite.png)
+
+**코드 읽기 — 131강**
+- **쿠키 수명 1년 vs 토큰 수명 20분**. accessToken **쿠키**는 1년 남아 있어도 그 안의 **JWT** 는 20분 뒤 만료됩니다. 만료된 토큰이 오면 필터가 apiKey 쿠키로 재발급합니다(88강).
+  쿠키 수명은 "브라우저가 얼마나 오래 들고 있나", 토큰 수명은 "서버가 얼마나 오래 믿어 주나" 입니다.
+- **`Secure` 인데 개발 중(http)에 왜 되나?** 브라우저와 curl·Postman 은 `localhost` 를 "안전한 출처" 로 취급해 `Secure` 쿠키도 http 로 주고받습니다(위 ②·⑤에서 확인).
+  운영 서버(`http://example.com`)라면 HTTPS 가 아닌 한 쿠키가 아예 가지 않습니다.
+- **`SameSite=Strict` 의 대가**: 다른 사이트의 링크를 눌러 우리 사이트로 들어올 때도 첫 요청에는 쿠키가 없습니다(로그인이 안 된 것처럼 보임).
+  `Lax` 는 이런 "링크 이동(GET)" 은 허용합니다. API 서버라 그 영향이 작아 강사 코드는 `Strict` 를 씁니다.
+- **`MockMvc` 의 함정**: 테스트의 가짜 응답(`MockHttpServletResponse`)은 `Set-Cookie` **문자열**에 `SameSite` 를 쓰지 않습니다. 쿠키 객체(`getAttribute("SameSite")`)로 확인하고,
+  실제 톰캣이 `SameSite=Strict` 를 보내는 것은 curl 로 확인했습니다(①).
+
+**진행 중 발견 — UtTest t4 다시**
+
+101 작업 중 전체 테스트를 돌리자, 097 에서 고친 `UtTest` t4 의 ② "`postConstruct()` 를 다시 부르면 이 컨텍스트의 빈과 같은 객체" 가 실패했습니다.
+`postConstruct()` 가 넘기는 `AppConfig.objectMapper` **역시 static** 이라, 다시 불러도 나중에 만들어진 컨텍스트의 것이 들어가기 때문입니다.
+② 를 "`Ut.json.objectMapper` 와 `AppConfig.getObjectMapper()` 가 같은 객체" 로 바꿨습니다. 이것은 컨텍스트가 몇 개든 항상 참입니다(같은 컨텍스트가 두 칸을 연달아 채우므로).
+교훈: **static 칸 두 개를 비교하는 것은 안전하고, static 칸과 "이 테스트의 빈" 을 비교하는 것은 컨텍스트가 여럿이면 깨진다.**
+
+**남은 문제**
+- `Domain=localhost` 고정 — `127.0.0.1` 이나 운영 도메인으로 접속하면 쿠키가 붙지 않습니다(③). 실제 서비스라면 설정 파일(`application-prod.yaml`)로 빼야 합니다.
+
+**확인**
+- `./gradlew test` — 155개 통과 (테스트 수 변화 없음, 단언 추가)
+- bootRun → curl·Postman CLI (위 캡처) — requests 28 · assertions 34 · failed 0
 
 ---
 

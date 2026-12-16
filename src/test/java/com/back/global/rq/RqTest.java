@@ -156,9 +156,9 @@ public class RqTest {
         assertThat(rq.getCookieValue("apiKey", "")).isEqualTo("first");
     }
 
-    // ===== 59강: setCookie 의 빈 값 = 삭제 =====
+    // ===== 59강: setCookie 의 빈 값 = 삭제, 131강: 쿠키 속성 =====
     @Test
-    @DisplayName("setCookie(값) 은 세션 쿠키, setCookie(null/\"\") 와 deleteCookie 는 지금 만료 — 모두 Path=/, HttpOnly (59강)")
+    @DisplayName("setCookie(값) 은 1년짜리 쿠키, setCookie(null/\"\") 와 deleteCookie 는 지금 만료 — 모두 Path=/, Domain=localhost, Secure, HttpOnly, SameSite=Strict (59·131강)")
     void t8() {
         MockHttpServletResponse response = new MockHttpServletResponse();
         // Rq 의 resp 프록시는 RequestContextHolder 의 ServletRequestAttributes 에서 응답 객체를 꺼낸다 → 요청과 응답을 함께 넣는다
@@ -171,15 +171,23 @@ public class RqTest {
 
         Cookie a = response.getCookie("a");
         assertThat(a.getValue()).isEqualTo("value");
-        assertThat(a.getMaxAge()).isEqualTo(-1); // -1 = Max-Age 를 안 줌 = 세션 쿠키 (브라우저를 닫으면 사라짐)
+        // 131강: 1년(초). 100 까지는 -1 = Max-Age 를 안 줌 = 세션 쿠키 (브라우저를 닫으면 사라짐)
+        assertThat(a.getMaxAge()).isEqualTo(60 * 60 * 24 * 365);
+
+        for (String name : new String[]{"a", "b", "c", "d"}) {
+            Cookie cookie = response.getCookie(name);
+            assertThat(cookie.getPath()).isEqualTo("/");
+            assertThat(cookie.getDomain()).isEqualTo("localhost");        // 131강
+            assertThat(cookie.getSecure()).isTrue();                        // 131강
+            assertThat(cookie.isHttpOnly()).isTrue();
+            assertThat(cookie.getAttribute("SameSite")).isEqualTo("Strict"); // 131강
+        }
 
         for (String name : new String[]{"b", "c", "d"}) {
             Cookie deleted = response.getCookie(name);
             assertThat(deleted.getValue()).isEmpty();
             assertThat(deleted.getMaxAge()).isEqualTo(0);
-            // 삭제 쿠키도 생성 쿠키와 같은 Path 여야 브라우저가 "같은 쿠키"로 보고 지운다
-            assertThat(deleted.getPath()).isEqualTo(a.getPath()).isEqualTo("/");
-            assertThat(deleted.isHttpOnly()).isTrue();
+            // 삭제 쿠키도 생성 쿠키와 이름·Path·Domain 이 같아야 브라우저가 "같은 쿠키"로 보고 지운다
         }
     }
 
