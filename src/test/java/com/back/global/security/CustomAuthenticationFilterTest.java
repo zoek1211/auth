@@ -3,6 +3,7 @@ package com.back.global.security;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
 import com.back.global.rq.Rq;
+import com.back.global.rsData.RsData;
 import com.back.standard.util.Ut;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.AfterEach;
@@ -18,9 +19,12 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -47,6 +51,8 @@ public class CustomAuthenticationFilterTest {
     private Rq rq; // 123강: 필터가 SecurityContext 에 적은 회원을 복원해 주는 곳 (122강에는 회원을 직접 담아 두었다)
     @Value("${custom.jwt.secretKey}")
     private String jwtSecretKey;
+    @Autowired
+    private ObjectMapper objectMapper; // 125강: 응답 JSON 을 "파싱" 해 보려고. 스프링 부트가 만들어 둔 Jackson 객체
 
     @AfterEach
     void tearDown() {
@@ -225,5 +231,42 @@ public class CustomAuthenticationFilterTest {
     @DisplayName("인증 정보 없는 요청이면 rq.getActor() 는 null (122~123강)")
     void t9() throws Exception {
         assertThat(actorSeenAfterFilter(new MockHttpServletRequest("GET", "/api/v1/posts"))).isNull();
+    }
+
+    // ===== 125강: 오류 JSON 은 Jackson 으로 =====
+
+    @Test
+    @DisplayName("필터의 오류 JSON = RsData 를 Jackson 으로 직렬화한 것 — 컨트롤러 오류 응답처럼 data(null) 키도 있다 (125강)")
+    void t10() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/members/me");
+        request.addHeader("Authorization", "key"); // Bearer 형식 아님 → 401-2 (강사 125 의 테스트와 같은 상황)
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request, response));
+
+        customAuthenticationFilter.doFilter(request, response, (req, res) -> {});
+
+        assertThat(response.getStatus()).isEqualTo(401);
+        JsonNode body = objectMapper.readTree(response.getContentAsString());
+        assertThat(body.get("resultCode").asString()).isEqualTo("401-2");
+        assertThat(body.get("msg").asString()).isEqualTo("Authorization 헤더가 Bearer 형식이 아닙니다.");
+        // 091 까지는 문자열 템플릿이라 resultCode·msg 두 키뿐이었다
+        assertThat(body.has("data")).isTrue();
+        assertThat(body.get("data").isNull()).isTrue();
+        // statusCode 는 @JsonIgnore — HTTP 상태로 이미 전달된다
+        assertThat(body.has("statusCode")).isFalse();
+    }
+
+    @Test
+    @DisplayName("msg 에 따옴표·역슬래시·줄바꿈이 있어도 올바른 JSON — 문자열 템플릿은 이스케이프를 하지 않아 깨졌다 (125강)")
+    void t11() throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        String trickyMsg = "\"admin\" 은 C:\\temp 에\n없습니다.";
+
+        // private 메서드지만 "오류 응답을 쓰는 부분" 만 따로 확인하려고 리플렉션으로 부른다 (지금 필터가 던지는 msg 에는 따옴표가 없다)
+        ReflectionTestUtils.invokeMethod(customAuthenticationFilter, "writeErrorResponse", response, new RsData<Void>("401-9", trickyMsg));
+
+        // 파싱이 되고(= 올바른 JSON), 원래 문자열이 그대로 돌아와야 한다
+        JsonNode body = objectMapper.readTree(response.getContentAsString());
+        assertThat(body.get("msg").asString()).isEqualTo(trickyMsg);
     }
 }

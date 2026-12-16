@@ -18,6 +18,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.util.Collection;
@@ -69,6 +70,9 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
     // 111강: 토큰 해석(payload)·apiKey 조회·토큰 발급
     // 주의: 필터 → MemberService → PasswordEncoder 로 의존이 이어진다 → PasswordEncoder 를 SecurityConfig 에 두면 순환 → AppConfig 에 (108-2)
     private final MemberService memberService;
+    // 125강: 오류 JSON 을 손으로 쓰지 않고 Jackson 으로. 스프링 부트가 미리 만들어 둔 ObjectMapper 빈을 주입받는다
+    // (Spring Boot 4 = Jackson 3 → 패키지가 com.fasterxml.jackson 이 아니라 tools.jackson)
+    private final ObjectMapper objectMapper;
 
     /**
      * 요청마다 한 번 실행된다. 인증을 시도하고, 통과하면 {@code filterChain.doFilter} 로 다음 필터 → ... → 컨트롤러로 넘긴다.
@@ -233,17 +237,16 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
      * <p>{@code charset=UTF-8} 을 꼭 붙인다: 서블릿 응답의 기본 문자 인코딩은 ISO-8859-1 이라, 없으면 한글 msg 가 {@code ?} 로 깨진다.
      * (강사 코드는 {@code application/json} 만 지정)
      *
-     * <p>문자열 템플릿으로 JSON 을 만든다(강사 코드와 같은 방식). msg 는 코드에 적은 고정 문구라 따옴표가 없지만,
-     * 사용자 입력을 넣는다면 따옴표·역슬래시 이스케이프가 필요하다 → 그때는 Jackson 으로 직렬화해야 한다.
+     * <p>112~124강은 문자열 템플릿으로 JSON 을 만들었다. 템플릿은 값을 <b>그대로 끼워 넣을 뿐</b>이라
+     * msg 에 따옴표·역슬래시·줄바꿈이 있으면 깨진 JSON 이 된다(테스트 t11). 125강: Jackson 이 {@link RsData} 를 직렬화한다.
+     * 덤으로 컨트롤러 오류 응답(GlobalExceptionHandler → RsData)과 <b>모양이 같아진다</b> — {@code data: null} 키까지.
      */
     private void writeErrorResponse(HttpServletResponse response, RsData<Void> rsData) throws IOException {
         response.setStatus(rsData.statusCode());               // "401-3" → 401
         response.setContentType("application/json;charset=UTF-8");
-        response.getWriter().write("""
-                {
-                    "resultCode": "%s",
-                    "msg": "%s"
-                }
-                """.formatted(rsData.resultCode(), rsData.msg()));
+        // RsData 의 statusCode 는 @JsonIgnore 라 JSON 에 나오지 않는다 (HTTP 상태로 이미 전달)
+        response.getWriter().write(
+                objectMapper.writeValueAsString(rsData)
+        );
     }
 }

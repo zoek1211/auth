@@ -5458,6 +5458,60 @@ RqTest t5 는 다른 스레드에서 같은 rq 에 물어보면 null 이 나오�
 - `./gradlew test` — 138개 통과 (RqTest t1~t5 교체, 필터 t7 에 사본 확인 추가)
 - bootRun → curl (위 캡처), Postman CLI — requests 28 · assertions 34 · failed 0
 
+## 092 · 필터의 오류 JSON 을 Jackson 으로 (ObjectMapper 주입)
+
+> 변경분: [`091...092`](https://github.com/zoek1211/auth/compare/091...092) · 강의 125강 · 강사 [`125`](https://github.com/jhs512/p-14181-2/tree/125), [`125-2`](https://github.com/jhs512/p-14181-2/tree/125-2)
+
+필터가 401 JSON 을 **문자열 템플릿**(`"""{"resultCode": "%s", ...}""".formatted(...)`)으로 만들던 것을
+Jackson 의 `ObjectMapper.writeValueAsString(rsData)` 로 바꿉니다. `ObjectMapper` 는 스프링 부트가 미리 만들어 둔 빈을 주입받습니다.
+
+**바꾼 점**
+- [`CustomAuthenticationFilter`](https://github.com/zoek1211/auth/blob/092/src/main/java/com/back/global/security/CustomAuthenticationFilter.java)
+  — `private final ObjectMapper objectMapper` 주입, `writeErrorResponse` 가 `objectMapper.writeValueAsString(rsData)`
+- [`CustomAuthenticationFilterTest`](https://github.com/zoek1211/auth/blob/092/src/test/java/com/back/global/security/CustomAuthenticationFilterTest.java) — **테스트를 먼저 쓰고 091 코드에서 실패하는 것을 확인**한 뒤 고쳤습니다
+  - t10 Bearer 형식이 아닌 헤더 → 401-2 JSON 에 `data`(null) 키가 있고 `statusCode` 는 없다
+  - t11 msg 에 따옴표·역슬래시·줄바꿈이 있어도 **파싱되는** JSON (리플렉션으로 `writeErrorResponse` 직접 호출)
+- 강사 `125` 의 "Bearer 형식이 아닐 때" MockMvc 테스트는 이 저장소에 V5(071~073)부터 있어서(`SecurityConfigTest`, `ApiV1PostControllerTest`) 따로 추가하지 않았습니다
+
+**핵심 코드**
+
+```java
+// CustomAuthenticationFilter (092)
+// 125강: 스프링 부트가 만들어 둔 ObjectMapper 빈 (Spring Boot 4 = Jackson 3 → 패키지가 tools.jackson)
+private final ObjectMapper objectMapper;
+
+private void writeErrorResponse(HttpServletResponse response, RsData<Void> rsData) throws IOException {
+    response.setStatus(rsData.statusCode());                    // "401-3" → 401
+    response.setContentType("application/json;charset=UTF-8");  // 없으면 한글이 ? 로 (112강)
+    // statusCode 는 @JsonIgnore 라 JSON 에 안 나온다
+    response.getWriter().write(
+            objectMapper.writeValueAsString(rsData)
+    );
+}
+```
+
+**실행 확인**
+
+![091 코드에서 t10·t11 실패(data 키 없음, 따옴표로 깨진 JSON) → 092 에서 Jackson 이 만든 401 JSON 은 컨트롤러 오류 응답과 같은 모양](docs/images/curl-filter-jackson.png)
+
+**코드 읽기 — 125강**
+- **템플릿은 "끼워 넣기" 일 뿐**입니다. `%s` 자리에 `"admin"` 이 들어가면 `"msg": ""admin""` 이 되어 JSON 문법이 깨집니다.
+  JSON 문자열 안의 `"`·`\`·줄바꿈은 `\"`·`\\`·`\n` 으로 바꿔야(이스케이프) 하는데, 그 규칙을 아는 것이 JSON 라이브러리(Jackson)입니다.
+  지금 msg 는 코드에 적은 고정 문구라 문제가 드러나지 않았을 뿐, 사용자 입력(아이디 등)을 msg 에 넣는 순간 깨집니다.
+- **모양이 같아졌다**. 컨트롤러 오류는 `GlobalExceptionHandler` 가 `RsData` 를 돌려주고 스프링 MVC 가 Jackson 으로 직렬화합니다.
+  필터도 같은 `RsData` 를 같은 Jackson 으로 직렬화하니 `data: null` 까지 같은 모양이 됩니다. 클라이언트는 "누가 막았나" 와 상관없이 같은 방식으로 읽으면 됩니다.
+- **`ObjectMapper` 를 new 하지 않고 주입받는 이유**는 127강에서 다시 나옵니다(스프링 부트의 Jackson 설정이 적용된 객체).
+- **Jackson 3**: Spring Boot 4 는 Jackson 3 을 씁니다. `ObjectMapper` 의 패키지가 `com.fasterxml.jackson.databind` → `tools.jackson.databind` 로 바뀌었고,
+  `writeValueAsString` 의 예외도 체크 예외(`JsonProcessingException`)에서 언체크 예외(`JacksonException`)로 바뀌어 `try-catch` 없이 쓸 수 있습니다.
+  (어노테이션 `@JsonIgnore` 는 여전히 `com.fasterxml.jackson.annotation` — RsData 참고)
+
+**남은 문제**
+- 시큐리티의 EntryPoint(401-1)·AccessDeniedHandler(403-1)는 아직 템플릿입니다 → 093
+
+**확인**
+- `./gradlew test` — 140개 통과 (+2)
+- bootRun → curl (위 캡처)
+
 ---
 
 ## 자주 헷갈리는 점
