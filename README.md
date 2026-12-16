@@ -1,6 +1,6 @@
 # auth — 스프링부트 인증/인가 학습 저장소
 
-[slog 14181 「스프링부트, 인증, 인가」](https://www.slog.gg/p/14181) 1부(API KEY), 2부(HTTP ONLY 쿠키), 3부(Access Token), 4부(스프링 시큐리티)의 선언적 인가까지 **1~122강**을 반영한 저장소입니다.
+[slog 14181 「스프링부트, 인증, 인가」](https://www.slog.gg/p/14181) 1부(API KEY), 2부(HTTP ONLY 쿠키), 3부(Access Token), 4부(스프링 시큐리티) 끝까지 **1~132강**을 반영한 저장소입니다.
 기반 코드는 [jhs512/p-14172-2 `068`](https://github.com/jhs512/p-14172-2/tree/068),
 비교 기준은 강사 저장소 [jhs512/p-14181-2](https://github.com/jhs512/p-14181-2) 입니다.
 
@@ -8,7 +8,8 @@
 진화하고, 그 위에 **인가(작성자 본인만 수정·삭제)** 를 붙인 뒤 인증 코드를 **`Rq`** 로 모으고,
 권한 체크를 **엔티티**로 옮기고, 브라우저를 위한 **HttpOnly 쿠키** 인증과 로그아웃을 더한 뒤, DB 조회 없이 검증할 수 있는 **JWT 액세스 토큰**을 도입하고, 토큰만으로 회원 객체를 만들어 **SQL 0회 인증**과 만료 시 **자동 재발급**을 완성한 뒤,
 관리자 API 로 "액션마다 인증·인가 `if` 문" 의 한계를 드러내고 **스프링 시큐리티**·**BCrypt**·**커스텀 인증 필터**를 준비한 뒤,
-필터의 인증 결과를 **`SecurityContext`** 로 시큐리티에 알려 인가를 컨트롤러의 `if` 문에서 **`SecurityConfig` 의 선언**으로 옮기는 과정을 커밋 하나하나로 남겼습니다.
+필터의 인증 결과를 **`SecurityContext`** 로 시큐리티에 알려 인가를 컨트롤러의 `if` 문에서 **`SecurityConfig` 의 선언**으로 옮기고,
+마지막으로 **시큐리티의 Principal 을 회원 정보의 유일한 출처**로 삼아 오류 JSON(Jackson)·테스트(`@WithUserDetails`)·쿠키(`Secure`·`SameSite`)·CORS 를 시큐리티에 맞춰 정리하는 과정을 커밋 하나하나로 남겼습니다.
 각 단계마다 **핵심 코드 · 코드 읽기 · 남은 문제**를 정리해서, README 만 따라 읽어도 흐름이 잡히도록 했습니다.
 
 | 구간 | 강의 | 스펙 | 계획 | 태그 |
@@ -19,6 +20,7 @@
 | V4 · 샘플 apiKey · 로그아웃 · Swagger 인증 · JWT 액세스 토큰 | 53~75강 | [`SPEC-V4.md`](SPEC-V4.md) | [`tasks/plan-v4.md`](tasks/plan-v4.md) | `040`~`054` (Part A 53~59강 `041`~`045`, Part B 60~75강 `046`~`053`) |
 | V5 · 토큰 고속 인증 · 재발급 · 관리자 API · 스프링 시큐리티 준비 | 76~112강 | [`SPEC-V5.md`](SPEC-V5.md) | [`tasks/plan-v5.md`](tasks/plan-v5.md) | `055`~`074` (Part A 76~89강 `056`~`062`, Part B 90~112강 `063`~`073`) |
 | V6 · SecurityContext · 선언적 인가 · Rq 정리 | 113~122강 | [`SPEC-V6.md`](SPEC-V6.md) | [`tasks/plan-v6.md`](tasks/plan-v6.md) | `077`~`086` (구현 `078`~`085`) |
+| V7 · Principal 복원 · Jackson · @WithUserDetails · 쿠키 · CORS | 123~132강 | [`SPEC-V7.md`](SPEC-V7.md) | [`tasks/plan-v7.md`](tasks/plan-v7.md) | `090`~`103` (구현 `091`~`102`, `087`~`089` 는 흐름도 docs) |
 
 작업 흐름(스펙 → 이슈 → 빌드, 커밋·주석·README 규칙)은 [`CLAUDE.md`](CLAUDE.md) 에 정리했습니다.
 
@@ -119,6 +121,21 @@
 - [084 · 로그인 필요 API 를 선언적으로 (/api/\*/\*\* authenticated)](#084--로그인-필요-api-를-선언적으로-api-authenticated)
 - [085 · Rq.getActor() 는 필터가 넣은 회원을 꺼내기만 (@RequestScope)](#085--rqgetactor-는-필터가-넣은-회원을-꺼내기만-requestscope)
 - [086 · 정리: V6 강의 코드와 다른 점](#086--정리-v6-강의-코드와-다른-점)
+- [V7 — 시큐리티 마무리: Principal 로 회원 복원 · Jackson · @WithUserDetails · 쿠키 · CORS (123~132강)](#v7--시큐리티-마무리-principal-로-회원-복원--jackson--withuserdetails--쿠키--cors-123132강)
+- [091 · Rq.getActor() 는 시큐리티 Principal 로부터 회원 복원 (@RequestScope 제거)](#091--rqgetactor-는-시큐리티-principal-로부터-회원-복원-requestscope-제거)
+  - [124강 · SecurityContext 는 요청마다 따로 (설명 강의)](#124강--securitycontext-는-요청마다-따로-설명-강의)
+- [092 · 필터의 오류 JSON 을 Jackson 으로 (ObjectMapper 주입)](#092--필터의-오류-json-을-jackson-으로-objectmapper-주입)
+- [093 · 시큐리티 401/403 JSON 도 Jackson 으로](#093--시큐리티-401403-json-도-jackson-으로)
+- [094 · Ut.json.toString — 어디서든 JSON 화](#094--utjsontostring--어디서든-json-화)
+- [095 · Ut.json 이 스프링 부트의 ObjectMapper 를 쓴다 (AppConfig 를 바라보는 구조)](#095--utjson-이-스프링-부트의-objectmapper-를-쓴다-appconfig-를-바라보는-구조)
+- [096 · Ut 가 AppConfig 를 모르게 (AppConfig 가 넣어 준다)](#096--ut-가-appconfig-를-모르게-appconfig-가-넣어-준다)
+- [097 · 액션 @Operation·@Transactional 점검을 테스트로](#097--액션-operationtransactional-점검을-테스트로)
+- [098 · REST API 에서 안 쓰는 시큐리티 기능 끄기](#098--rest-api-에서-안-쓰는-시큐리티-기능-끄기)
+- [099 · CustomUserDetailsService + @WithUserDetails (관리자 테스트)](#099--customuserdetailsservice--withuserdetails-관리자-테스트)
+- [100 · 나머지 테스트에도 @WithUserDetails](#100--나머지-테스트에도-withuserdetails)
+- [101 · 쿠키 Secure·SameSite=Strict·Max-Age=1년](#101--쿠키-securesamesitestrictmax-age1년)
+- [102 · CORS 를 시큐리티로, WebMvcConfig 삭제](#102--cors-를-시큐리티로-webmvcconfig-삭제)
+- [103 · 정리: V7 강의 코드와 다른 점](#103--정리-v7-강의-코드와-다른-점)
 - [자주 헷갈리는 점](#자주-헷갈리는-점)
 
 ---
@@ -160,13 +177,19 @@
 | [078](#078--필터-인증-성공을-securitycontextholder-에-알린다)~[080](#080--관리자는-role_admin-권한) | (같음) | 필터가 인증 결과를 **`SecurityContextHolder`** 에 — `SecurityUser`(id·username·name), 관리자면 `ROLE_ADMIN` | 시큐리티는 알기만 하고 아직 막지 않음 |
 | [081](#081--apiadm-은-hasroleadmin--시큐리티-기본-실패-응답-재현)~[083](#083--관리자-액션의-수동-인가-코드-제거) | `GET /api/v1/adm/**` | 시큐리티 **`hasRole("ADMIN")`** 이 컨트롤러 앞에서 403-1 / 401-1, 관리자 컨트롤러의 `if` 삭제 | 로그인 필요 API 는 아직 컨트롤러가 확인 |
 | [084](#084--로그인-필요-api-를-선언적으로-api-authenticated) | 글·댓글 작성·수정·삭제, 내 정보 | 공개 API 만 `permitAll`, 나머지 **`/api/*/**` authenticated** — 비로그인은 시큐리티가 401-1 | `Rq` 가 같은 인증을 또 함 |
-| [085](#085--rqgetactor-는-필터가-넣은-회원을-꺼내기만-requestscope) | (같음) | **인증은 필터 한 곳**, `rq.getActor()` 는 필터가 넣은 회원을 꺼내기만(`@RequestScope`), 재발급 1번 | 회원 정보가 `SecurityUser`·`Rq` 두 곳 (123강~) |
+| [085](#085--rqgetactor-는-필터가-넣은-회원을-꺼내기만-requestscope) | (같음) | **인증은 필터 한 곳**, `rq.getActor()` 는 필터가 넣은 회원을 꺼내기만(`@RequestScope`), 재발급 1번 | 회원 정보가 `SecurityUser`·`Rq` 두 곳 |
+| [091](#091--rqgetactor-는-시큐리티-principal-로부터-회원-복원-requestscope-제거) | (같음) | 필터는 `SecurityContextHolder` 에만 적고, `rq.getActor()` 는 거기 있는 **`SecurityUser` 로 `Member` 를 복원** — `Rq` 다시 싱글톤 | 오류 JSON 을 문자열로 조립 |
+| [092](#092--필터의-오류-json-을-jackson-으로-objectmapper-주입)~[096](#096--ut-가-appconfig-를-모르게-appconfig-가-넣어-준다) | (같음) | 필터·시큐리티의 401/403 JSON 을 **Jackson**(`Ut.json`, 부트의 `ObjectMapper`)으로 — `"data": null` 까지 컨트롤러 오류와 같은 모양 | 안 쓰는 시큐리티 기능(`/logout`, Basic 인증)이 켜져 있음 |
+| [098](#098--rest-api-에서-안-쓰는-시큐리티-기능-끄기) | `GET /logout`, `Authorization: Basic ...` | `formLogin`·`logout`·`httpBasic`·`sessionManagement` 끄기 → `/logout` 404, Basic 은 우리 401-2 | 테스트가 `Bearer user1` 헤더를 직접 만듦, `JSESSIONID` 는 여전히 생김 |
+| [099](#099--customuserdetailsservice--withuserdetails-관리자-테스트)~[100](#100--나머지-테스트에도-withuserdetails) | (테스트) | `CustomUserDetailsService` + **`@WithUserDetails("user1")`** — 시큐리티 컨텍스트에 바로 로그인 상태를 넣어 테스트 | 쿠키 수명·전송 범위가 기본값 |
+| [101](#101--쿠키-securesamesitestrictmax-age1년) | 로그인 응답 `Set-Cookie: ...; Domain=localhost; Max-Age=31536000; Secure; HttpOnly; SameSite=Strict` | 쿠키 1년 유지, **HTTPS·같은 사이트에서만** 전송 | 다른 오리진 프론트는 preflight 에서 401-1 |
+| [102](#102--cors-를-시큐리티로-webmvcconfig-삭제) | `OPTIONS /api/v1/posts` + `Origin: http://localhost:3000` | **CORS 를 시큐리티 체인 안에서**(`http.cors`) — preflight 200, 허용 안 된 오리진 403 | `Domain`·허용 오리진이 코드에 고정 (운영 분리는 범위 밖) |
 
 ### 로그인부터 글 수정까지의 흐름
 
-최종 단계(085)에서 로그인하고, 그 인증 정보로 글을 수정하는 과정입니다. **인증 → URL 인가 → 작성자 인가** 가 순서대로 일어납니다.
-요청은 컨트롤러에 닿기 전에 시큐리티 필터 체인을 지납니다. **`CustomAuthenticationFilter`** 가 신원을 확인해 `Rq` 와 `SecurityContextHolder` 에 적어 두고(인증),
-시큐리티의 **`AuthorizationFilter`** 가 `SecurityConfig` 의 규칙표로 "이 URL 에 들어가도 되나" 를 정합니다(인가). 컨트롤러는 `rq.getActor()` 로 꺼내기만 합니다.
+최종 단계(102)에서 로그인하고, 그 인증 정보로 글을 수정하는 과정입니다. **인증 → URL 인가 → 작성자 인가** 가 순서대로 일어납니다.
+요청은 컨트롤러에 닿기 전에 시큐리티 필터 체인을 지납니다. **`CustomAuthenticationFilter`** 가 신원을 확인해 `SecurityContextHolder` 에 적어 두고(인증, 091 부터 `Rq` 에는 적지 않음),
+시큐리티의 **`AuthorizationFilter`** 가 `SecurityConfig` 의 규칙표로 "이 URL 에 들어가도 되나" 를 정합니다(인가). 컨트롤러는 `rq.getActor()` 로 꺼내기만 합니다 — `Rq` 가 시큐리티의 Principal(`SecurityUser`)로 `Member` 를 복원합니다(123강).
 앱은 응답 본문의 apiKey·accessToken 을 `Authorization: Bearer {apiKey} {accessToken}` 으로, 브라우저는 서버가 심은 HttpOnly 쿠키 2개를 자동으로 보냅니다.
 한 그림에 넣으면 너무 넓어져 글자가 작아지므로 두 그림으로 나눴습니다.
 
@@ -213,7 +236,6 @@ sequenceDiagram
         F-->>C: 401-3
     end
     Note over F: 토큰 유효 → payload 로 회원 (SQL 0회)<br/>토큰 무효 → apiKey 로 회원 + 새 토큰 발급
-    F->>RQ: rq.setActor(member)
     Note over F: SecurityContextHolder 에 SecurityUser<br/>(관리자면 ROLE_ADMIN)
     F->>AZ: 다음 필터로
     Note over AZ: ② URL 인가 — SecurityConfig 규칙표
@@ -224,6 +246,7 @@ sequenceDiagram
     end
     AZ->>PC: 통과
     PC->>RQ: rq.getActor()
+    Note over RQ: SecurityContextHolder 의<br/>SecurityUser 로 Member 복원
     RQ-->>PC: actor
     PC->>P: checkActorCanModify(actor)
     Note over P: ③ 작성자 인가
@@ -237,10 +260,10 @@ sequenceDiagram
 
 - **성공**: 컨트롤러가 `RsData` 를 *반환* → [`ResponseAspect`](src/main/java/com/back/global/aspect/ResponseAspect.java) 가 resultCode 앞자리로 상태코드를 설정
 - **실패**: 컨트롤러(또는 엔티티)가 예외를 *던짐* → 반환값이 없으니 Aspect 는 동작하지 않음 → [`GlobalExceptionHandler`](src/main/java/com/back/global/globalExceptionHandler/GlobalExceptionHandler.java) 가 직접 설정
-- **필터의 실패**(073~): 필터는 컨트롤러 바깥이라 `GlobalExceptionHandler` 가 못 잡는다 → [`CustomAuthenticationFilter`](src/main/java/com/back/global/security/CustomAuthenticationFilter.java) 가 401 JSON 을 직접 씀 (`data` 필드 없음)
-- **시큐리티 인가의 실패**(082~): [`SecurityConfig`](src/main/java/com/back/global/security/SecurityConfig.java) 의 `AuthenticationEntryPoint`(401-1)·`AccessDeniedHandler`(403-1) 가 JSON 을 직접 씀 (`data` 필드 없음)
+- **필터의 실패**(073~): 필터는 컨트롤러 바깥이라 `GlobalExceptionHandler` 가 못 잡는다 → [`CustomAuthenticationFilter`](src/main/java/com/back/global/security/CustomAuthenticationFilter.java) 가 401 JSON 을 직접 씀 (092 부터 Jackson 직렬화, `"data": null` 포함)
+- **시큐리티 인가의 실패**(082~): [`SecurityConfig`](src/main/java/com/back/global/security/SecurityConfig.java) 의 `AuthenticationEntryPoint`(401-1)·`AccessDeniedHandler`(403-1) 가 JSON 을 직접 씀 (093 부터 Jackson 직렬화, `"data": null` 포함)
 - **인증 코드의 위치**: 016~024 는 컨트롤러 메서드마다(6곳), 026 부터는 [`Rq.getActor()`](src/main/java/com/back/global/rq/Rq.java) 한 곳 (037 부터 헤더 + 쿠키, 053 부터 accessToken 우선, 057 부터 유효 토큰은 DB 조회 없음, 061 부터 재발급).
-  073 부터 같은 인증을 [`CustomAuthenticationFilter`](src/main/java/com/back/global/security/CustomAuthenticationFilter.java) 가 컨트롤러 **전에** 먼저 했고(중복), **085 부터는 필터 한 곳**뿐이다. `Rq` 는 결과를 꺼내 주기만 한다
+  073 부터 같은 인증을 [`CustomAuthenticationFilter`](src/main/java/com/back/global/security/CustomAuthenticationFilter.java) 가 컨트롤러 **전에** 먼저 했고(중복), **085 부터는 필터 한 곳**뿐이다. `Rq` 는 결과를 꺼내 주기만 한다 (091 부터는 `SecurityContextHolder` 에서 꺼냄 — `@RequestScope` 도 없음)
 - **인가 코드의 위치**: 021~029 는 컨트롤러(4곳), 030 부터 글·댓글은 엔티티 [`Post`](src/main/java/com/back/domain/post/post/entity/Post.java)·[`PostComment`](src/main/java/com/back/domain/post/postComment/entity/PostComment.java) 의 `checkActorCanModify/Delete`.
   "관리자인가?"(066~ 컨트롤러 `isAdmin()`)는 **081 부터 `SecurityConfig` 의 `hasRole("ADMIN")`**, "로그인했나?" 는 **084 부터 `/api/*/**` authenticated** — URL 단위 인가는 시큐리티, 작성자 확인은 엔티티 (117강)
 
@@ -416,7 +439,7 @@ curl -s localhost:8080/api/v1/members/me -b "accessToken=$T"
 curl -s -b jar.txt -c jar.txt -X DELETE localhost:8080/api/v1/members/logout
 curl -s localhost:8080/api/v1/members/me -b jar.txt
 
-# 6) 인증 실패 401-2 (Bearer 아님) / 401-3 (없는 키) — 073 부터 필터가 컨트롤러 전에 응답(data 필드 없음)
+# 6) 인증 실패 401-2 (Bearer 아님) / 401-3 (없는 키) — 073 부터 필터가 컨트롤러 전에 응답 (092 부터 "data": null 포함)
 #    인가 실패 403-1 / 403-2 (3번 글의 작성자는 user2 → user1 로)
 curl -s localhost:8080/api/v1/members/me -H "Authorization: user1"
 curl -s localhost:8080/api/v1/members/me -b 'apiKey=wrong-api-key'
@@ -433,9 +456,25 @@ curl -s localhost:8080/api/v1/adm/members -H "Authorization: Bearer user1"
 
 # 9) 비로그인 글 작성 → 시큐리티가 401-1 (084, 컨트롤러는 실행되지 않음)
 curl -s -X POST localhost:8080/api/v1/posts -H 'Content-Type: application/json' -d '{"title":"t","content":"c"}'
+
+# 10) 쿠키 속성 (101): Domain=localhost 라 127.0.0.1 로 접속하면 쿠키가 안 붙는다. Secure 지만 localhost 는 http 도 예외로 보낸다
+curl -s -D - -o /dev/null -X POST localhost:8080/api/v1/members/login \
+  -H 'Content-Type: application/json' -d '{"username":"user2","password":"1234"}' | grep -i set-cookie
+
+# 11) 시큐리티 기본 로그아웃은 꺼짐 → 404 (098) / CORS preflight: 허용 오리진 200, 그 외 403 "Invalid CORS request" (102)
+curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/logout
+curl -s -o /dev/null -D - -X OPTIONS localhost:8080/api/v1/posts \
+  -H 'Origin: http://localhost:3000' -H 'Access-Control-Request-Method: POST' | grep -i -E '^(HTTP|access-control)'
+curl -s -X OPTIONS localhost:8080/api/v1/posts -H 'Origin: https://evil.example' -H 'Access-Control-Request-Method: POST'
 ```
 
+![curl V7 (8081 에서 실행): 쿠키 속성, 필터·시큐리티 오류 JSON 의 data: null, /logout 404, CORS preflight 200 / 403](docs/images/curl-v7.png)
+
+<details><summary>V6 시점 캡처 (086) — 1)~9) 전체</summary>
+
 ![curl V6: Bearer user1, 로그인, 헤더·쿠키 인증, accessToken 우선, 토큰만 200, 로그아웃 후 401-1, 필터 401-2·401-3, 403-1·403-2, 재발급(쿠키 1개), 관리자 API, 비로그인 작성 401-1](docs/images/curl-v6.png)
+
+</details>
 
 <details><summary>V5 시점 캡처 (074)</summary>
 
@@ -453,6 +492,7 @@ curl -s -X POST localhost:8080/api/v1/posts -H 'Content-Type: application/json' 
 |---|---|---|---|
 | 성공 | 201 / 200 | `201-1` / `200-1` | 컨트롤러 반환 → `ResponseAspect` |
 | 인증 정보 없이 로그인 필요 API (작성·수정·삭제, 내 정보) | 401 | `401-1` | 시큐리티 인가(`/api/*/**` authenticated) → `AuthenticationEntryPoint` (084~) |
+| 허용되지 않은 오리진의 CORS 요청 | 403 | (본문 `Invalid CORS request`) | 시큐리티 `CorsFilter` (102~) — RsData 가 아님 |
 | 헤더가 `Bearer ` 아님 (쿠키가 있어도) | 401 | `401-2` | `CustomAuthenticationFilter` 가 직접 응답 (073~) |
 | accessToken 없음·무효 + 없는 apiKey | 401 | `401-3` | 〃 |
 | 관리자 API 에 관리자가 아닌 회원 | 403 | `403-1` | 시큐리티 인가(`hasRole("ADMIN")`) → `AccessDeniedHandler` (081~) |
@@ -599,6 +639,23 @@ GitHub 에서는 `https://github.com/zoek1211/auth/tree/<태그>` 로 해당 시
 | [`084`](#084--로그인-필요-api-를-선언적으로-api-authenticated) · [코드](https://github.com/zoek1211/auth/tree/084) | 로그인 필요 API 를 선언적으로 (`/api/*/**` authenticated) + 121강 실험 | 120~121강 | [`120`](https://github.com/jhs512/p-14181-2/tree/120), [`120-2`](https://github.com/jhs512/p-14181-2/tree/120-2), [`121`](https://github.com/jhs512/p-14181-2/tree/121), [`121-2`](https://github.com/jhs512/p-14181-2/tree/121-2) | [#68](https://github.com/zoek1211/auth/issues/68) |
 | [`085`](#085--rqgetactor-는-필터가-넣은-회원을-꺼내기만-requestscope) · [코드](https://github.com/zoek1211/auth/tree/085) | `Rq.getActor()` 는 필터가 넣은 회원을 꺼내기만 (`@RequestScope`) | 122강 | [`122`](https://github.com/jhs512/p-14181-2/tree/122) | [#69](https://github.com/zoek1211/auth/issues/69) |
 | [`086`](#086--정리-v6-강의-코드와-다른-점) · [코드](https://github.com/zoek1211/auth/tree/086) | 정리: V6 강의 코드와 다른 점, 계획 체크, README 개요·한눈에 보기·실행 방법·Q&A | - | - | - |
+| [`087`](#로그인부터-글-수정까지의-흐름) · [코드](https://github.com/zoek1211/auth/tree/087) | docs: 흐름도가 그려지지 않던 문제 — mermaid 텍스트의 세미콜론 | - | - | - |
+| [`088`](#로그인부터-글-수정까지의-흐름) · [코드](https://github.com/zoek1211/auth/tree/088) | docs: 흐름도를 로그인·글 수정 두 그림으로 나누고 글자 키우기 | - | - | - |
+| [`089`](#로그인부터-글-수정까지의-흐름) · [코드](https://github.com/zoek1211/auth/tree/089) | docs: 흐름도의 mermaid init 지시문 제거 | - | - | - |
+| [`090`](SPEC-V7.md) · [코드](https://github.com/zoek1211/auth/tree/090) | docs: V7 스펙·계획 (`SPEC-V7.md`, `tasks/plan-v7.md`), 이슈 #70~#81 | - | - | - |
+| [`091`](#091--rqgetactor-는-시큐리티-principal-로부터-회원-복원-requestscope-제거) · [코드](https://github.com/zoek1211/auth/tree/091) | `Rq.getActor()` 는 시큐리티 Principal 로부터 회원 복원, `@RequestScope` 제거 | 123~124강 | [`123`](https://github.com/jhs512/p-14181-2/tree/123) | [#70](https://github.com/zoek1211/auth/issues/70) |
+| [`092`](#092--필터의-오류-json-을-jackson-으로-objectmapper-주입) · [코드](https://github.com/zoek1211/auth/tree/092) | 필터의 오류 JSON 을 Jackson 으로 (`ObjectMapper` 주입) | 125강 | [`125`](https://github.com/jhs512/p-14181-2/tree/125), [`125-2`](https://github.com/jhs512/p-14181-2/tree/125-2) | [#71](https://github.com/zoek1211/auth/issues/71) |
+| [`093`](#093--시큐리티-401403-json-도-jackson-으로) · [코드](https://github.com/zoek1211/auth/tree/093) | 시큐리티 401/403 JSON 도 Jackson 으로 | 125강 | [`125-3`](https://github.com/jhs512/p-14181-2/tree/125-3) | [#72](https://github.com/zoek1211/auth/issues/72) |
+| [`094`](#094--utjsontostring--어디서든-json-화) · [코드](https://github.com/zoek1211/auth/tree/094) | `Ut.json.toString` — 어디서든 JSON 화 | 126강 | [`126`](https://github.com/jhs512/p-14181-2/tree/126) | [#73](https://github.com/zoek1211/auth/issues/73) |
+| [`095`](#095--utjson-이-스프링-부트의-objectmapper-를-쓴다-appconfig-를-바라보는-구조) · [코드](https://github.com/zoek1211/auth/tree/095) | `Ut.json` 이 스프링 부트의 `ObjectMapper` 를 쓴다 (`AppConfig` 를 바라봄) | 127강 | [`127`](https://github.com/jhs512/p-14181-2/tree/127) | [#74](https://github.com/zoek1211/auth/issues/74) |
+| [`096`](#096--ut-가-appconfig-를-모르게-appconfig-가-넣어-준다) · [코드](https://github.com/zoek1211/auth/tree/096) | `Ut` 가 `AppConfig` 를 모르게 (`@PostConstruct` 로 넣어 줌) | 127강 | [`127-2`](https://github.com/jhs512/p-14181-2/tree/127-2) | [#75](https://github.com/zoek1211/auth/issues/75) |
+| [`097`](#097--액션-operationtransactional-점검을-테스트로) · [코드](https://github.com/zoek1211/auth/tree/097) | 액션 `@Operation`·`@Transactional` 점검을 테스트로 | 128강 | [`128`](https://github.com/jhs512/p-14181-2/tree/128) | [#76](https://github.com/zoek1211/auth/issues/76) |
+| [`098`](#098--rest-api-에서-안-쓰는-시큐리티-기능-끄기) · [코드](https://github.com/zoek1211/auth/tree/098) | REST API 에서 안 쓰는 시큐리티 기능 끄기 | 129강 | [`129`](https://github.com/jhs512/p-14181-2/tree/129) | [#77](https://github.com/zoek1211/auth/issues/77) |
+| [`099`](#099--customuserdetailsservice--withuserdetails-관리자-테스트) · [코드](https://github.com/zoek1211/auth/tree/099) | `CustomUserDetailsService` + `@WithUserDetails` (관리자 테스트) | 130강 | [`130`](https://github.com/jhs512/p-14181-2/tree/130), [`130-2`](https://github.com/jhs512/p-14181-2/tree/130-2) | [#78](https://github.com/zoek1211/auth/issues/78) |
+| [`100`](#100--나머지-테스트에도-withuserdetails) · [코드](https://github.com/zoek1211/auth/tree/100) | 나머지 테스트에도 `@WithUserDetails` | 130강 | [`130-3`](https://github.com/jhs512/p-14181-2/tree/130-3) | [#79](https://github.com/zoek1211/auth/issues/79) |
+| [`101`](#101--쿠키-securesamesitestrictmax-age1년) · [코드](https://github.com/zoek1211/auth/tree/101) | 쿠키 `Secure`·`SameSite=Strict`·`Max-Age=1년` | 131강 | [`131`](https://github.com/jhs512/p-14181-2/tree/131) | [#80](https://github.com/zoek1211/auth/issues/80) |
+| [`102`](#102--cors-를-시큐리티로-webmvcconfig-삭제) · [코드](https://github.com/zoek1211/auth/tree/102) | CORS 를 시큐리티로, `WebMvcConfig` 삭제 | 132강 | [`132`](https://github.com/jhs512/p-14181-2/tree/132) | [#81](https://github.com/zoek1211/auth/issues/81) |
+| [`103`](#103--정리-v7-강의-코드와-다른-점) · [코드](https://github.com/zoek1211/auth/tree/103) | 정리: V7 강의 코드와 다른 점, 계획 체크, README 개요·한눈에 보기·실행 방법·Q&A | - | - | - |
 
 ---
 
@@ -6190,6 +6247,48 @@ public UrlBasedCorsConfigurationSource corsConfigurationSource() {
 - `./gradlew test` — 158개 통과 (+3, CorsTest)
 - bootRun → curl (위 캡처), Postman CLI — requests 28 · assertions 34 · failed 0
 
+## 103 · 정리: V7 강의 코드와 다른 점
+
+> 변경분: [`102...103`](https://github.com/zoek1211/auth/compare/102...103)
+
+강사 저장소 [`132`](https://github.com/jhs512/p-14181-2/tree/132) 와 이 저장소 [`102`](https://github.com/zoek1211/auth/tree/102) 의 메인 코드를 주석·import 를 빼고 비교했습니다.
+**API 계약과 설정은 같습니다.** 오류 JSON(`{"resultCode","msg","data":null}`), 쿠키 속성(`Domain=localhost`·`Secure`·`HttpOnly`·`SameSite=Strict`·`Max-Age` 1년, 삭제는 0),
+꺼 둔 시큐리티 기능(`formLogin`·`logout`·`httpBasic`·`sessionManagement`), CORS(`/api/**`, 오리진 `https://cdpn.io`·`http://localhost:3000`, `OPTIONS` 포함, `allowCredentials`),
+`Ut.json` 이 `AppConfig` 의 `@PostConstruct` 로 부트의 `ObjectMapper` 를 받는 구조, `Rq` 싱글톤이 일치합니다. V6 까지의 표에 적은 차이 외에 새로 생긴 차이는 아래 표가 전부입니다.
+
+> 태그 번호 주의: 이 저장소 태그(`090`~`103`)는 **커밋 일련번호**, 강사 태그(`123`~`132`)는 **강의 번호**입니다.
+
+| 구분 | 강사 코드 (`123`~`132`) | 이 저장소 (`091`~`102`) |
+|---|---|---|
+| 125강 커밋 | `125`(필터에 `ObjectMapper`) → `125-2`(정리) 두 커밋 | 092 한 커밋 (`125-2` 가 `125` 의 마무리라 중간 상태를 남길 이유가 없음) |
+| 125~127강 테스트 | 없음 | 필터 t10(`data` 키)·t11(따옴표가 든 msg 도 올바른 JSON — 문자열 조립이면 깨짐), `SecurityConfigTest` t18, **`UtTest`**(신규, t1~t5: 직렬화·실패 시 기본값·`Ut` 가 `com.back`·스프링을 import 하지 않음) |
+| `Ut.json.toString` 예외 | `catch (Exception e)` | `catch (JacksonException e)` — 직렬화 실패만 기본값으로 바꾸고, 그 밖의 버그(NPE 등)는 숨기지 않음. Jackson 3 의 예외는 unchecked 라 `throws` 도 필요 없음 |
+| 127강 실험 | 설명으로만 | `spring.jackson.property-naming-strategy=SNAKE_CASE` 실험: 094 에서는 `Ut.json` 이 설정을 모르고, 095 부터 따름 — **커밋하지 않고** 095 섹션 캡처로 (별도 테스트 컨텍스트가 static 필드를 덮어써서) |
+| 테스트와 static 필드 | - | 테스트 컨텍스트가 2개(MockMvc 유무)라 **마지막에 뜬 컨텍스트의 `ObjectMapper`** 가 static 에 남는다 → `UtTest` t4 를 "같은 인스턴스" 가 아니라 "부트 모듈(`JacksonComponentModule`) 등록 + `AppConfig.getObjectMapper()` 와 같음" 으로 (097 섹션 정정 참고) |
+| 128강 | 액션에 `@Operation`·`@Transactional(readOnly)` 을 손으로 점검 | **`ActionAnnotationRuleTest`**(신규): `RequestMappingHandlerMapping` 으로 모든 액션을 훑어 ① `@Operation` 필수 ② GET 의 `@Transactional` 은 readOnly. 테스트가 찾은 요약 2개(“가입”, “전체 글 개수”)를 강사 문구에 맞춤 |
+| 129강 테스트 | 없음 | `SecurityConfigTest` t19(`/logout` 404)·t20(Basic 헤더 → 우리 401-2, `WWW-Authenticate` 없음)·**t21(`JSESSIONID` 는 여전히 생김 — 남은 문제를 테스트로 고정)** |
+| 130강 커밋 | `130`(실패하는 테스트) → `130-2`(`CustomUserDetailsService`) | 099 한 커밋 — 커밋마다 테스트 통과 규칙. 실패(`user not found`)는 실행 캡처로 |
+| `CustomUserDetailsService` | `member.getNickname()` | `member.getName()` — 이 저장소의 `Member` 는 처음부터 `name` 필드 (V1 의 기반 코드 차이) |
+| 130강 테스트 | - | **`CustomUserDetailsServiceTest`**(신규, t1~t3), `MemberTest` t2(`getAuthorities`) |
+| 131강 테스트 | - | `RqTest` t8·회원 t4/t16 에 쿠키 속성 단언. `MockHttpServletResponse` 의 `Set-Cookie` 문자열에는 `SameSite` 가 빠져서(톰캣은 넣음) 그 부분은 실제 서버 curl 로 확인 |
+| 132강 테스트 | - | **`CorsTest`**(신규): preflight 200·허용 헤더(t1), 다른 오리진 403 `Invalid CORS request`(t2), 실제 GET 의 `Access-Control-Allow-Origin`(t3). 101 시점엔 preflight 가 401-1 인 것을 먼저 확인 |
+| 주석 | 거의 없음 | 강의 번호와 이유 (Principal = 회원 정보의 유일한 출처, `SecurityContextHolder` 는 스레드별, static 필드에 빈 넣기의 함정, `@PostConstruct` 로 의존 방향 뒤집기, 꺼 둔 기능마다 왜 필요 없는지, `@WithUserDetails` 가 `UserDetailsService` 를 부르는 원리, `Secure`·`SameSite`·`Domain`, MVC CORS 가 시큐리티 뒤라 안 되는 이유) |
+
+**계획 체크**: [`tasks/plan-v7.md`](tasks/plan-v7.md) 모두 완료, [`SPEC-V7.md`](SPEC-V7.md) Success Criteria 모두 확인 (push 는 요청 시)
+
+**테스트 수 변화**: 138 (085) → 138 (091) → 140 (092) → 141 (093) → 144 (094) → 145 (095) → 146 (096) → 148 (097) → 151 (098) → 155 (099) → 155 (100) → 155 (101) → **158 (102)**
+
+**Postman CLI**: requests 28 · assertions 34 — 091·101·102 에서 **failed 0**. 응답 모양이 `data: null` 을 더한 것뿐이라 컬렉션은 그대로 통과했고, 101 에서 쿠키만으로 인증하는 요청("내 정보 - 쿠키로 인증")도 `Secure` 쿠키를 그대로 보내 통과
+
+**V7 를 마친 상태**
+- 인증: **필터 한 곳**, 결과는 **`SecurityContextHolder` 한 곳**. `Rq` 는 그 Principal(`SecurityUser`)로 `Member` 를 복원해 주는 싱글톤 도우미입니다.
+- 인가: URL 단위는 `SecurityConfig` 의 선언, 작성자 확인은 엔티티. 실패 응답은 어디서 나든 같은 RsData JSON(Jackson).
+- 테스트: `@WithUserDetails("user1")` 로 로그인 상태를 바로 만들고, 규칙(액션 어노테이션, `Ut` 의 의존성)을 테스트로 지킵니다.
+- 브라우저: 쿠키는 `Secure`·`HttpOnly`·`SameSite=Strict`, 다른 오리진 프론트는 시큐리티의 CORS 설정으로 허용합니다.
+
+**남은 문제 (강의 범위 밖)**: 쿠키 `Domain=localhost`·CORS 허용 오리진이 코드에 고정(운영 도메인은 설정 파일·프로필로 분리해야 함),
+익명 거절 시 `JSESSIONID` 가 생김(`RequestCache`, t21), `127.0.0.1` 로 접속하면 쿠키가 안 붙음, `@PreAuthorize`·운영 로그 레벨 분리
+
 ---
 
 ## 자주 헷갈리는 점
@@ -6378,3 +6477,23 @@ JWT 방식에서 시큐리티는 **인가만** 맡습니다. (116강, [079](#079
 **Q. `Rq` 가 다시 `@RequestScope` 예요. 35강에서 싱글톤으로 바꾼 건 뭐였나요?**
 35강의 조건은 "요청별 값을 **필드에 저장하지 않으면** 싱글톤이어도 된다" 였습니다. 122강에서 필터가 인증한 회원을 `actor` **필드**에 넣게 되면서 그 조건이 깨졌습니다.
 싱글톤이면 요청 A 의 회원이 요청 B 에서 보입니다. 그래서 다시 요청 스코프입니다. (`RqTest` t3, [085](#085--rqgetactor-는-필터가-넣은-회원을-꺼내기만-requestscope))
+
+**Q. `Rq` 가 122강에서 다시 `@RequestScope` 였는데 123강에서 또 싱글톤이에요.**
+123강부터 `Rq` 는 회원을 **필드에 저장하지 않고**, 부를 때마다 `SecurityContextHolder` 에서 꺼내 `Member` 로 복원합니다. 35강의 조건("요청별 값을 필드에 두지 않으면 싱글톤이어도 된다")을 다시 만족하니 스코프가 필요 없습니다.
+`SecurityContextHolder` 는 **스레드별** 저장소라, 싱글톤 `Rq` 가 불러도 지금 요청을 처리하는 스레드의 값만 보입니다(124강). (`RqTest` t1·t5, [091](#091--rqgetactor-는-시큐리티-principal-로부터-회원-복원-requestscope-제거))
+
+**Q. `Ut.json` 은 static 인데 스프링 빈(`ObjectMapper`)을 어떻게 쓰나요? `Ut` 가 `AppConfig` 를 import 하면 안 되나요?**
+static 필드에 빈을 직접 `@Autowired` 할 수는 없어서, 빈인 `AppConfig` 가 뜰 때 `@PostConstruct` 로 `Ut.json.objectMapper = objectMapper` 를 **넣어 줍니다**.
+`Ut` 가 `AppConfig` 를 import 하면 순수 유틸이 스프링 설정에 묶여, 스프링 없이 `Ut` 만 떼어 쓸 수 없습니다. 의존 방향을 "설정 → 유틸" 로 뒤집은 것입니다. (`UtTest` t5, [096](#096--ut-가-appconfig-를-모르게-appconfig-가-넣어-준다))
+
+**Q. `@WithUserDetails("user1")` 를 붙였더니 `UsernameNotFoundException: user not found` 가 나요.**
+`@WithUserDetails` 는 `UserDetailsService` 빈으로 회원을 불러와 시큐리티 컨텍스트에 넣습니다. 우리 빈이 없으면 부트 기본 `InMemoryUserDetailsManager`(회원 `user` 하나뿐)가 쓰여서 user1 을 못 찾습니다.
+`CustomUserDetailsService` 가 DB 의 회원을 `SecurityUser` 로 만들어 주면 해결됩니다. ([099](#099--customuserdetailsservice--withuserdetails-관리자-테스트))
+
+**Q. 쿠키가 `Secure` 인데 http://localhost 에서도 로그인이 유지돼요. 127.0.0.1 로 접속하면 안 되고요.**
+브라우저·curl·Postman 은 `localhost` 를 "안전한 곳" 으로 보고 http 라도 `Secure` 쿠키를 보냅니다. 운영(실제 도메인)에서는 HTTPS 가 필요합니다.
+127.0.0.1 이 안 되는 것은 `Domain=localhost` 때문입니다 — 쿠키 도메인과 접속 호스트가 달라 브라우저가 쿠키를 저장·전송하지 않습니다. ([101](#101--쿠키-securesamesitestrictmax-age1년))
+
+**Q. `WebMvcConfig` 에 CORS 를 설정해 뒀는데 프론트(localhost:3000)에서 preflight 가 401 이에요.**
+MVC 의 CORS 처리는 `DispatcherServlet` 안, 즉 **시큐리티 필터 체인 뒤**에서 일어납니다. `OPTIONS` preflight 는 인증 헤더가 없어서 그 전에 시큐리티가 401-1 로 막습니다.
+`http.cors(...)` 로 시큐리티 체인 **앞쪽**(`CorsFilter`)에서 처리해야 preflight 가 200 이 됩니다. ([102](#102--cors-를-시큐리티로-webmvcconfig-삭제))

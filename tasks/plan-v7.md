@@ -25,29 +25,29 @@ V6 에서 시큐리티에게 인증 결과를 알렸으니, 이제 **시큐리�
 ## Task List
 
 ### Phase 1: 인증 결과 출처 하나로 (123~124강)
-- [ ] #70 Rq.getActor 는 Principal 로부터 복원, @RequestScope 제거 (123강) — M
+- [x] #70 Rq.getActor 는 Principal 로부터 복원, @RequestScope 제거 (123강) — M
 
 ### Phase 2: Jackson (125~127강)
-- [ ] #71 필터 오류 JSON → ObjectMapper (125강) — S
-- [ ] #72 EntryPoint·AccessDeniedHandler → ObjectMapper (125-3) — S
-- [ ] #73 Ut.json.toString (126강) — S
-- [ ] #74 Ut.json 이 스프링 ObjectMapper 사용 — AppConfig 를 바라봄 (127강) — S
-- [ ] #75 Ut 가 AppConfig 를 모르게 (127-2) — S
+- [x] #71 필터 오류 JSON → ObjectMapper (125강) — S
+- [x] #72 EntryPoint·AccessDeniedHandler → ObjectMapper (125-3) — S
+- [x] #73 Ut.json.toString (126강) — S
+- [x] #74 Ut.json 이 스프링 ObjectMapper 사용 — AppConfig 를 바라봄 (127강) — S
+- [x] #75 Ut 가 AppConfig 를 모르게 (127-2) — S
 
 ### Phase 3: 점검·정리 (128~129강)
-- [ ] #76 @Operation·@Transactional 점검 테스트 (128강) — S
-- [ ] #77 안 쓰는 시큐리티 기능 끄기 (129강) — S
+- [x] #76 @Operation·@Transactional 점검 테스트 (128강) — S
+- [x] #77 안 쓰는 시큐리티 기능 끄기 (129강) — S
 
 ### Phase 4: 테스트 보일러플레이트 (130강)
-- [ ] #78 CustomUserDetailsService + @WithUserDetails 관리자 테스트 (130, 130-2) — M
-- [ ] #79 나머지 테스트 @WithUserDetails (130-3) — M
+- [x] #78 CustomUserDetailsService + @WithUserDetails 관리자 테스트 (130, 130-2) — M
+- [x] #79 나머지 테스트 @WithUserDetails (130-3) — M
 
 ### Phase 5: 쿠키·CORS (131~132강)
-- [ ] #80 쿠키 Secure·SameSite·Max-Age (131강) — S
-- [ ] #81 CORS 를 시큐리티로 (132강) — S
+- [x] #80 쿠키 Secure·SameSite·Max-Age (131강) — S
+- [x] #81 CORS 를 시큐리티로 (132강) — S
 
 ### Checkpoint
-- [ ] `./gradlew test` 통과, Postman CLI 전체 통과, curl 로 쿠키 속성·CORS·오류 JSON 확인, README 정리
+- [x] `./gradlew test` 통과, Postman CLI 전체 통과, curl 로 쿠키 속성·CORS·오류 JSON 확인, README 정리
 
 ## Risks and Mitigations
 

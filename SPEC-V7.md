@@ -75,16 +75,17 @@ URL·resultCode·msg 는 V6 와 같다. 바뀌는 것:
 
 ## Success Criteria
 
-- [ ] 각 커밋 `./gradlew test` 통과, 태그 `090`~`103`
-- [ ] `Rq` 에 요청별 필드가 없고 싱글톤이다. `getActor()` 는 `SecurityContextHolder` 로부터 복원 (테스트)
-- [ ] 필터·EntryPoint·AccessDeniedHandler 의 오류 JSON 이 Jackson 으로 만들어지고 `data: null` 을 포함 (테스트)
-- [ ] `Ut.json` 이 쓰는 `ObjectMapper` 가 스프링 빈과 **같은 객체** (테스트), `standard` 패키지에 스프링 import 없음
-- [ ] 모든 액션에 `@Operation`, GET 액션의 `@Transactional` 은 `readOnly` (테스트)
-- [ ] 인증 정보 보일러플레이트 대신 `@WithUserDetails` — 인증 방식 자체를 검증하는 테스트는 헤더·쿠키 그대로
-- [ ] 로그인 쿠키에 `Secure`·`SameSite=Strict`·`Max-Age=31536000`·`Domain=localhost` (테스트 + curl)
-- [ ] CORS preflight 가 시큐리티에서 처리된다 (테스트 + curl)
-- [ ] Postman CLI 전체 통과
-- [ ] README: 단계별 섹션 · 스크린샷 · 강의 코드와 다른 점 · Q&A · 한눈에 보기 갱신
+- [x] 각 커밋 `./gradlew test` 통과, 태그 `090`~`103`
+- [x] `Rq` 에 요청별 필드가 없고 싱글톤이다. `getActor()` 는 `SecurityContextHolder` 로부터 복원 (테스트)
+- [x] 필터·EntryPoint·AccessDeniedHandler 의 오류 JSON 이 Jackson 으로 만들어지고 `data: null` 을 포함 (테스트)
+- [x] `Ut.json` 이 쓰는 `ObjectMapper` 가 스프링 빈과 **같은 객체** (테스트), `standard` 패키지에 스프링 import 없음
+  - 확인 방법 조정(097·101): 테스트 컨텍스트가 2개라 static 필드엔 마지막 컨텍스트의 빈이 남는다 → "부트 모듈 등록 + `AppConfig.getObjectMapper()` 와 같은 객체" 로 검증 (`UtTest` t4)
+- [x] 모든 액션에 `@Operation`, GET 액션의 `@Transactional` 은 `readOnly` (테스트)
+- [x] 인증 정보 보일러플레이트 대신 `@WithUserDetails` — 인증 방식 자체를 검증하는 테스트는 헤더·쿠키 그대로
+- [x] 로그인 쿠키에 `Secure`·`SameSite=Strict`·`Max-Age=31536000`·`Domain=localhost` (테스트 + curl)
+- [x] CORS preflight 가 시큐리티에서 처리된다 (테스트 + curl)
+- [x] Postman CLI 전체 통과
+- [x] README: 단계별 섹션 · 스크린샷 · 강의 코드와 다른 점 · Q&A · 한눈에 보기 갱신
 
 ## Testing Strategy
 
