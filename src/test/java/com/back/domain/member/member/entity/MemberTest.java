@@ -2,6 +2,7 @@ package com.back.domain.member.member.entity;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.core.GrantedAuthority;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -19,5 +20,14 @@ public class MemberTest {
         // 84강: DB 를 거치지 않은 회원 객체도 username 은 있으므로 관리자 여부를 알 수 있다
         assertThat(new Member(2, "admin", "관리자").isAdmin()).isTrue();
         assertThat(new Member(3, "user1", "유저1").isAdmin()).isFalse();
+    }
+
+    @Test
+    @DisplayName("getAuthorities: 관리자면 ROLE_ADMIN 하나, 아니면 빈 목록 — 필터·UserDetailsService 가 함께 쓰는 규칙 (130-2)")
+    void t2() {
+        assertThat(new Member(2, "admin", "관리자").getAuthorities())
+                .extracting(GrantedAuthority::getAuthority)
+                .containsExactly("ROLE_ADMIN");
+        assertThat(new Member(3, "user1", "유저1").getAuthorities()).isEmpty();
     }
 }

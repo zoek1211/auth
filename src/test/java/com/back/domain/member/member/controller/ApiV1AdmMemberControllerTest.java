@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.test.context.support.WithUserDetails;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -47,11 +48,11 @@ public class ApiV1AdmMemberControllerTest {
 
     @Test
     @DisplayName("다건조회 → 200, MemberWithUsernameDto 목록 (90강)")
+    @WithUserDetails("admin") // 130강: "admin 으로 이미 인증된 상태" 로 실행. 93강의 apiKey 헤더 보일러플레이트 대신
     void t1() throws Exception {
         ResultActions resultActions = mvc
                 .perform(
                         get("/api/v1/adm/members")
-                                .header("Authorization", "Bearer " + apiKeyOf("admin")) // 93강: 관리자로
                 )
                 .andDo(print());
 

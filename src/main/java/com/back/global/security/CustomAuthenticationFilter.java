@@ -13,15 +13,12 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
@@ -199,20 +196,15 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
      * 이 필터 뒤의 인가 필터(119강~)가 이 메모를 보고 "들어가도 되는가" 를 판단한다.
      */
     private void setAuthentication(Member member) {
-        // 118강: 관리자면 ROLE_ADMIN 권한. 시큐리티는 이 목록만 보고 인가한다 (119강 hasRole("ADMIN"))
-        // "ROLE_" 접두사 = 역할(role)이라는 시큐리티의 이름 규칙. hasRole("ADMIN") 은 "ROLE_ADMIN" 을 찾는다.
-        // 관리자 판단 규칙은 여전히 Member.isAdmin() 한 곳 (093). 토큰으로 만든 회원도 username 이 있어 판단 가능
-        Collection<? extends GrantedAuthority> authorities = member.isAdmin()
-                ? List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))
-                : List.of();
-
         // 114강에서는 시큐리티 기본 User(username 뿐). 115강: id·name 도 담는 SecurityUser 로.
         // 비밀번호 칸은 없다 — 인증(신원 확인)은 이미 우리가 끝냈다 (116강)
         UserDetails user = new SecurityUser(
                 member.getId(),
                 member.getUsername(),
                 member.getName(),
-                authorities
+                // 118강: 관리자면 ROLE_ADMIN. 시큐리티는 이 목록만 보고 인가한다 (119강 hasRole("ADMIN")).
+                // 130-2: 규칙은 Member.getAuthorities() 로 (CustomUserDetailsService 와 공용). 토큰으로 만든 회원도 username 이 있어 판단 가능
+                member.getAuthorities()
         );
 
         // 권한 목록을 받는 생성자 = "인증 완료" 표시(isAuthenticated() == true) 가 된 토큰.

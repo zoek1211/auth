@@ -5,7 +5,12 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -112,5 +117,30 @@ public class Member extends BaseEntity {
         if ("admin".equals(username)) return true;
 
         return false;
+    }
+
+    /**
+     * 시큐리티에게 알려 줄 이 회원의 권한 목록. (130-2, 118강에 필터 안에 있던 규칙을 엔티티로)
+     *
+     * <p>권한이 필요한 곳이 두 군데가 됐다: 필터(실제 요청)와 {@code CustomUserDetailsService}(테스트의 {@code @WithUserDetails}).
+     * 둘이 각자 "관리자면 ROLE_ADMIN" 을 쓰면 언젠가 어긋난다 → 회원이 스스로 답하게 한다 ({@link #isAdmin()} 과 같은 이유).
+     *
+     * <p>이름이 get 으로 시작해도 JPA 컬럼이 아니다: 이 엔티티는 필드에 {@code @Id} 가 있어(BaseEntity) 필드 접근 방식이라 게터는 매핑에 쓰이지 않는다.
+     */
+    public Collection<? extends GrantedAuthority> getAuthorities() {
+        return getAuthoritiesAsStringList()
+                .stream()
+                .map(SimpleGrantedAuthority::new)
+                .toList();
+    }
+
+    /** 권한 이름 목록. "ROLE_" 접두사 = 역할이라는 시큐리티의 이름 규칙 — hasRole("ADMIN") 은 "ROLE_ADMIN" 을 찾는다 (118~119강) */
+    private List<String> getAuthoritiesAsStringList() {
+        List<String> authorities = new ArrayList<>();
+
+        if (isAdmin())
+            authorities.add("ROLE_ADMIN");
+
+        return authorities;
     }
 }

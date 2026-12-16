@@ -5899,6 +5899,92 @@ t4 를 두 가지 확인으로 바꿨습니다. ① 지금 들어 있는 `Object
 - `./gradlew test` — 151개 통과 (+3)
 - bootRun → curl (위 캡처), 필터 목록은 `FilterChainProxy` 에서 꺼내 확인
 
+## 099 · CustomUserDetailsService + @WithUserDetails (관리자 테스트)
+
+> 변경분: [`098...099`](https://github.com/zoek1211/auth/compare/098...099) · 강의 130강 · 강사 [`130`](https://github.com/jhs512/p-14181-2/tree/130), [`130-2`](https://github.com/jhs512/p-14181-2/tree/130-2)
+
+테스트마다 반복되던 "회원 조회 → apiKey → `Authorization: Bearer ...` 헤더" 를 `@WithUserDetails("admin")` 한 줄로 바꿉니다.
+그런데 그 한 줄만 붙이면 실패합니다(강사 `130`). `@WithUserDetails` 는 **`UserDetailsService` 빈에게** 회원을 물어보는데, 우리 회원을 아는 빈이 없기 때문입니다.
+`CustomUserDetailsService` 를 만들어 해결합니다(강사 `130-2`). 이 저장소는 커밋마다 테스트가 통과해야 하므로 둘을 한 커밋으로 하고, 실패는 실행 캡처로 남깁니다.
+
+**바꾼 점**
+- [`CustomUserDetailsService`](https://github.com/zoek1211/auth/blob/099/src/main/java/com/back/global/security/CustomUserDetailsService.java) (새 파일)
+  — `loadUserByUsername(username)`: `memberService.findByUsername` → `SecurityUser(id, username, name, 권한)`, 없으면 `UsernameNotFoundException`
+- [`Member`](https://github.com/zoek1211/auth/blob/099/src/main/java/com/back/domain/member/member/entity/Member.java) — `getAuthorities()` (관리자면 `ROLE_ADMIN`)
+- [`CustomAuthenticationFilter`](https://github.com/zoek1211/auth/blob/099/src/main/java/com/back/global/security/CustomAuthenticationFilter.java) — 118강에 필터 안에 있던 권한 계산을 `member.getAuthorities()` 로
+- 테스트
+  - [`ApiV1AdmMemberControllerTest`](https://github.com/zoek1211/auth/blob/099/src/test/java/com/back/domain/member/member/controller/ApiV1AdmMemberControllerTest.java) t1 — `@WithUserDetails("admin")`, 헤더 제거
+  - [`CustomUserDetailsServiceTest`](https://github.com/zoek1211/auth/blob/099/src/test/java/com/back/global/security/CustomUserDetailsServiceTest.java) (새 파일)
+    t1 `UserDetailsService` 빈은 우리 것 / t2 필터와 같은 모양의 `SecurityUser` / t3 없는 회원 → 예외
+  - `MemberTest` t2 — `getAuthorities()`
+
+**핵심 코드**
+
+```java
+// ApiV1AdmMemberControllerTest.t1 (099)
+@Test
+@WithUserDetails("admin") // "admin 으로 이미 인증된 상태" 로 실행
+void t1() throws Exception {
+    mvc.perform(get("/api/v1/adm/members")) // 098 까지: .header("Authorization", "Bearer " + apiKeyOf("admin"))
+    ...
+}
+```
+
+```java
+// CustomUserDetailsService (099)
+@Service
+@RequiredArgsConstructor
+public class CustomUserDetailsService implements UserDetailsService {
+    private final MemberService memberService;
+
+    @Override
+    public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
+        Member member = memberService.findByUsername(username)
+                .orElseThrow(() -> new UsernameNotFoundException("사용자를 찾을 수 없습니다."));
+
+        // 필터가 SecurityContext 에 넣는 것과 같은 모양 → rq.getActor() 가 똑같이 복원 (123강)
+        return new SecurityUser(member.getId(), member.getUsername(), member.getName(), member.getAuthorities());
+    }
+}
+```
+
+```java
+// Member (099) — 권한 규칙을 필터에서 엔티티로 (필터·UserDetailsService 공용)
+public Collection<? extends GrantedAuthority> getAuthorities() {
+    return getAuthoritiesAsStringList().stream().map(SimpleGrantedAuthority::new).toList();
+}
+
+private List<String> getAuthoritiesAsStringList() {
+    List<String> authorities = new ArrayList<>();
+    if (isAdmin()) authorities.add("ROLE_ADMIN");
+    return authorities;
+}
+```
+
+**실행 확인**
+
+![130 상태: @WithUserDetails("admin") 이 user not found — 부트 기본 InMemoryUserDetailsManager 때문. 099: 관리자 테스트·UserDetailsService 테스트 통과, 랜덤 비밀번호 경고 사라짐](docs/images/with-user-details.png)
+
+(캡처의 "generated security password" 는 로컬 실행 때마다 새로 만들어지는 랜덤 값입니다.)
+
+**코드 읽기 — 130강**
+- **`@WithUserDetails` 는 어떻게 동작하나**
+  1. 테스트 메서드 실행 전에 `UserDetailsService` 빈의 `loadUserByUsername("admin")` 을 부른다
+  2. 돌려받은 `UserDetails` 로 인증 객체를 만들어 **테스트용 SecurityContext** 에 넣는다
+  3. MockMvc 요청이 시큐리티 체인에 들어가면 이 컨텍스트로 시작한다. 우리 필터는 `Authorization` 헤더·쿠키가 없으니 **그냥 통과**(110강)하고, 인가 필터는 "admin 인증됨" 을 본다
+  4. 컨트롤러의 `rq.getActor()` 는 `SecurityContext` 의 `SecurityUser` 로부터 회원을 복원한다
+- **123강이 먼저였던 이유**: 122강처럼 회원이 `Rq.actor` 필드에 있었다면, 필터를 건너뛰는 `@WithUserDetails` 에서는 아무도 `setActor` 를 부르지 않아 **actor 가 null** 이었을 것입니다.
+  `SecurityContext` 를 유일한 출처로 만든 덕분에 테스트가 컨텍스트만 채워 주면 컨트롤러까지 그대로 동작합니다.
+- **왜 처음엔 "user not found" 였나**: `UserDetailsService` 빈이 없으면 스프링 부트가 `InMemoryUserDetailsManager`(회원 `user` 하나, 실행마다 랜덤 비밀번호)를 대신 만듭니다.
+  그 명부에 `admin` 이 없으니 실패했습니다. 우리 빈을 등록하면 부트의 것은 물러납니다(t1, 시작 로그).
+- **`UserDetailsService` 의 원래 역할**(강의 노트): 폼 로그인에서 "이 아이디가 우리 회원인가?" 를 찾아 주는 **회원 명부 선생님**. 시큐리티는 받은 비밀번호와 입력값을 비교합니다.
+  우리는 인증을 필터(apiKey·JWT)가 하므로 실제 요청에서는 쓰이지 않고, **테스트에서 인증 상태를 만드는 통로**로만 씁니다.
+- **인증 방식 자체를 검증하는 테스트에는 쓰지 않는다**: `@WithUserDetails` 는 필터의 인증을 **건너뛴** 상태입니다. apiKey·JWT·쿠키·재발급을 검증하는 테스트(필터, 401-2·401-3 등)는 헤더를 그대로 씁니다.
+
+**확인**
+- `./gradlew test` — 155개 통과 (+4)
+- bootRun → 시작 로그에서 `customUserDetailsService` 사용 확인, 관리자 API 는 apiKey 헤더로 그대로 200 (curl)
+
 ---
 
 ## 자주 헷갈리는 점
